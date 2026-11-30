@@ -25,6 +25,7 @@ local W, H = 128, 11
 local overlays = {}                    -- unit token -> overlay
 local byPlate = setmetatable({}, { __mode = "k" }) -- plate frame -> overlay (our table, not Blizzard's)
 local pool = {}
+local gameCastBar -- set below, next to hideDefault
 local zeroToOne, toHundred, finishCurve
 
 local function db() return ME.db.plates end
@@ -416,6 +417,17 @@ end
 
 local function castStart(o, unit, channel)
 	if not db().castbar then return end
+	local game = db().gameCastbar and db().replace and gameCastBar(o.plate)
+	-- With the game's cast bar showing, ours only adds KICK / Counterspell's cooldown.
+	o.cast.bar:SetShown(not game)
+	o.cast.icon:SetShown(not game)
+	o.cast.shield:SetShown(not game)
+	o.cast.kick:ClearAllPoints()
+	if game then
+		o.cast.kick:SetPoint("LEFT", game, "RIGHT", 6, 0)
+	else
+		o.cast.kick:SetPoint("LEFT", o.cast, "RIGHT", 4, 0)
+	end
 	local info = { (channel and UnitChannelInfo or UnitCastingInfo)(unit) }
 	local name, _, texture, _, _, _, _, notInterruptible = info[1], info[2], info[3], info[4], info[5], info[6], info[7], info[8]
 	if channel then notInterruptible = info[7] end
@@ -440,7 +452,7 @@ local function castStart(o, unit, channel)
 	end
 	Plates.UpdateKick(o)
 	o.cast:Show()
-	o.cast.shine.Play()
+	if not game then o.cast.shine.Play() end
 	o.casting = true
 end
 
@@ -525,6 +537,20 @@ local function hideDefault(plate, hide)
 		uf:HookScript("OnShow", function(self) if hiddenUF[self] then self:SetAlpha(0) end end)
 	end
 	pcall(uf.SetAlpha, uf, hide and 0 or 1)
+	-- Blizzard's cast bar shows real cast progress (addons cannot), so it is
+	-- let through the hidden plate when that option is on.
+	local container = rawget(uf, "CastBarsContainer")
+	if type(container) == "table" and container.SetIgnoreParentAlpha then
+		pcall(container.SetIgnoreParentAlpha, container, hide and db().gameCastbar and true or false)
+	end
+end
+
+-- The game's cast bar of a plate, or nil.
+gameCastBar = function(plate)
+	local uf = plate and rawget(plate, "UnitFrame")
+	local container = type(uf) == "table" and rawget(uf, "CastBarsContainer")
+	local bar = type(container) == "table" and rawget(container, "castBar")
+	return type(bar) == "table" and bar or nil
 end
 
 ---------------------------------------------------------------------------
@@ -701,8 +727,15 @@ local function fillSample(o, s, i)
 		o.cast.kick:SetText(blocked and "" or "|cff66ddffKICK|r")
 		o.cast.kick:SetAlpha(1)
 		o.cast.kick.pulse:Play()
+		o.cast.bar:Show(); o.cast.icon:Show(); o.cast.shield:Show()
+		o.cast.kick:ClearAllPoints()
+		o.cast.kick:SetPoint("LEFT", o.cast, "RIGHT", 4, 0)
 		o.cast:Show()
-		o.cast.shine.Play()
+		-- Sample progress, so the preview shows a cast filling up.
+		o.cast.bar.demoStart = GetTime() - i * 0.4
+		o.cast.bar:SetScript("OnUpdate", function(bar)
+			bar:SetValue(((GetTime() - bar.demoStart) % 2.5) / 2.5)
+		end)
 	else
 		o.cast:Hide()
 	end
@@ -732,7 +765,11 @@ function Plates:Test(on)
 	if on == nil then on = not self.testing end
 	self.testing = on
 	if not on then
-		for _, o in ipairs(self.demoPlates or {}) do o:Hide() end
+		for _, o in ipairs(self.demoPlates or {}) do
+			o.cast.bar:SetScript("OnUpdate", nil)
+			o.cast.bar:SetValue(1)
+			o:Hide()
+		end
 		return
 	end
 	if not self.demoPlates then

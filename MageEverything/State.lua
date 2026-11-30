@@ -726,11 +726,27 @@ function State:OnLogin()
 			seen.focusCasts = seen.focusCasts + 1
 		end
 	end)
+	-- Out of combat buffs are readable: carry them into the next fight (where
+	-- they are hidden) as remembered timers. Done on buff changes, at login
+	-- and every couple of seconds, so a buff cast before logging in counts.
+	local function syncBuffs()
+		if S.inCombat or ME.AurasHidden() then return end
+		for key, mem in pairs({ DampenMagic = "Dampen", AmplifyMagic = "Amplify" }) do
+			local has, aura = ME.HasBuff(key)
+			if has == true then
+				local left = aura and Plain(aura.expirationTime)
+				left = (left and left > 0) and (left - now()) or 600
+				ME.Remember(mem, math.max(1, left))
+			elseif has == false then
+				ME.Forget(mem)
+			end
+		end
+	end
+	C_Timer.NewTicker(2, syncBuffs)
+	ME:On("PLAYER_ENTERING_WORLD", function() C_Timer.After(2, syncBuffs) end)
 	ME:On("UNIT_AURA", function(unit)
 		if unit ~= "player" then return end
 		seen.auraEvents = seen.auraEvents + 1
-		-- Out of combat buffs are readable: carry Dampen / Amplify into the
-		-- next fight (where they are hidden) as remembered timers.
 		for key, mem in pairs({ DampenMagic = "Dampen", AmplifyMagic = "Amplify" }) do
 			local has, aura = ME.HasBuff(key)
 			if has == true then

@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.10.1"] = {
+		"Nameplates: enemy casts now fill up as they progress, using the game's own cast bar, with KICK beside it.",
+		"Dampen Magic cast before logging in is now picked up, so the badge knows it is on during fights.",
+		"Session log: each fight lists what you cast when it differed from the suggestion.",
+	},
 	["1.10.0"] = {
 		"Nameplates: your debuffs now show above each enemy, with timers, in combat too.",
 		"Nameplates: styles, bar textures, sizes, target arrows, threat colours, mouseover and fading. Preview with /mage plates.",

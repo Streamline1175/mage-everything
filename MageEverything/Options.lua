@@ -96,6 +96,8 @@ local function buildPanel()
 	check(db.plates, "names", "Nameplates: names and levels", nil)
 	check(db.plates, "debuffs", "Nameplates: your debuffs", nil)
 	check(db.plates, "castbar", "Nameplates: enemy casts", nil)
+	check(db.plates, "gameCastbar", "Nameplates: use the game's cast bar (shows cast progress)",
+		"Addons cannot read enemy cast timers, but the game's own cast bar can. With this on it shows through, and the addon adds KICK beside it.")
 	check(db.plates, "finish", "Nameplates: gold edge in wand-finish range", nil)
 	check(db.plates, "threat", "Nameplates: threat colours", "Yellow: close to pulling it. Orange: about to. Red: it is attacking you.")
 	check(db.plates, "fade", "Nameplates: fade the others while you have a target", nil)

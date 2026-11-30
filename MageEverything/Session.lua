@@ -40,7 +40,7 @@ local function countKeys(t)
 end
 
 local function startFight()
-	fight = { start = GetTime(), casts = {}, total = 0, followed = 0, suggestedCasts = 0, reacted = 0,
+	fight = { start = GetTime(), casts = {}, total = 0, followed = 0, suggestedCasts = 0, reacted = 0, swaps = {},
 		maxEnemies = S.enemies or 0, procs = {}, prompts = {}, xp = 0, kills = 0, level = UnitLevel("player") }
 	add("FIGHT", ("start - %d enemy(s), target %s%s"):format(S.enemies or 0,
 		S.targetElite and "elite" or "normal", S.aggro and ", attacking you" or ""))
@@ -56,6 +56,7 @@ local function endFight()
 		pct and (", cast the suggestion %d%% of the time (%d/%d)"):format(pct, f.followed, f.suggestedCasts) or "",
 		f.reacted > 0 and (", reaction prompts used %d"):format(f.reacted) or ""))
 	if f.total > 0 then add("", "  casts: " .. countKeys(f.casts)) end
+	if next(f.swaps) then add("", "  you cast instead: " .. countKeys(f.swaps)) end
 	if next(f.procs) then add("", "  procs: " .. countKeys(f.procs)) end
 	if next(f.prompts) then add("", "  prompts shown: " .. countKeys(f.prompts)) end
 	if f.xp > 0 then add("", ("  XP: +%s"):format(ME.Comma(f.xp))) end
@@ -116,7 +117,13 @@ function Session:OnLogin()
 		atStartAt = 0
 		if suggested then
 			fight.suggestedCasts = fight.suggestedCasts + 1
-			if key == suggested then fight.followed = fight.followed + 1 end
+			if key == suggested then
+				fight.followed = fight.followed + 1
+			else
+				-- Remember what you cast instead, to tune the suggestions.
+				local pair = ME.SpellLabel(key) .. " (HUD said " .. ME.SpellLabel(suggested) .. ")"
+				fight.swaps[pair] = (fight.swaps[pair] or 0) + 1
+			end
 		end
 		if ME.suggestedReaction and key == ME.suggestedReaction then fight.reacted = fight.reacted + 1 end
 	end)
