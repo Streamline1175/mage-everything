@@ -42,7 +42,9 @@ local function buildCurves()
 	zeroToOne = (CurveConstants and CurveConstants.ZeroToOne) or curve({ { 0, 0 }, { 1, 1 } })
 	toHundred = (CurveConstants and CurveConstants.ScaleTo100) or curve({ { 0, 0 }, { 1, 100 } })
 	local at = ME.db.hud.wandFinishAt or 0.2
-	finishCurve = curve({ { 0, 1 }, { at, 0 }, { 1, 0 } }, true)
+	-- Its output is the edge's alpha (0.45 below the threshold, 0 above): no
+	-- arithmetic on the hidden health value is needed or allowed.
+	finishCurve = curve({ { 0, 0.45 }, { at, 0 }, { 1, 0 } }, true)
 end
 
 ---------------------------------------------------------------------------
@@ -300,13 +302,39 @@ end
 ---------------------------------------------------------------------------
 -- Updates
 ---------------------------------------------------------------------------
+Plates.HEALTH_MODES = { "Percent", "Value", "Value + %", "Cur / Max" }
+
+-- Health text. Values may be hidden from addons: they go straight to the
+-- text, shortened by the game's own AbbreviateNumbers (which accepts them).
+local function short(v)
+	if AbbreviateNumbers then
+		local ok, s = pcall(AbbreviateNumbers, v)
+		if ok and s then return s end
+	end
+	return v
+end
+
+local function setHealthText(o, cur, max, pct)
+	local mode = db().healthMode or 3
+	if mode == 1 then o.pct:SetFormattedText("%d%%", pct)
+	elseif mode == 2 then o.pct:SetFormattedText("%s", short(cur))
+	elseif mode == 4 then o.pct:SetFormattedText("%s / %s", short(cur), short(max))
+	else o.pct:SetFormattedText("%s  %d%%", short(cur), pct) end
+end
+
 local function setHealth(o, unit)
 	if not (UnitHealthPercent and zeroToOne) then return end
-	pcall(function()
-		o.health:SetValue(UnitHealthPercent(unit, true, zeroToOne))
-		o.pct:SetFormattedText("%d%%", UnitHealthPercent(unit, true, toHundred))
-		if finishCurve and db().finish then o.finish:SetAlpha(UnitHealthPercent(unit, true, finishCurve) * 0.45) else o.finish:SetAlpha(0) end
-	end)
+	pcall(function() o.health:SetValue(UnitHealthPercent(unit, true, zeroToOne)) end)
+	if not pcall(function()
+		setHealthText(o, UnitHealth(unit), UnitHealthMax(unit), UnitHealthPercent(unit, true, toHundred))
+	end) then
+		pcall(function() o.pct:SetFormattedText("%d%%", UnitHealthPercent(unit, true, toHundred)) end)
+	end
+	if finishCurve and db().finish then
+		pcall(function() o.finish:SetAlpha(UnitHealthPercent(unit, true, finishCurve)) end)
+	else
+		o.finish:SetAlpha(0)
+	end
 end
 
 local function setLook(o, unit)
@@ -693,7 +721,8 @@ local SAMPLES = {
 
 local function fillSample(o, s, i)
 	o.health:SetValue(s.health)
-	o.pct:SetFormattedText("%d%%", s.health * 100)
+	local max = s.maxHealth or 1840
+	setHealthText(o, math.floor(max * s.health), max, s.health * 100)
 	o.name:SetText(("|cffffd100%d%s|r %s"):format(s.level, s.elite and "+" or "", s.name))
 	o.caster:SetShown(s.caster and true or false)
 	o.elite:SetShown(s.elite and FX.SetAtlasOr(o.elite, "nameplates-icon-elite-gold", nil) or false)

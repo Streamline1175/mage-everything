@@ -14,7 +14,7 @@ local PRESETS = {
 
 local TOGGLES = {
 	{ "threat", "Threat colours" }, { "fade", "Fade others" }, { "names", "Names" }, { "debuffs", "Debuffs" },
-	{ "healthText", "Health %" }, { "castbar", "Enemy casts" }, { "gameCastbar", "Cast progress" }, { "finish", "Wand edge" },
+	{ "healthText", "Health text" }, { "castbar", "Enemy casts" }, { "gameCastbar", "Cast progress" }, { "finish", "Wand edge" },
 }
 
 local panel
@@ -58,44 +58,65 @@ local function button(parent, text, width, onClick)
 	return b
 end
 
-local function label(parent, text, anchor, y)
-	local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	fs:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, y or -8)
-	fs:SetText(text)
-	return fs
+-- Layout: everything is placed top to bottom at a running offset, and the
+-- panel is sized to fit at the end, so nothing can overlap.
+local PAD, INNER = 12, 272
+local cursor = 0
+
+local function place(frame, x, height, gap)
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD + (x or 0), -cursor)
+	if height then cursor = cursor + height + (gap or 6) end
 end
 
--- A row of buttons choosing one value of db().key.
-local function choiceRow(key, names, anchor, width)
+local function heading(text)
+	cursor = cursor + 6
+	local fs = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	place(fs, 0, 12, 4)
+	fs:SetText(text)
+end
+
+-- A row of equal buttons, wrapping onto new rows of `perRow`.
+local function buttonRow(items, perRow, make)
+	local width = math.floor((INNER - (perRow - 1) * 4) / perRow)
+	local rows = math.ceil(#items / perRow)
+	local top = cursor
+	for i, item in ipairs(items) do
+		local col, r = (i - 1) % perRow, math.floor((i - 1) / perRow)
+		local b = make(item, i, width)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD + col * (width + 4), -(top + r * 24))
+	end
+	cursor = top + rows * 24 + 2
+end
+
+local function choiceRow(key, names, perRow)
 	groups[key] = {}
-	local prev
-	for i, name in ipairs(names) do
-		local short = type(name) == "table" and name[1] or (name:match("^(%S+)") or name)
-		local b = button(panel, short, width, function()
+	buttonRow(names, perRow, function(name, i, width)
+		local text = type(name) == "table" and name[1] or (name:match("^([^%(]+)") or name):gsub("%s+$", "")
+		local b = button(panel, text, width, function()
 			db()[key] = i
 			apply()
 		end)
 		b.value = i
-		if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4) end
 		groups[key][i] = b
-		prev = b
-	end
-	return groups[key][1]
+		return b
+	end)
 end
 
 -- A plain slider bound to db().key.
-local function slider(key, text, min, max, step, fmt, anchor)
+local function slider(key, text, min, max, step, fmt)
 	local holder = CreateFrame("Frame", nil, panel)
-	holder:SetSize(268, 26)
-	holder:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
+	holder:SetSize(INNER, 22)
+	place(holder, 0, 22, 4)
 	local name = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	name:SetPoint("LEFT", 0, 0)
-	name:SetWidth(76)
+	name:SetWidth(70)
 	name:SetJustifyH("LEFT")
 	name:SetText(text)
 	local s = CreateFrame("Slider", nil, holder)
 	s:SetOrientation("HORIZONTAL")
-	s:SetSize(150, 12)
+	s:SetSize(150, 14)
 	s:SetPoint("LEFT", name, "RIGHT", 4, 0)
 	s:SetMinMaxValues(min, max)
 	s:SetValueStep(step)
@@ -128,12 +149,11 @@ local function slider(key, text, min, max, step, fmt, anchor)
 		ME.Plates:ApplySettings()
 	end)
 	sliders[key] = s
-	return holder
 end
 
 local function build()
 	panel = CreateFrame("Frame", "MageEverythingPlateEditor", UIParent)
-	panel:SetSize(296, 448)
+	panel:SetWidth(INNER + PAD * 2)
 	panel:SetFrameStrata("DIALOG")
 	panel:SetClampedToScreen(true)
 	panel:EnableMouse(true)
@@ -151,62 +171,60 @@ local function build()
 	bg:SetAllPoints()
 	bg:SetColorTexture(0.035, 0.04, 0.085, 0.96)
 	FX.Border(panel, 1, 0.41, 0.8, 0.94, 1)
-
-	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	title:SetPoint("TOPLEFT", 12, -10)
-	title:SetText("Nameplates")
-	local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
-	hint:SetText("Changes apply instantly. Drag this panel to move it.")
 	local close = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", 2, 2)
 	close:SetScript("OnClick", function() Editor:Close() end)
 
-	local l = label(panel, "Quick looks", hint, -10)
-	local first
-	local prev
-	for i, p in ipairs(PRESETS) do
-		local b = button(panel, p[1], 64, function()
+	cursor = 10
+	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	place(title, 0, 14, 2)
+	title:SetText("Nameplates")
+	local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	place(hint, 0, 12, 4)
+	hint:SetText("Changes apply instantly. Drag this panel to move it.")
+
+	heading("Quick looks")
+	buttonRow(PRESETS, 2, function(p, _, width)
+		return button(panel, p[1], width, function()
 			for k, v in pairs(p[2]) do db()[k] = v end
 			apply()
 		end)
-		if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", l, "BOTTOMLEFT", 0, -4) end
-		first = first or b
-		prev = b
-	end
-
-	l = label(panel, "Style", first, -10)
-	local row = choiceRow("style", ME.Plates.STYLES, l, 88)
-	l = label(panel, "Bar texture", row, -10)
-	row = choiceRow("texture", ME.Plates.TEXTURES, l, 64)
-	l = label(panel, "Target marker", row, -10)
-	row = choiceRow("marker", { "Glow", "Arrows", "Both" }, l, 88)
-
-	l = label(panel, "Size", row, -10)
-	local s = slider("width", "Width", 70, 220, 2, "%d", l)
-	s = slider("height", "Height", 5, 24, 1, "%d", s)
-	s = slider("scale", "Scale", 0.6, 2, 0.05, "%.2f", s)
-	s = slider("fontScale", "Text size", 0.6, 1.6, 0.05, "%.2f", s)
-
-	l = label(panel, "Show", s, -8)
-	for i, t in ipairs(TOGGLES) do
-		local b = button(panel, t[2], 134, function()
+	end)
+	heading("Style")
+	choiceRow("style", ME.Plates.STYLES, 3)
+	heading("Bar texture")
+	choiceRow("texture", ME.Plates.TEXTURES, 4)
+	heading("Target marker")
+	choiceRow("marker", { "Glow", "Arrows", "Both" }, 3)
+	heading("Health text")
+	choiceRow("healthMode", ME.Plates.HEALTH_MODES, 4)
+	heading("Size")
+	slider("width", "Width", 70, 220, 2, "%d")
+	slider("height", "Height", 5, 24, 1, "%d")
+	slider("scale", "Scale", 0.6, 2, 0.05, "%.2f")
+	slider("fontScale", "Text size", 0.6, 1.6, 0.05, "%.2f")
+	heading("Show")
+	buttonRow(TOGGLES, 2, function(t, _, width)
+		local b = button(panel, t[2], width, function()
 			db()[t[1]] = not db()[t[1]]
 			apply()
 		end)
-		local col, r = (i - 1) % 2, math.floor((i - 1) / 2)
-		b:SetPoint("TOPLEFT", l, "BOTTOMLEFT", col * 138, -4 - r * 24)
 		toggles[t[1]] = b
-	end
+		return b
+	end)
 
-	local off = button(panel, "Plates on / off", 134, function()
+	cursor = cursor + 8
+	local w = math.floor((INNER - 4) / 2)
+	local off = button(panel, "Plates on / off", w, function()
 		db().enabled = not db().enabled
 		apply()
 	end)
-	off:SetPoint("BOTTOMLEFT", 12, 10)
+	off:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -cursor)
 	panel.onoff = off
-	local done = button(panel, "Done", 134, function() Editor:Close() end)
-	done:SetPoint("BOTTOMRIGHT", -12, 10)
+	local done = button(panel, "Done", w, function() Editor:Close() end)
+	done:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD + w + 4, -cursor)
+	cursor = cursor + 20 + PAD
+	panel:SetHeight(cursor)
 	panel:Hide()
 end
 

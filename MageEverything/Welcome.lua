@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.11.1"] = {
+		"Nameplates show real health: value and percent by default (also percent only, value only, or current / max).",
+		"Quick nameplate editor re-laid out so nothing overlaps; health text choice added.",
+		"Fixed: the gold wand-finish edge on nameplates never appeared in combat.",
+	},
 	["1.11.0"] = {
 		"Quick nameplate editor: /mage plates opens a small panel beside sample plates. Clicks apply instantly.",
 		"Four one-click looks (Arcane glow, Clean flat, Minimal, Big & bold) to start from.",
