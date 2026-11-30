@@ -25,6 +25,8 @@ Restart the game (or `/reload`). The addon only activates on a Mage.
 | **Next-spell HUD** | A large icon for the spell to cast now, the next two beside it, the keybind on each icon, and a one-line reason ("Frozen - shatter", "Heating Up x3", "AoE - cone"). The icon turns red when the target is out of range. |
 | **Reaction icon** | To the left of the main icon: Counterspell when your target (or focus) starts casting, Frost Nova when an enemy turns on you, Ice Barrier / Mana Shield, Cold Snap, Polymorph, and a mana gem or Evocation when you run dry. |
 | **Low-health alert** | A pulsing red icon with your best defensive (Ice Barrier, Ice Block, Frost Nova, Mana Shield, Blink) when health drops under the threshold. A "LOW MANA" line does the same for mana. |
+| **Enemy nameplates** | Drawn on the game's enemy nameplates (the default bars are hidden underneath): health bar and percentage, name, level, elite/rare marker; red border while the mob is attacking you and a glow on your target; a gold edge in wand-finish range; the spell being cast, grey with a shield if it can't be interrupted, or KICK if Counterspell is ready; your debuffs with stacks (timers out of combat); Polymorph countdown on the sheep, FROZEN after Frost Nova, Winter's Chill and Fire Vulnerability stacks on your target; a blue mark on mana-using (caster) enemies. Enemy cast timers are hidden from addons, so the cast bar shows what is cast, not its progress. Instances that lock nameplates away from addons keep the default ones. |
+| **Session log** | `/mage session`: everything since you logged in, ready to copy — a full diagnostics snapshot at login, each fight (length, enemies, your casts, how often you cast what the HUD suggested, procs and prompts, XP), sheep events, level-ups, new spells, spec and zone changes, deaths, addon errors and anything the game blocked, plus a fresh snapshot at the end. Starts over at each login; the last session also stays in the saved-variables file until the next login. |
 | **Cooldown row** | Your main cooldowns with swipe timers; each one flashes and pops when it comes back. |
 | **Proc banners** | Animated banners for Missile Barrage, Fingers of Frost, Heating Up, Clearcasting, the shatter window after Frost Nova, level-ups and newly learned spells. |
 | **Mage XP bar** | Arcane (violet), Fire (orange) or Frost (blue) theme. Energy flows through the fill, motes drift off it (embers rise fast for Fire, frost falls slowly) and "+XP" numbers float up on each gain. Outlined text shows level, XP and percent; a line above shows rested XP, quest XP waiting, XP per hour, time to level and kills to level. Hover for a full breakdown. |
@@ -71,6 +73,7 @@ when you respec or swap dual spec. `/mage spec fire` forces one.
 /mage portals         teleport / portal menu
 /mage spec auto|arcane|fire|frost
 /mage diag            show what the client lets the addon read, in a window you can copy from
+/mage session         everything since you logged in, ready to copy
 /mage profile         per-character settings: list, share, copy, reset
 /mage welcome         setup guide (opens by itself on first install and after updates)
 /mage on | off        enable / disable (then /reload)

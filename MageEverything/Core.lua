@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.8.3"
+ME.version = "1.9.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -61,6 +61,7 @@ ME.defaults = {
 	},
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
 	herbs = { mini = true, miniScale = 1.0 },
+	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true },
 	reminders = { enabled = true, intellect = true, armor = true, conjure = true, gem = true, drink = true, drinkAt = 0.45,
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true },
 	portals = { enabled = true },
@@ -121,6 +122,7 @@ function ME:Error(where, err)
 	if errorsSeen[key] then return end
 	errorsSeen[key] = true
 	ME.lastError = key
+	if ME.SessionLog then pcall(ME.SessionLog, "ERROR", tostring(where) .. ": " .. tostring(err)) end
 	if ME.db and ME.db.debug then
 		print("|cffff5555MageEverything error|r", where, err)
 	end

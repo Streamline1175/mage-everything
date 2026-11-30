@@ -77,6 +77,14 @@ local function buildPanel()
 	slider(db.panic, "health", "Low health threshold", nil, 0.1, 0.7, 0.05, "%.2f")
 	slider(db.panic, "mana", "Low mana threshold", nil, 0.05, 0.6, 0.05, "%.2f")
 
+	check(db.plates, "enabled", "Mage enemy nameplates",
+		"Health, casts with KICK, your debuffs, Polymorph / Frozen / Winter's Chill / Fire Vulnerability, threat and caster marks. Instances that lock nameplates keep the default ones.")
+	check(db.plates, "replace", "Hide the default bars under them", nil)
+	check(db.plates, "names", "Nameplates: names and levels", nil)
+	check(db.plates, "debuffs", "Nameplates: your debuffs", nil)
+	check(db.plates, "castbar", "Nameplates: enemy casts", nil)
+	check(db.plates, "finish", "Nameplates: gold edge in wand-finish range", nil)
+	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
 	check(db.cooldowns, "enabled", "Cooldown row", "Icons for your main cooldowns.")
 	slider(db.cooldowns, "scale", "Cooldown row scale", nil, 0.6, 2, 0.05, "%.2f")
 
@@ -166,18 +174,19 @@ end
 -- Runs kept for the copy window (newest last).
 local diagRuns = {}
 
+function ME.StripColors(str) return (str:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 local function stripColors(str)
 	return (str:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
 
-function Options:Diagnose()
+function Options:Diagnose(quiet)
 	local lines = {}
 	local function p(...)
 		local parts = {}
 		for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
 		local line = table.concat(parts, " ")
 		lines[#lines + 1] = line
-		print(line)
+		if not quiet then print(line) end
 	end
 	p("Mage Everything diagnostics")
 	p("  client:", (select(4, GetBuildInfo())), "project:", tostring(WOW_PROJECT_ID),
@@ -296,6 +305,7 @@ function Options:Diagnose()
 	p("  profile:", tostring(ME.profileName), "version:", ME.version)
 
 	lines[1] = ("== %s, %s =="):format(ME.state.inCombat and "IN COMBAT" or "out of combat", date and date("%H:%M:%S") or "")
+	if quiet then return stripColors(table.concat(lines, "\n")) end
 	diagRuns[#diagRuns + 1] = stripColors(table.concat(lines, "\n"))
 	if #diagRuns > 4 then table.remove(diagRuns, 1) end
 	-- Kept in the saved-variables file too (written on logout or /reload).
@@ -363,6 +373,7 @@ local function help()
 	print("  /mage profile - per-character settings: list, share, copy, reset")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
+	print("  /mage session - everything since you logged in, ready to copy")
 	print("  /mage herbicons - turn herb and ore icons back on (and keep them on)")
 	print("  /mage xplog - show / hide the XP log (/mage xplog clear empties it)")
 	print("  /mage rescan - re-read your spellbook and talents now")
@@ -401,6 +412,8 @@ local function slash(msg)
 		Options:Diagnose()
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "session" or msg == "log" then
+		ME.Session:Show()
 	elseif msg == "herbicons" then
 		ME.db.qol.nodeIcons = true
 		ME.QoL:ApplyNodeIcons()

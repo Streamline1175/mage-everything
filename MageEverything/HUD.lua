@@ -345,6 +345,9 @@ local function render()
 
 	local demo = ME.demo
 	local r = demo and ME.Demo:HUDResult() or ME.Rotation:Build()
+	-- Remembered for the session log ("did you follow the suggestion?").
+	ME.suggested = (not demo and r.queue[1] and (S.hasTarget or not db.onlyWithTarget)) and r.queue[1].key or nil
+	ME.suggestedReaction = (not demo and r.reaction) and r.reaction.key or nil
 	local q = r.queue
 	local show = #q > 0 and (demo or S.hasTarget or not db.onlyWithTarget)
 	root:SetAlpha((S.inCombat or demo) and 1 or db.alphaOOC)

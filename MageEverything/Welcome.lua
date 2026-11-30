@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.9.0"] = {
+		"Mage enemy nameplates: health, casts with KICK, your debuffs, sheep / frozen / stack states, threat and caster marks.",
+		"Session log: /mage session shows everything since you logged in, with fight summaries, ready to copy.",
+	},
 	["1.8.3"] = {
 		"Fixed: a blank realm name on login could start a fresh settings profile. Your settings are restored.",
 		"Herb icons: the addon now spots when the game's Interact Key setting was turned off; /mage herbicons fixes it.",
@@ -393,6 +397,7 @@ local function buildPages()
 		"  /mage demo              sample content everywhere, for arranging the layout",
 		"  /mage portals           teleport and portal menu",
 		"  /mage herbs             Herbalism tracker",
+		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",
 		"  /mage diag              show what the game lets the addon read (copyable)",
 		"  /mage profile           per-character settings",
