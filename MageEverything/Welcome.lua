@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.9.1"] = {
+		"Fingers of Frost is now estimated in combat (the game hides the buff), so the rotation and banner can use it.",
+		"Nameplates: LOCKED countdown on the enemy you Counterspelled, and Counterspell's cooldown beside enemy casts.",
+		"/mage fct turns on the game's buff combat text, which names Fingers of Frost when it procs.",
+	},
 	["1.9.0"] = {
 		"Mage enemy nameplates: health, casts with KICK, your debuffs, sheep / frozen / stack states, threat and caster marks.",
 		"Session log: /mage session shows everything since you logged in, with fight summaries, ready to copy.",

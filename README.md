@@ -93,9 +93,7 @@ WoW Forever runs on the modern client, which restricts combat addons. This shape
   Clearcasting; Arcane Blast's cost doubles per stack) and its current **cast time** (Pyroblast
   gets 25% faster per Heating Up stack). Other things are remembered from your own casts, such
   as the 8 second shatter window after Frost Nova.
-- **Fingers of Frost has no such signal.** It is only detected when the client lets the addon
-  read that buff; if `/mage diag` shows it as hidden in combat, the addon cannot see it there.
-  Frostbite freezes are likewise invisible.
+- **Fingers of Frost is estimated in combat.** The buff is hidden, and the game's "buff gained" event does not name the buff. With the talent, a buff that starts right after one of your Chill spells (or while you are being hit with Frost Armor up), when you have not just cast a buff yourself, is counted as Fingers of Frost (2 charges, 15 s, one used per damaging spell). `/mage fct` turns on the game's own buff combat text, which shows "+Fingers of Frost" by name.
 - **Health and mana alerts** are drawn by the client from a threshold curve, so they work even
   though the addon never sees the numbers.
 - **Enemy debuffs** (Fire Vulnerability stacks, whether a mob is really still frozen) are estimates

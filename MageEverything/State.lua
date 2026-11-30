@@ -38,6 +38,10 @@ local function now() return GetTime() end
 
 function ME.Remember(name, seconds) mem[name] = now() + seconds end
 function ME.Forget(name) mem[name] = nil end
+function ME.RememberedLeft(name)
+	local t = mem[name]
+	return t and math.max(0, t - now()) or 0
+end
 function ME.Remembered(name)
 	local t = mem[name]
 	return t ~= nil and now() < t
@@ -228,7 +232,11 @@ function ME.Proc(name)
 		local c = manaCost("ArcaneMissiles")
 		return c ~= nil and c == 0 and not clearcastByCost()
 	elseif name == "FingersOfFrost" then
-		return S.overlay.IceLance or ME.HasBuff("FingersOfFrost") == true
+		if S.overlay.IceLance then return true end
+		local has = ME.HasBuff("FingersOfFrost")
+		if has ~= nil then return has end
+		-- Hidden in combat: use the estimate (see "Fingers of Frost estimate").
+		return ME.FingersEstimate() > 0
 	elseif name == "HeatingUp" then
 		return ME.HeatingUpStacks() >= 3
 	elseif name == "Frozen" then
@@ -307,6 +315,8 @@ local function nameplateFor(token)
 		if Bool(UnitExists(unit)) and Bool(UnitIsUnit(unit, token)) then return unit end
 	end
 end
+
+ME.NameplateFor = nameplateFor
 
 local function sheepAlive(unit)
 	return unit and Bool(UnitExists(unit)) and not Bool(UnitIsDead(unit))
@@ -504,9 +514,49 @@ local BUFF_MEMORY = {
 	DampenMagic = { "Dampen", 600 }, AmplifyMagic = { "Amplify", 600 },
 }
 
+---------------------------------------------------------------------------
+-- Fingers of Frost estimate. In combat the buff is hidden, and the game's
+-- "buff gained" combat-text event says only that *a* buff started, not
+-- which. With the talent, a buff that starts shortly after one of your
+-- Chill effects, when you have not just cast a buff yourself, is taken to
+-- be Fingers of Frost: 2 charges, 15 s, one used by each damaging spell.
+---------------------------------------------------------------------------
+local CHILL = { Frostbolt = true, ConeOfCold = true, Blizzard = true, FrostfireBolt = true }
+S.fofCharges, S.fofExpire, S.lastChillAt, S.lastOwnBuffAt = 0, 0, 0, 0
+seen.auraStarts, seen.fofGuesses = 0, 0
+
+function ME.FingersEstimate()
+	if now() >= S.fofExpire then S.fofCharges = 0 end
+	return S.fofCharges
+end
+
+local function onAuraStart()
+	seen.auraStarts = seen.auraStarts + 1
+	if not S.inCombat or ME.TalentRank(400647, 0) == 0 then return end
+	local t = now()
+	local chilled = (t - S.lastChillAt < 2.5) or S.channeling == "Blizzard"
+	-- Frost Armor chills melee attackers, so being hit counts too.
+	if S.aggro and (ME.Remembered("Armor") or ME.HasBuff("FrostArmor") ~= false) then chilled = true end
+	if chilled and t - S.lastOwnBuffAt > 1.0 then
+		S.fofCharges, S.fofExpire = 2, t + 15
+		seen.fofGuesses = seen.fofGuesses + 1
+	end
+end
+
 local function onPlayerCast(key)
 	local t = now()
 	S.lastCast, S.lastCastTime = key, t
+	if CHILL[key] then S.lastChillAt = t end
+	if BUFF_MEMORY[key] then S.lastOwnBuffAt = t end
+	-- Each damaging spell uses one Fingers of Frost charge.
+	if DAMAGE[key] and S.fofCharges > 0 and t < S.fofExpire then
+		S.fofCharges = S.fofCharges - 1
+	end
+	-- Counterspell: the target is locked out for 10 s; Counterspell is back in 30 s.
+	if key == "Counterspell" then
+		S.lockUnit, S.lockUntil = ME.NameplateFor and ME.NameplateFor("target") or nil, t + 10
+		ME.Remember("CSCooldown", 30)
+	end
 
 	local b = BUFF_MEMORY[key]
 	if b then ME.Remember(b[1], b[2]) end
@@ -602,6 +652,7 @@ function State:OnLogin()
 				-- Casts the addon has no entry for (shown by /mage diag).
 				local name = ME.Spells.SpellName(spellID) or "?"
 				seen.unknown[name .. " (" .. tostring(spellID) .. ")"] = true
+				S.lastOwnBuffAt = now() -- a potion or racial may have given a buff
 			end
 			if not S.channeling then S.casting = nil end
 		elseif unit == "target" then
@@ -646,6 +697,10 @@ function State:OnLogin()
 		end
 	end)
 	ME:On("PLAYER_FOCUS_CHANGED", function() S.focusCasting = false end)
+	-- "A buff started on you" (floating combat text; the name is hidden).
+	ME:On("COMBAT_TEXT_UPDATE", function(kind)
+		if kind == "SPELL_AURA_START" then onAuraStart() end
+	end)
 	-- The sheep's nameplate went away: it died or is out of sight.
 	ME:On("NAME_PLATE_UNIT_REMOVED", function(unit)
 		if unit ~= nil and unit == S.sheepUnit then endSheep(false) end

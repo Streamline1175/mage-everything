@@ -272,6 +272,12 @@ function Options:Diagnose(quiet)
 		p("  interact settings:", ME.QoL:NodeCVarReport(),
 			"| node marked now:", yn(ME.Bool(ME.Try(UnitIsGameObject, "softinteract"))))
 	end
+	do
+		local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+		p(("  Fingers of Frost: talent %d, estimate %d charge(s) | buff-gained events seen %d, guesses %d | game combat text %s, auras %s"):format(
+			ME.TalentRank(400647, 0), ME.FingersEstimate(), ME.seen.auraStarts or 0, ME.seen.fofGuesses or 0,
+			tostring(get and ME.Try(get, "enableFloatingCombatText")), tostring(get and ME.Try(get, "floatingCombatTextAuras_v2"))))
+	end
 	-- What the game has actually sent this session.
 	do
 		local seen = ME.seen
@@ -373,6 +379,7 @@ local function help()
 	print("  /mage profile - per-character settings: list, share, copy, reset")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
+	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
 	print("  /mage herbicons - turn herb and ore icons back on (and keep them on)")
 	print("  /mage xplog - show / hide the XP log (/mage xplog clear empties it)")
@@ -412,6 +419,11 @@ local function slash(msg)
 		Options:Diagnose()
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "fct" then
+		local set = (C_CVar and C_CVar.SetCVar) or SetCVar
+		pcall(set, "enableFloatingCombatText", "1")
+		pcall(set, "floatingCombatTextAuras_v2", "1")
+		ME:Print("Game combat text for buffs is on: you will see '+Fingers of Frost' (and other procs) when they happen.")
 	elseif msg == "session" or msg == "log" then
 		ME.Session:Show()
 	elseif msg == "herbicons" then

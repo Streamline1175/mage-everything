@@ -274,27 +274,54 @@ local function castStart(o, unit, channel)
 	if channel then notInterruptible = info[7] end
 	pcall(o.cast.text.SetText, o.cast.text, name or "")
 	pcall(o.cast.icon.SetTexture, o.cast.icon, texture)
-	-- Interruptible: yellow bar and KICK (if Counterspell is ready); not: grey and a shield.
-	local kickReady = ME.Known("Counterspell") and ME.Ready("Counterspell")
+	-- Interruptible: yellow bar and KICK (Counterspell ready) or the seconds
+	-- until it is; not interruptible: grey bar and a shield.
+	o.cast.notInt = notInterruptible
+	local kickReady = ME.Known("Counterspell")
 	local ok = false
 	if C_CurveUtil and C_CurveUtil.EvaluateColorFromBoolean and notInterruptible ~= nil then
 		ok = pcall(function()
 			local c = C_CurveUtil.EvaluateColorFromBoolean(notInterruptible, CreateColor(0.55, 0.55, 0.55, 1), CreateColor(1, 0.75, 0.15, 1))
 			o.cast.bar:SetStatusBarColor(c:GetRGBA())
 			o.cast.shield:SetAlphaFromBoolean(notInterruptible, 1, 0)
-			o.cast.kick:SetAlphaFromBoolean(notInterruptible, 0, kickReady and 1 or 0)
 		end)
 	end
 	if not ok then
 		local blocked = ME.Bool(notInterruptible)
 		o.cast.bar:SetStatusBarColor(blocked and 0.55 or 1, blocked and 0.55 or 0.75, blocked and 0.55 or 0.15)
 		o.cast.shield:SetAlpha(blocked and 1 or 0)
-		o.cast.kick:SetAlpha((kickReady and not blocked) and 1 or 0)
 	end
-	o.cast.kick.pulse:Play()
+	Plates.UpdateKick(o)
 	o.cast:Show()
 	o.cast.shine.Play()
 	o.casting = true
+end
+
+-- Shown only when the cast can be interrupted. The flag may be hidden from
+-- addons, so it goes straight to the alpha (never read back or compared).
+local function kickAlpha(o, a)
+	local ni = o.cast.notInt
+	if ME.issecret(ni) then
+		if pcall(o.cast.kick.SetAlphaFromBoolean, o.cast.kick, ni, 0, a) then return end
+		o.cast.kick:SetAlpha(a)
+	else
+		o.cast.kick:SetAlpha(ni and 0 or a)
+	end
+end
+
+-- KICK when Counterspell is ready, "CS 12" while it recovers.
+function Plates.UpdateKick(o)
+	if not ME.Known("Counterspell") then o.cast.kick:SetText("") return end
+	if ME.Ready("Counterspell") then
+		o.cast.kick:SetText("|cff66ddffKICK|r")
+		kickAlpha(o, 1)
+		if not o.cast.kick.pulse:IsPlaying() then o.cast.kick.pulse:Play() end
+	else
+		local left = ME.RememberedLeft("CSCooldown")
+		o.cast.kick:SetText(left > 0 and ("|cff888888CS %d|r"):format(math.ceil(left)) or "|cff888888CS|r")
+		o.cast.kick.pulse:Stop()
+		kickAlpha(o, 0.8)
+	end
 end
 
 local function castStop(o)
@@ -312,7 +339,16 @@ local function setStates(o, unit)
 		if wc > 0 and ME.TalentRank(11180, 0) > 0 then parts[#parts + 1] = ("|cff9fe0ffChill %d|r"):format(wc) end
 		local sc = ME.ScorchStacks()
 		if sc > 0 and ME.TalentRank(11095, 0) > 0 then parts[#parts + 1] = ("|cffff9a40Vuln %d|r"):format(sc) end
+		if ME.Proc("FingersOfFrost") then
+			local n = ME.FingersEstimate()
+			parts[#parts + 1] = n > 0 and ("|cff9fe0ffFingers %d|r"):format(n) or "|cff9fe0ffFingers|r"
+		end
 	end
+	-- Counterspell lockout on the enemy you interrupted.
+	if S.lockUnit == unit and GetTime() < (S.lockUntil or 0) then
+		parts[#parts + 1] = ("|cff66ddffLOCKED %d|r"):format(math.ceil(S.lockUntil - GetTime()))
+	end
+	if o.casting then Plates.UpdateKick(o) end
 	o.frost:SetShown(o.isTarget and ME.Proc("Frozen"))
 	if o.frost:IsShown() then o.frost:SetAlpha(0.35) end
 	o.state:SetText(table.concat(parts, " "))
