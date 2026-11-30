@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.12.0"] = {
+		"Nameplates: pick the enemy and neutral bar colours (swatches or any colour) in /mage plates.",
+		"Nameplates: the target border and the larger target can each be turned off.",
+		"Nameplates: Improved Counterspell's silence shows as SILENCED before LOCKED; Arctic Reach widens the Frost Nova check.",
+	},
 	["1.11.2"] = {
 		"Nameplate target marker can now be None (no glow, no arrows).",
 	},

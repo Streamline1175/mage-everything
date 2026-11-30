@@ -356,7 +356,8 @@ local function setLook(o, unit)
 		o.health:SetStatusBarColor(c[1], c[2], c[3])
 	else
 		local reaction = ME.Plain(ME.Try(UnitReaction, unit, "player"))
-		if reaction == 4 then o.health:SetStatusBarColor(0.9, 0.75, 0.15) else o.health:SetStatusBarColor(0.72, 0.12, 0.1) end
+		local c = (reaction == 4) and db().neutralColor or db().hostileColor
+		o.health:SetStatusBarColor(c[1], c[2], c[3])
 	end
 	if o.styled == 1 then
 		-- Spec-coloured sheen on top of the threat / reaction colour.
@@ -365,7 +366,7 @@ local function setLook(o, unit)
 	local borderAlpha = o.styled == 3 and 0 or 1
 	if onYou then
 		o.border:SetColor(1, 0.15, 0.1, 1)
-	elseif isTarget then
+	elseif isTarget and db().targetBorder then
 		o.border:SetColor(t.r, t.g, t.b, 1)
 	else
 		o.border:SetColor(0, 0, 0, borderAlpha)
@@ -392,7 +393,7 @@ local function setLook(o, unit)
 		o.glow:Hide()
 	end
 	if isTarget then
-		o:SetScale((db().scale or 1) * 1.12)
+		o:SetScale((db().scale or 1) * (db().targetBigger and 1.12 or 1))
 		o:SetFrameLevel(o.base + 20)
 	else
 		o:SetScale(db().scale or 1)
@@ -537,7 +538,14 @@ local function setStates(o, unit)
 	end
 	-- Counterspell lockout on the enemy you interrupted.
 	if S.lockUnit == unit and GetTime() < (S.lockUntil or 0) then
-		parts[#parts + 1] = ("|cff66ddffLOCKED %d|r"):format(math.ceil(S.lockUntil - GetTime()))
+		-- Improved Counterspell also silences: 2 s per rank (4 s at 2/2).
+		local silence = ME.TalentRank(11255, 0) * 2
+		local since = GetTime() - (S.lockUntil - 10)
+		if silence > 0 and since < silence then
+			parts[#parts + 1] = ("|cffd59cffSILENCED %d|r"):format(math.ceil(silence - since))
+		else
+			parts[#parts + 1] = ("|cff66ddffLOCKED %d|r"):format(math.ceil(S.lockUntil - GetTime()))
+		end
 	end
 	if o.casting then Plates.UpdateKick(o) end
 	o.frost:SetShown(o.isTarget and ME.Proc("Frozen"))
@@ -731,11 +739,12 @@ local function fillSample(o, s, i)
 	o.caster:SetShown(s.caster and true or false)
 	o.elite:SetShown(s.elite and FX.SetAtlasOr(o.elite, "nameplates-icon-elite-gold", nil) or false)
 	local THREAT = { [1] = { 1, 0.85, 0.2 }, [2] = { 1, 0.5, 0.1 }, [3] = { 0.95, 0.15, 0.1 } }
-	local c = THREAT[s.threat] or { 0.72, 0.12, 0.1 }
+	local c = (db().threat and THREAT[s.threat]) or db().hostileColor
 	o.health:SetStatusBarColor(c[1], c[2], c[3])
 	local t = FX.Theme()
-	o.border:SetColor((s.threat or 0) >= 3 and 1 or (s.target and t.r or 0), (s.threat or 0) >= 3 and 0.15 or (s.target and t.g or 0),
-		(s.threat or 0) >= 3 and 0.1 or (s.target and t.b or 0), o.styled == 3 and not s.target and 0 or 1)
+	local tb = s.target and db().targetBorder
+	o.border:SetColor((s.threat or 0) >= 3 and 1 or (tb and t.r or 0), (s.threat or 0) >= 3 and 0.15 or (tb and t.g or 0),
+		(s.threat or 0) >= 3 and 0.1 or (tb and t.b or 0), o.styled == 3 and not tb and 0 or 1)
 	local marker = db().marker or 1
 	o.glow:SetShown(s.target and wantGlow(marker))
 	if s.target and wantGlow(marker) then o.glow:SetVertexColor(t.r, t.g, t.b); o.glow.pulse:Play() end
@@ -791,7 +800,7 @@ local function fillSample(o, s, i)
 		o.sheep:Hide()
 	end
 	o.name:SetShown(db().names)
-	o:SetScale((db().scale or 1) * (s.target and 1.12 or 1))
+	o:SetScale((db().scale or 1) * ((s.target and db().targetBigger) and 1.12 or 1))
 end
 
 function Plates:Test(on)

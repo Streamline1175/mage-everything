@@ -625,7 +625,9 @@ local function onPlayerCast(key)
 	S.castStartKey = nil
 	if key == "FrostNova" then
 		-- Frost Nova reaches about 10 yards; a target further away is not frozen.
-		local near = S.hasTarget and Plain(Try(CheckInteractDistance, "target", 3))
+		-- Arctic Reach widens it (~12 yd): use the 11 yd check instead of 10 yd.
+		local reach = ME.TalentRank(16757, 0) > 0 and 2 or 3
+		local near = S.hasTarget and Plain(Try(CheckInteractDistance, "target", reach))
 		if near == nil and S.hasTarget then near = S.aggro end
 		if near then
 			-- Damage can break the root, so allow a single shatter spell.
