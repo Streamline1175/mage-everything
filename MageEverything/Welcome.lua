@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.11.0"] = {
+		"Quick nameplate editor: /mage plates opens a small panel beside sample plates. Clicks apply instantly.",
+		"Four one-click looks (Arcane glow, Clean flat, Minimal, Big & bold) to start from.",
+	},
 	["1.10.1"] = {
 		"Nameplates: enemy casts now fill up as they progress, using the game's own cast bar, with KICK beside it.",
 		"Dampen Magic cast before logging in is now picked up, so the badge knows it is on during fights.",
@@ -414,6 +418,7 @@ local function buildPages()
 		"  /mage portals           teleport and portal menu",
 		"  /mage herbs             Herbalism tracker",
 		"  /mage session           everything since you logged in, ready to copy",
+		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",
 		"  /mage diag              show what the game lets the addon read (copyable)",
 		"  /mage profile           per-character settings",
