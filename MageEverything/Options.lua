@@ -39,6 +39,19 @@ local function buildPanel()
 		Settings.CreateSlider(category, setting, opts, tip)
 	end
 
+	local function dropdown(tbl, key, label, values, tip)
+		n = n + 1
+		local setting = Settings.RegisterAddOnSetting(category, "MageEverything_" .. n, key, tbl,
+			Settings.VarType.Number, label, tbl[key])
+		setting:SetValueChangedCallback(apply)
+		local function options()
+			local c = Settings.CreateControlTextContainer()
+			for i, v in ipairs(values) do c:Add(i, type(v) == "table" and v[1] or v) end
+			return c:GetData()
+		end
+		Settings.CreateDropdown(category, setting, options, tip)
+	end
+
 	local db = ME.db
 	check(db.hud, "enabled", "Next-spell HUD", "Show the spell suggestion display.")
 	check(db.hud, "showQueue", "Show the next two spells", "Smaller icons to the right of the main suggestion.")
@@ -84,7 +97,16 @@ local function buildPanel()
 	check(db.plates, "debuffs", "Nameplates: your debuffs", nil)
 	check(db.plates, "castbar", "Nameplates: enemy casts", nil)
 	check(db.plates, "finish", "Nameplates: gold edge in wand-finish range", nil)
+	check(db.plates, "threat", "Nameplates: threat colours", "Yellow: close to pulling it. Orange: about to. Red: it is attacking you.")
+	check(db.plates, "fade", "Nameplates: fade the others while you have a target", nil)
 	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
+	dropdown(db.plates, "style", "Nameplate style", ME.Plates.STYLES, "Type /mage plates to see sample plates while you change these.")
+	dropdown(db.plates, "texture", "Nameplate bar texture", ME.Plates.TEXTURES)
+	dropdown(db.plates, "marker", "Nameplate target marker", ME.Plates.MARKERS)
+	slider(db.plates, "width", "Nameplate width", nil, 70, 220, 2, "%d")
+	slider(db.plates, "height", "Nameplate height", nil, 5, 24, 1, "%d")
+	slider(db.plates, "fontScale", "Nameplate text size", nil, 0.6, 1.6, 0.05, "%.2f")
+	check(db.plates, "healthText", "Nameplates: health percentage", nil)
 	check(db.cooldowns, "enabled", "Cooldown row", "Icons for your main cooldowns.")
 	slider(db.cooldowns, "scale", "Cooldown row scale", nil, 0.6, 2, 0.05, "%.2f")
 
@@ -261,6 +283,16 @@ function Options:Diagnose(quiet)
 				"| Fingers of Frost", level(ME.Try(C_Secrets.GetSpellAuraSecrecy, 400669)))
 		end
 	end
+	do
+		local function lvl(id)
+			local v = C_Secrets and C_Secrets.GetSpellAuraSecrecy and ME.Try(C_Secrets.GetSpellAuraSecrecy, id)
+			return ({ [0] = "never hidden", [1] = "always hidden", [2] = "hidden in combat" })[ME.Plain(v, -1)] or "?"
+		end
+		local d = ME.HasBuff("DampenMagic")
+		p(("  Dampen Magic: buff %s, remembered %ds, game hides it: %s"):format(
+			d == nil and "can't tell" or (d and "seen" or "not on you"), ME.RememberedLeft("Dampen"),
+			lvl(ME.Spell("DampenMagic") or 604)))
+	end
 	if ME.Nodes then
 		local find, attached = ME.Nodes:Status()
 		p(("  herb/ore icons: addon option %s, game setting %s, sparkles: %s, last search: %s, attached: %s"):format(
@@ -379,6 +411,7 @@ local function help()
 	print("  /mage profile - per-character settings: list, share, copy, reset")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
+	print("  /mage plates - show sample nameplates to preview your settings")
 	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
 	print("  /mage herbicons - turn herb and ore icons back on (and keep them on)")
@@ -419,6 +452,9 @@ local function slash(msg)
 		Options:Diagnose()
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "plates" or msg == "plates test" then
+		ME.Plates:Test()
+		ME:Print(ME.Plates.testing and "Nameplate test on: sample plates are shown. /mage plates again to hide. Settings: /mage." or "Nameplate test off.")
 	elseif msg == "fct" then
 		local set = (C_CVar and C_CVar.SetCVar) or SetCVar
 		pcall(set, "enableFloatingCombatText", "1")

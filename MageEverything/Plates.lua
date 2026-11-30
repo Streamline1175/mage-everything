@@ -47,6 +47,45 @@ end
 ---------------------------------------------------------------------------
 -- Construction
 ---------------------------------------------------------------------------
+-- Each aura button the container creates gets an icon, a timer swipe with
+-- numbers, and a stack count. The game drives them; this only builds them.
+local function initAuraButton(button)
+	button:SetSize(18, 18)
+	local bg = button:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", -1, 1)
+	bg:SetPoint("BOTTOMRIGHT", 1, -1)
+	bg:SetColorTexture(0, 0, 0, 1)
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints()
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	button:SetIcon(icon)
+	local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	cd:SetAllPoints()
+	cd:SetDrawEdge(false)
+	cd:SetReverse(true)
+	if cd.SetCountdownFont then pcall(cd.SetCountdownFont, cd, "NumberFontNormalSmall") end
+	button:SetDurationCooldown(cd)
+	local count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+	count:SetPoint("BOTTOMRIGHT", 3, -3)
+	button:SetApplicationCount(count)
+end
+
+function Plates.MakeContainer(o)
+	if not ME.db.plates.container then return nil end
+	local ok, c = pcall(CreateFrame, "AuraContainer", nil, o, "CustomAuraContainerTemplate")
+	if not ok or not c then return nil end
+	local ok2 = pcall(function()
+		c:AddAuraGroup("mine", "HARMFUL|PLAYER", {
+			maxFrameCount = 6,
+			initializeFrame = initAuraButton,
+			sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Expiration or 0,
+			sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal or 0,
+			layout = { elementWidth = 18, elementHeight = 18, elementSpacing = 3 },
+		})
+	end)
+	if not ok2 then return nil end
+	return c
+end
 local function smallIcon(parent, size)
 	local f = CreateFrame("Frame", nil, parent)
 	f:SetSize(size, size)
@@ -106,6 +145,37 @@ local function create()
 	o.finish:SetVertexColor(1, 0.8, 0.2)
 	o.finish:SetAlpha(0)
 
+	-- Target arrows either side (bounce in and out).
+	o.arrows = {}
+	for i, side in ipairs({ "LEFT", "RIGHT" }) do
+		local a = o:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+		a:SetText(side == "LEFT" and ">" or "<")
+		a:SetPoint(side == "LEFT" and "RIGHT" or "LEFT", o, side, side == "LEFT" and -4 or 4, 0)
+		local ag = a:CreateAnimationGroup()
+		ag:SetLooping("BOUNCE")
+		local tr = ag:CreateAnimation("Translation")
+		tr:SetOffset(side == "LEFT" and 4 or -4, 0)
+		tr:SetDuration(0.45)
+		tr:SetSmoothing("IN_OUT")
+		a.bounce = ag
+		a:Hide()
+		o.arrows[i] = a
+	end
+
+	-- Mouseover highlight.
+	o.hover = o.health:CreateTexture(nil, "OVERLAY", nil, 3)
+	o.hover:SetTexture(FX.WHITE)
+	o.hover:SetAllPoints()
+	o.hover:SetBlendMode("ADD")
+	o.hover:SetVertexColor(1, 1, 1, 0.18)
+	o.hover:Hide()
+
+	-- Elite / rare dragon.
+	o.elite = o:CreateTexture(nil, "OVERLAY")
+	o.elite:SetSize(20, 20)
+	o.elite:SetPoint("LEFT", o, "RIGHT", -4, 1)
+	o.elite:Hide()
+
 	-- Frozen overlay.
 	o.frost = o.health:CreateTexture(nil, "OVERLAY", nil, 2)
 	o.frost:SetTexture(FX.WHITE)
@@ -163,8 +233,14 @@ local function create()
 	o.cast.kick.pulse = FX.Pulse(o.cast.kick, 1, 0.3, 0.3)
 	o.cast:Hide()
 
-	-- Debuffs you applied.
+	-- Debuffs you applied: a Blizzard custom aura container, which the game
+	-- fills itself (icons, stacks and timers, in combat too).
+	o.container = Plates.MakeContainer(o) or false
+	-- Fallback icons (used if the container is unavailable, and in test mode).
 	o.auras = {}
+	if o.container then
+		o.container:SetPoint("BOTTOMLEFT", o.name, "TOPLEFT", -10, 3)
+	end
 	for i = 1, 5 do
 		local a = smallIcon(o, 16)
 		a:SetPoint("BOTTOMLEFT", o.name, "TOPLEFT", -10 + (i - 1) * 18, 3)
@@ -174,7 +250,7 @@ local function create()
 
 	-- Mage states, to the right of the bar.
 	o.state = o:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	o.state:SetPoint("LEFT", o, "RIGHT", 4, 0)
+	o.state:SetPoint("LEFT", o, "RIGHT", 16, 0)
 	o.state:SetShadowOffset(1, -1)
 	o.sheep = smallIcon(o, 18)
 	o.sheep:SetPoint("BOTTOM", o.name, "TOP", 0, 22)
@@ -182,7 +258,42 @@ local function create()
 	o.sheep.time = o.sheep:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	o.sheep.time:SetPoint("LEFT", o.sheep, "RIGHT", 3, 0)
 	o.sheep:Hide()
+	Plates.Restyle(o)
 	return o
+end
+
+---------------------------------------------------------------------------
+-- Styles
+---------------------------------------------------------------------------
+Plates.TEXTURES = {
+	{ "Smooth",  "Interface\\RaidFrame\\Raid-Bar-Hp-Fill" },
+	{ "Classic", "Interface\\TargetingFrame\\UI-StatusBar" },
+	{ "Flat",    "Interface\\Buttons\\WHITE8x8" },
+	{ "Striped", "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
+}
+Plates.STYLES = { "Mage (spec-coloured, glowing)", "Clean (flat colours)", "Minimal (thin, no frills)" }
+Plates.MARKERS = { "Glow", "Arrows", "Glow and arrows" }
+
+-- Applies size, texture and style settings to one plate.
+function Plates.Restyle(o)
+	local d = db()
+	local style = d.style or 1
+	local w, h = d.width or 128, d.height or 11
+	if style == 3 then h = math.max(4, math.floor(h * 0.6)) end
+	o:SetSize(w, h)
+	o.cast:SetSize(w, math.max(6, math.floor(h * 0.8)))
+	local tex = (Plates.TEXTURES[d.texture or 1] or Plates.TEXTURES[1])[2]
+	o.health:SetStatusBarTexture(tex)
+	o.cast.bar:SetStatusBarTexture(tex)
+	o.sheen:SetHeight(h * 0.45)
+	o.sheen:SetShown(style == 1)
+	o.border:SetColor(0, 0, 0, style == 3 and 0 or 1)
+	o.pct:SetShown(d.healthText ~= false and style ~= 3)
+	local fs = d.fontScale or 1
+	o.name:SetScale(fs)
+	o.pct:SetScale(0.9 * fs)
+	-- Mage style: the health fill gets a gradient towards the spec colour.
+	o.styled = style
 end
 
 ---------------------------------------------------------------------------
@@ -202,30 +313,55 @@ local function setLook(o, unit)
 	local threat = ME.Plain(ME.Try(UnitThreatSituation, "player", unit))
 	local onYou = threat ~= nil and threat >= 2
 	local t = FX.Theme()
+	-- Threat colours (as a damage dealer): 3 it is attacking you, 2 about to,
+	-- 1 you are close to pulling it.
+	local THREAT = { [1] = { 1, 0.85, 0.2 }, [2] = { 1, 0.5, 0.1 }, [3] = { 0.95, 0.15, 0.1 } }
 	if ME.Bool(UnitIsTapDenied(unit)) then
 		o.health:SetStatusBarColor(0.5, 0.5, 0.5)
-	elseif onYou then
-		o.health:SetStatusBarColor(0.9, 0.18, 0.12)
+	elseif db().threat and threat and THREAT[threat] and ME.Bool(UnitAffectingCombat(unit)) then
+		local c = THREAT[threat]
+		o.health:SetStatusBarColor(c[1], c[2], c[3])
 	else
 		local reaction = ME.Plain(ME.Try(UnitReaction, unit, "player"))
 		if reaction == 4 then o.health:SetStatusBarColor(0.9, 0.75, 0.15) else o.health:SetStatusBarColor(0.72, 0.12, 0.1) end
 	end
+	if o.styled == 1 then
+		-- Spec-coloured sheen on top of the threat / reaction colour.
+		o.sheen:SetGradient("VERTICAL", CreateColor(t.r, t.g, t.b, 0), CreateColor(t.r, t.g, t.b, isTarget and 0.35 or 0.18))
+	end
+	local borderAlpha = o.styled == 3 and 0 or 1
 	if onYou then
 		o.border:SetColor(1, 0.15, 0.1, 1)
 	elseif isTarget then
 		o.border:SetColor(t.r, t.g, t.b, 1)
 	else
-		o.border:SetColor(0, 0, 0, 1)
+		o.border:SetColor(0, 0, 0, borderAlpha)
 	end
-	if isTarget then
+	-- Target marker: glow, arrows or both.
+	local marker = db().marker or 1
+	local arrows = isTarget and marker >= 2
+	for _, a in ipairs(o.arrows) do
+		a:SetShown(arrows)
+		a:SetTextColor(t.r, t.g, t.b)
+		if arrows then if not a.bounce:IsPlaying() then a.bounce:Play() end else a.bounce:Stop() end
+	end
+	local mouse = ME.Bool(UnitIsUnit(unit, "mouseover"))
+	o.hover:SetShown(mouse and not isTarget)
+	-- Fade other plates while you have a target.
+	local fade = db().fade and S.hasTarget and not isTarget and not onYou
+	o:SetAlpha(fade and 0.6 or 1)
+	if isTarget and (db().marker or 1) ~= 2 then
 		o.glow:SetVertexColor(t.r, t.g, t.b)
 		o.glow:Show()
 		if not o.glow.pulse:IsPlaying() then o.glow.pulse:Play() end
-		o:SetScale((db().scale or 1) * 1.12)
-		o:SetFrameLevel(o.base + 20)
 	else
 		o.glow.pulse:Stop()
 		o.glow:Hide()
+	end
+	if isTarget then
+		o:SetScale((db().scale or 1) * 1.12)
+		o:SetFrameLevel(o.base + 20)
+	else
 		o:SetScale(db().scale or 1)
 		o:SetFrameLevel(o.base)
 	end
@@ -240,6 +376,12 @@ local function setName(o, unit)
 	local c = level and level > 0 and ME.Try(GetQuestDifficultyColor, level)
 	local hex = (c and c.r) and ("%02x%02x%02x"):format(c.r * 255, c.g * 255, c.b * 255) or "ffffff"
 	o.levelText = ("|cff%s%s%s|r "):format(hex, lvl, tag)
+	if class == "elite" or class == "worldboss" or class == "rareelite" or class == "rare" then
+		local atlas = (class == "rare" or class == "rareelite") and "nameplates-icon-elite-silver" or "nameplates-icon-elite-gold"
+		o.elite:SetShown(FX.SetAtlasOr(o.elite, atlas, nil))
+	else
+		o.elite:Hide()
+	end
 	-- The name may be hidden from addons: it is handed to the text as is.
 	local ok = pcall(function() o.name:SetFormattedText("%s%s", o.levelText, UnitName(unit)) end)
 	if not ok then o.name:SetText(o.levelText) end
@@ -250,6 +392,11 @@ end
 
 local function setAuras(o, unit)
 	local n = 0
+	if o.container then
+		-- The game keeps the container up to date by itself.
+		for i = 1, #o.auras do o.auras[i]:Hide() end
+		return
+	end
 	if db().debuffs and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
 		for i = 1, 5 do
 			local aura = ME.Try(C_UnitAuras.GetAuraDataByIndex, unit, i, "HARMFUL|PLAYER")
@@ -362,9 +509,22 @@ local function setStates(o, unit)
 	end
 end
 
+-- Blizzard's own plate is kept invisible underneath ours. Its code sets the
+-- alpha again on updates, so a hook puts it back to 0 straight away.
+local hiddenUF = setmetatable({}, { __mode = "k" })
+local hooked = setmetatable({}, { __mode = "k" })
 local function hideDefault(plate, hide)
 	local uf = rawget(plate, "UnitFrame")
-	if type(uf) == "table" and uf.SetAlpha then pcall(uf.SetAlpha, uf, hide and 0 or 1) end
+	if type(uf) ~= "table" or not uf.SetAlpha then return end
+	hiddenUF[uf] = hide or nil
+	if hide and not hooked[uf] then
+		hooked[uf] = true
+		hooksecurefunc(uf, "SetAlpha", function(self, a)
+			if hiddenUF[self] and not ME.issecret(a) and a ~= 0 then self:SetAlpha(0) end
+		end)
+		uf:HookScript("OnShow", function(self) if hiddenUF[self] then self:SetAlpha(0) end end)
+	end
+	pcall(uf.SetAlpha, uf, hide and 0 or 1)
 end
 
 ---------------------------------------------------------------------------
@@ -385,6 +545,7 @@ local function release(unit)
 		byPlate[o.plate] = nil
 	end
 	castStop(o)
+	if o.container then pcall(o.container.SetUnit, o.container, "none") end
 	o:Hide()
 	o:SetParent(nil)
 	o:ClearAllPoints()
@@ -405,6 +566,10 @@ local function attach(unit)
 	o:SetFrameLevel(o.base)
 	o.plate, o.unit = plate, unit
 	overlays[unit] = o
+	if o.container then
+		pcall(o.container.SetUnit, o.container, unit)
+		o.container:SetShown(db().debuffs)
+	end
 	byPlate[plate] = o
 	if db().replace then hideDefault(plate, true) end
 	setName(o, unit)
@@ -431,6 +596,9 @@ end
 
 function Plates:ApplySettings()
 	buildCurves()
+	for _, o in ipairs(pool) do Plates.Restyle(o) end
+	for _, o in pairs(overlays) do Plates.Restyle(o) end
+	if self.testing then self:Test(true) end
 	self:RefreshAll()
 end
 
@@ -458,6 +626,7 @@ function Plates:OnLogin()
 		for unit, o in pairs(overlays) do setLook(o, unit); setStates(o, unit) end
 	end
 	ME:On("PLAYER_TARGET_CHANGED", looks)
+	ME:On("UPDATE_MOUSEOVER_UNIT", looks)
 	ME:On("UNIT_THREAT_SITUATION_UPDATE", looks)
 	ME:On("UNIT_THREAT_LIST_UPDATE", looks)
 	-- Tracked states, threat and the default plate staying hidden.
@@ -472,5 +641,120 @@ function Plates:OnLogin()
 			end
 		end
 	end)
+	ME:Listen("DEMO", function(on) Plates:Test(on) end)
+	-- Build a few plates up front, so none have to be made mid-fight.
+	for _ = 1, 8 do pool[#pool + 1] = create() end
 	C_Timer.After(1, function() Plates:RefreshAll() end)
+end
+
+---------------------------------------------------------------------------
+-- Test mode: sample plates on screen, to see the setup without a fight.
+-- /mage plates toggles it; it also shows during /mage demo.
+---------------------------------------------------------------------------
+local SAMPLES = {
+	{ name = "Defias Pathstalker", level = 24, elite = true, health = 0.62, target = true, threat = 1,
+		cast = { "Frostbolt", "Interface\\Icons\\Spell_Frost_FrostBolt02", false },
+		states = "|cff7fd4ffFROZEN|r |cff9fe0ffChill 3|r |cff9fe0ffFingers 2|r",
+		debuffs = { { "Interface\\Icons\\Spell_Frost_FrostBolt02", 7, 9 }, { "Interface\\Icons\\Spell_Frost_FrostNova", 5, 8 },
+			{ "Interface\\Icons\\Spell_Frost_ChillingBlast", 12, 15, 3 } } },
+	{ name = "Defias Thug", level = 23, health = 0.38, threat = 3,
+		cast = { "Shield Bash", "Interface\\Icons\\Ability_Warrior_ShieldBash", true },
+		debuffs = { { "Interface\\Icons\\Spell_Frost_Glacier", 4, 8 } } },
+	{ name = "Defias Conjurer", level = 25, health = 1, caster = true, sheep = 23, threat = 0,
+		states = "|cff66ddffLOCKED 6|r" },
+	{ name = "Riverpaw Mongrel", level = 22, health = 0.12, threat = 2, finish = true },
+}
+
+local function fillSample(o, s, i)
+	o.health:SetValue(s.health)
+	o.pct:SetFormattedText("%d%%", s.health * 100)
+	o.name:SetText(("|cffffd100%d%s|r %s"):format(s.level, s.elite and "+" or "", s.name))
+	o.caster:SetShown(s.caster and true or false)
+	o.elite:SetShown(s.elite and FX.SetAtlasOr(o.elite, "nameplates-icon-elite-gold", nil) or false)
+	local THREAT = { [1] = { 1, 0.85, 0.2 }, [2] = { 1, 0.5, 0.1 }, [3] = { 0.95, 0.15, 0.1 } }
+	local c = THREAT[s.threat] or { 0.72, 0.12, 0.1 }
+	o.health:SetStatusBarColor(c[1], c[2], c[3])
+	local t = FX.Theme()
+	o.border:SetColor((s.threat or 0) >= 3 and 1 or (s.target and t.r or 0), (s.threat or 0) >= 3 and 0.15 or (s.target and t.g or 0),
+		(s.threat or 0) >= 3 and 0.1 or (s.target and t.b or 0), o.styled == 3 and not s.target and 0 or 1)
+	local marker = db().marker or 1
+	o.glow:SetShown(s.target and marker ~= 2)
+	if s.target and marker ~= 2 then o.glow:SetVertexColor(t.r, t.g, t.b); o.glow.pulse:Play() end
+	for _, a in ipairs(o.arrows) do
+		a:SetShown(s.target and marker >= 2)
+		a:SetTextColor(t.r, t.g, t.b)
+		if s.target and marker >= 2 then a.bounce:Play() end
+	end
+	if o.styled == 1 then
+		o.sheen:SetGradient("VERTICAL", CreateColor(t.r, t.g, t.b, 0), CreateColor(t.r, t.g, t.b, s.target and 0.35 or 0.18))
+	end
+	o.finish:SetAlpha(s.finish and db().finish and 0.45 or 0)
+	o.frost:SetShown(s.states and s.states:find("FROZEN") and true or false)
+	o.frost:SetAlpha(0.35)
+	o.state:SetText(s.states or "")
+	if s.cast and db().castbar then
+		o.cast.text:SetText(s.cast[1])
+		o.cast.icon:SetTexture(s.cast[2])
+		local blocked = s.cast[3]
+		o.cast.bar:SetStatusBarColor(blocked and 0.55 or 1, blocked and 0.55 or 0.75, blocked and 0.55 or 0.15)
+		o.cast.shield:SetAlpha(blocked and 1 or 0)
+		o.cast.kick:SetText(blocked and "" or "|cff66ddffKICK|r")
+		o.cast.kick:SetAlpha(1)
+		o.cast.kick.pulse:Play()
+		o.cast:Show()
+		o.cast.shine.Play()
+	else
+		o.cast:Hide()
+	end
+	if o.container then o.container:Hide() end
+	for k, a in ipairs(o.auras) do
+		local d = db().debuffs and s.debuffs and s.debuffs[k]
+		if d then
+			a.tex:SetTexture(d[1])
+			pcall(a.cd.SetCooldown, a.cd, GetTime() - (d[3] - d[2]), d[3])
+			a.count:SetText(d[4] or "")
+			a:Show()
+		else
+			a:Hide()
+		end
+	end
+	if s.sheep then
+		o.sheep.time:SetText(("|cffe28cff%d|r"):format(s.sheep))
+		o.sheep:Show()
+	else
+		o.sheep:Hide()
+	end
+	o.name:SetShown(db().names)
+	o:SetScale((db().scale or 1) * (s.target and 1.12 or 1))
+end
+
+function Plates:Test(on)
+	if on == nil then on = not self.testing end
+	self.testing = on
+	if not on then
+		for _, o in ipairs(self.demoPlates or {}) do o:Hide() end
+		return
+	end
+	if not self.demoPlates then
+		self.demoPlates = {}
+		self.demoAnchor = CreateFrame("Frame", "MageEverythingPlateTest", UIParent)
+		self.demoAnchor:SetSize(420, 220)
+		ME:MakeMovable(self.demoAnchor, "platetest", "Nameplate test", "TOP", 0, -120)
+		for i = 1, #SAMPLES do
+			local o = create()
+			o:SetParent(self.demoAnchor)
+			o.base = 10
+			o:SetFrameLevel(10)
+			self.demoPlates[i] = o
+		end
+	end
+	for i, o in ipairs(self.demoPlates) do
+		Plates.Restyle(o)
+		o:ClearAllPoints()
+		local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+		o:SetPoint("TOP", self.demoAnchor, "TOP", col == 0 and -110 or 110, -50 - row * 100)
+		fillSample(o, SAMPLES[i], i)
+		o:Show()
+	end
+	self.demoAnchor:Show()
 end

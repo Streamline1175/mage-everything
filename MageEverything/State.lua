@@ -36,8 +36,33 @@ end
 
 local function now() return GetTime() end
 
-function ME.Remember(name, seconds) mem[name] = now() + seconds end
-function ME.Forget(name) mem[name] = nil end
+-- Long buffs you cast are also saved (real clock time), so they survive a
+-- /reload or logging out and back in.
+local PERSIST = { Dampen = true, Amplify = true, Armor = true, Intellect = true }
+local function saved()
+	local db = ME.db
+	if not db then return nil end
+	db.memory = db.memory or {}
+	return db.memory
+end
+function ME.Remember(name, seconds)
+	mem[name] = now() + seconds
+	local sv = PERSIST[name] and time and saved()
+	if sv then sv[name] = time() + seconds end
+end
+function ME.Forget(name)
+	mem[name] = nil
+	local sv = PERSIST[name] and saved()
+	if sv then sv[name] = nil end
+end
+function ME.RestoreMemory()
+	local sv = saved()
+	if not sv or not time then return end
+	local clock = time()
+	for name, untilTime in pairs(sv) do
+		if untilTime > clock then mem[name] = now() + (untilTime - clock) else sv[name] = nil end
+	end
+end
 function ME.RememberedLeft(name)
 	local t = mem[name]
 	return t and math.max(0, t - now()) or 0
@@ -72,8 +97,28 @@ function ME.HasBuff(key)
 			local aura = Try(UA.GetAuraDataBySpellName, "player", ME.SpellLabel(key), "HELPFUL")
 			if type(aura) == "table" then return true, aura end
 		end
+		-- Walk your buffs and match by spell ID where the IDs are readable.
+		if UA.GetAuraDataByIndex then
+			local want = {}
+			if id then want[id] = true end
+			for i = 2, #def do want[def[i]] = true end
+			local name = ME.SpellLabel(key)
+			for i = 1, 40 do
+				local aura = Try(UA.GetAuraDataByIndex, "player", i, "HELPFUL")
+				if type(aura) ~= "table" then break end
+				local sid, an = Plain(aura.spellId), Plain(aura.name)
+				if (sid and want[sid]) or (an and an == name) then return true, aura end
+			end
+		end
 	end
 	if ME.AurasHidden() then return nil end
+	-- Some buffs are hidden from addons at all times. "Not found" then means
+	-- "can't tell", not "you don't have it".
+	if C_Secrets and C_Secrets.ShouldSpellAuraBeSecret then
+		local id = ME.Spell(key) or def[2]
+		local hidden = id and Try(C_Secrets.ShouldSpellAuraBeSecret, id)
+		if hidden == nil or issecret(hidden) or hidden then return nil end
+	end
 	return false
 end
 
@@ -625,6 +670,7 @@ local function onPlayerCast(key)
 end
 
 function State:OnLogin()
+	ME.RestoreMemory()
 	ME:On("PLAYER_REGEN_DISABLED", function()
 		S.inCombat = true
 		ME:Fire("COMBAT", true)

@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.10.0"] = {
+		"Nameplates: your debuffs now show above each enemy, with timers, in combat too.",
+		"Nameplates: styles, bar textures, sizes, target arrows, threat colours, mouseover and fading. Preview with /mage plates.",
+		"Blizzard's default enemy plates stay hidden under the custom ones.",
+		"Dampen Magic: no longer shown as missing when the game simply won't say; your casts are remembered across logins.",
+	},
 	["1.9.1"] = {
 		"Fingers of Frost is now estimated in combat (the game hides the buff), so the rotation and banner can use it.",
 		"Nameplates: LOCKED countdown on the enemy you Counterspelled, and Counterspell's cooldown beside enemy casts.",

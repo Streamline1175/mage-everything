@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.9.1"
+ME.version = "1.10.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -61,7 +61,9 @@ ME.defaults = {
 	},
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
 	herbs = { mini = true, miniScale = 1.0 },
-	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true },
+	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true,
+		container = true, threat = true, fade = true, style = 1, texture = 1, width = 128, height = 11,
+		marker = 3, healthText = true, fontScale = 1.0 },
 	reminders = { enabled = true, intellect = true, armor = true, conjure = true, gem = true, drink = true, drinkAt = 0.45,
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true },
 	portals = { enabled = true },

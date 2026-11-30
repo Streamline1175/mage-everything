@@ -344,9 +344,12 @@ end
 --   reason: short explanation
 function ME.MagicWardState()
 	if not S.hasTarget or not (ME.Known("DampenMagic") or ME.Known("AmplifyMagic")) then return nil end
-	local dampen = ME.Remembered("Dampen") or ME.HasBuff("DampenMagic") == true
-	local amplify = ME.Remembered("Amplify") or ME.HasBuff("AmplifyMagic") == true
+	local dHas, aHas = ME.HasBuff("DampenMagic"), ME.HasBuff("AmplifyMagic")
+	local dampen = ME.Remembered("Dampen") or dHas == true
+	local amplify = ME.Remembered("Amplify") or aHas == true
 	local st = { have = (dampen and "DampenMagic") or (amplify and "AmplifyMagic") or nil }
+	-- Neither seen nor remembered, and the game will not say: unknown.
+	st.unknown = not st.have and (dHas == nil or aHas == nil)
 	if ME.TargetIsCaster() then
 		st.want, st.reason = "DampenMagic", amplify and "Caster - swap Amplify for Dampen" or "Caster - less spell damage"
 	elseif ME.HealerInGroup() then
@@ -361,7 +364,7 @@ end
 -- A suggestion when the wanted ward is missing (nil otherwise).
 function ME.MagicWardAdvice()
 	local st = ME.MagicWardState()
-	if not st or not st.want or st.have == st.want then return nil end
+	if not st or not st.want or st.have == st.want or st.unknown then return nil end
 	if st.want == "AmplifyMagic" and st.have then return nil end -- keep an existing Dampen
 	if not ME.Ready(st.want) then return nil end
 	return { key = st.want, reason = st.reason }

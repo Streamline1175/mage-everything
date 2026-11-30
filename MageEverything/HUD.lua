@@ -408,6 +408,14 @@ local function render()
 			ward.pulse:Stop()
 			ward.label:SetText("|cff999999No ward|r")
 			ward.icon.border:SetColor(0.3, 0.3, 0.3, 1)
+		elseif wst.unknown then
+			-- The game hides this buff and you have not cast it this session.
+			ward.icon.tex:SetDesaturated(false)
+			ward:SetAlpha(0.7)
+			ward.check:Hide()
+			ward.pulse:Stop()
+			ward.label:SetText("|cffbbbbbb" .. short .. "?|r")
+			ward.icon.border:SetColor(0.5, 0.5, 0.5, 1)
 		elseif wst.have == wst.want then
 			ward.icon.tex:SetDesaturated(false)
 			ward:SetAlpha(0.8)
