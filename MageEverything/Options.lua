@@ -112,6 +112,9 @@ local function buildPanel()
 	check(db.plates, "spark", "Nameplates: bright edge on the health fill (styles that have one)", nil)
 	check(db.plates, "absorbs", "Nameplates: absorb shields", nil)
 	check(db.plates, "raidIcon", "Nameplates: raid target icons", nil)
+	check(db.plates, "range", "Nameplates: distance to each enemy",
+		"A yard band like 20-25 with the icon of the shortest-range spell you can cast from there. Orange: close (Frost Nova / cone range). Yellow: Fire Blast range. Green: casting range. Red: out of range.")
+	check(db.plates, "rangeTargetOnly", "Nameplates: distance on your target only", nil)
 	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
 	dropdown(db.plates, "style", "Nameplate style", ME.Plates.STYLES, "Faster: type /mage plates for the quick editor with sample plates.")
 	dropdown(db.plates, "texture", "Nameplate bar texture", ME.Plates.TEXTURES)
@@ -286,6 +289,13 @@ function Options:Diagnose(quiet)
 		local off = ME.EnemyNameplatesOff()
 		p("  enemy nameplates on (needed to count enemies for AoE):", yn(off == nil and nil or not off))
 		if ME.Plates and ME.Plates.Describe then p("  nameplates:", ME.Plates:Describe()) end
+		if ME.Range and ME.Range.Describe then
+			p("  range:", ME.Range:Describe())
+			if UnitExists("target") then
+				local lo, hi = ME.Range:Get("target")
+				p("  target distance:", lo and ME.Range:Format(lo, hi) or "unknown", "yd")
+			end
+		end
 		local unbound = {}
 		for _, key in ipairs({ "Frostbolt", "Fireball", "FireBlast", "IceLance", "FrostNova", "ArcaneMissiles", "ArcaneExplosion",
 			"ConeOfCold", "Blizzard", "Flamestrike", "Pyroblast", "Scorch", "ArcaneBlast", "ArcaneWrath", "Counterspell",

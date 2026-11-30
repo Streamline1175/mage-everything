@@ -504,6 +504,11 @@ local function create()
 	o.pct = o.text:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	o.state = o.text:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	o.state:SetShadowOffset(1, -1)
+	-- Distance band and the shortest-range spell you can cast from there.
+	o.rangeIcon = o.text:CreateTexture(nil, "OVERLAY")
+	o.rangeIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	o.range = o.text:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	o.rangeKey = false
 
 	-- Target arrows and brackets either side, chevron above, underline below.
 	o.arrows, o.brackets = {}, {}
@@ -728,6 +733,7 @@ function Plates.Restyle(o)
 	setFont(o.level, fontIndex, fs * 0.9, st.outline)
 	setFont(o.pct, fontIndex, math.max(7, fs * 0.9), st.outline ~= "" and st.outline or "OUTLINE")
 	setFont(o.state, fontIndex, math.max(8, fs * 0.95), "OUTLINE")
+	setFont(o.range, fontIndex, math.max(8, fs * 0.95), "OUTLINE")
 	setFont(o.cast.text, fontIndex, math.max(7, fs * 0.85), "OUTLINE")
 	setFont(o.cast.time, fontIndex, math.max(7, fs * 0.85), "OUTLINE")
 	setFont(o.cast.target, fontIndex, math.max(7, fs * 0.85), "OUTLINE")
@@ -762,8 +768,14 @@ function Plates.Restyle(o)
 	if o.levelSeparate and levelPos == "outsideRight" then o.right = o.level end
 	o.elite:ClearAllPoints()
 	o.elite:SetPoint("LEFT", o.right, "RIGHT", o.right == o.health and -4 or 0, 1)
+	local iconSize = math.max(10, math.floor(fs + 3))
+	o.rangeIcon:ClearAllPoints()
+	o.rangeIcon:SetSize(iconSize, iconSize)
+	o.rangeIcon:SetPoint("LEFT", o.right, "RIGHT", 18, 0)
+	o.range:ClearAllPoints()
+	o.range:SetPoint("LEFT", o.rangeIcon, "RIGHT", 2, 0)
 	o.state:ClearAllPoints()
-	o.state:SetPoint("LEFT", o.right, "RIGHT", 16, 0)
+	o.state:SetPoint("LEFT", o.range, "RIGHT", 6, 0)
 
 	-- Cast bar.
 	local c = o.cast
@@ -1066,6 +1078,25 @@ local function showCastParts(o, own)
 	if own and d.importantCast ~= false then c.imp.pulse:Play() else c.imp.pulse:Stop() end
 end
 
+-- Range band: "20-25" in orange / yellow / green / red, with the icon of the
+-- shortest-range spell you can cast at that distance. lo nil hides it.
+local function paintRange(o, lo, hi, key)
+	if lo == nil then
+		o.range:SetText("")
+		o.rangeIcon:SetAlpha(0)
+		o.rangeKey = false
+		return
+	end
+	local text, r, g, b = ME.Range:Format(lo, hi)
+	o.range:SetText(text)
+	o.range:SetTextColor(r, g, b)
+	if key ~= o.rangeKey then
+		o.rangeKey = key or false
+		if key then o.rangeIcon:SetTexture(ME.SpellIcon(key)) end
+	end
+	o.rangeIcon:SetAlpha(key and 1 or 0)
+end
+
 ---------------------------------------------------------------------------
 -- Live updates
 ---------------------------------------------------------------------------
@@ -1138,6 +1169,13 @@ local function setRaid(o, unit)
 		o.raid:Show()
 	end)
 	if not ok then o.raid:Hide() end
+end
+
+local function setRange(o, unit)
+	local d = db()
+	if not d.range or (d.rangeTargetOnly and not o.isTarget) then paintRange(o, nil) return end
+	local lo, hi = ME.Range:Get(unit)
+	paintRange(o, lo, hi, lo and ME.Range:Ability(hi))
 end
 
 local function readLook(o, unit)
@@ -1516,6 +1554,7 @@ local function attach(unit)
 	setRaid(o, unit)
 	setAuras(o, unit)
 	setStates(o, unit)
+	setRange(o, unit)
 	-- "Is it casting?" without testing a hidden value: hidden counts as yes.
 	local function has(v) return ME.issecret(v) or v ~= nil end
 	if has(UnitCastingInfo(unit)) then castStart(o, unit, false)
@@ -1607,6 +1646,7 @@ function Plates:OnLogin()
 			else
 				setLook(o, unit)
 				setStates(o, unit)
+				setRange(o, unit)
 				if db().replace and o.plate then hideDefault(o.plate, true) end
 			end
 		end
@@ -1632,15 +1672,17 @@ end
 local SAMPLES = {
 	{ name = "Defias Pathstalker", level = 24, elite = true, health = 0.62, trail = 0.74, target = true, threat = 1,
 		cast = { "Frostbolt", "Interface\\Icons\\Spell_Frost_FrostBolt02", false, important = true, onYou = true },
-		states = "|cff7fd4ffFROZEN|r |cff9fe0ffChill 3|r", raid = 8,
+		states = "|cff7fd4ffFROZEN|r |cff9fe0ffChill 3|r", raid = 8, range = { 25, 30, "Frostbolt" },
 		debuffs = { { "Interface\\Icons\\Spell_Frost_FrostBolt02", 7, 9 }, { "Interface\\Icons\\Spell_Frost_FrostNova", 5, 8 },
 			{ "Interface\\Icons\\Spell_Frost_ChillingBlast", 12, 15, 3 } } },
-	{ name = "Defias Thug", level = 23, health = 0.38, threat = 3, absorb = 0.2,
+	{ name = "Defias Thug", level = 23, health = 0.38, threat = 3, absorb = 0.2, range = { 0, 5, "FrostNova" },
 		cast = { "Shield Bash", "Interface\\Icons\\Ability_Warrior_ShieldBash", true, target = "Garrick" },
 		debuffs = { { "Interface\\Icons\\Spell_Frost_Glacier", 4, 8 } } },
 	{ name = "Defias Conjurer", level = 25, health = 1, caster = true, sheep = 23, threat = 0, focus = true, raid = 3,
+		range = { 45 },
 		states = "|cff66ddffLOCKED 6|r" },
 	{ name = "Riverpaw Mongrel", level = 22, health = 0.12, trail = 0.3, threat = 2, finish = true, neutral = true,
+		range = { 10, 20, "FireBlast" },
 		cast = { "Mend Pet", "Interface\\Icons\\Ability_Hunter_MendPet", false, channel = true } },
 }
 
@@ -1662,6 +1704,18 @@ local function fillSample(o, s, i)
 	o.frost:SetShown(s.states and s.states:find("FROZEN") and true or false)
 	o.frost:SetAlpha(0.35)
 	o.state:SetText(s.states or "")
+	if d.range and s.range and not (d.rangeTargetOnly and not s.target) then
+		local key = s.range[3]
+		if key and not ME.Known(key) then key = nil end
+		paintRange(o, s.range[1], s.range[2], key)
+		if not key and s.range[3] then -- sample icon even before the spell is learned
+			o.rangeIcon:SetTexture(ME.SpellIcon(s.range[3]) or "Interface\\Icons\\INV_Misc_QuestionMark")
+			o.rangeIcon:SetAlpha(1)
+			o.rangeKey = false
+		end
+	else
+		paintRange(o, nil)
+	end
 	o.absorb:SetMinMaxValues(0, 1)
 	o.absorb:SetValue(s.absorb or 0)
 	o.absorb:SetShown(d.absorbs and s.absorb and true or false)

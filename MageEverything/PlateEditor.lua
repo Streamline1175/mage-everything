@@ -19,6 +19,7 @@ local TOGGLES = {
 	{ "smooth", "Smooth health" }, { "trail", "Damage trail" },
 	{ "spark", "Fill spark" }, { "absorbs", "Absorbs" },
 	{ "raidIcon", "Raid icons" }, { "casterMark", "Caster mark" },
+	{ "range", "Range" }, { "rangeTargetOnly", "Range: target only" },
 }
 
 local SWATCHES = {

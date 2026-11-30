@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.13.1"] = {
+		"Nameplates show how far each enemy is, as a yard band (\"20-25\"), with the icon of the shortest-range spell you can cast from there: Frost Nova up close, Fire Blast inside its range, Frostbolt inside yours.",
+		"Colours: orange close (Nova / cone range), yellow Fire Blast range, green casting range, red out of range. Turn it off or limit it to your target in /mage plates.",
+	},
 	["1.13.0"] = {
 		"Nameplates: 30 styles modelled on Plater, Kui, ElvUI, Threat Plates, Platynator, Blizzard and more. Hover one in /mage plates to see what it copies.",
 		"Enemy cast bars now fill with real progress, show the time left, who the spell is aimed at (>> YOU << when it is you), glow on important spells and flash red when interrupted.",
