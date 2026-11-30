@@ -11,6 +11,11 @@
 --     have to be in your bags; the item list for WoW Forever comes from
 --     LibRangeCheck-3.0),
 --   * the duel distance (about 8 yards; 7 for Undead, 6 for Tauren).
+-- If the client gives addons real positions (UnitDistanceSquared or
+-- UnitPosition answering for enemies), the exact distance in yards is shown
+-- instead, updated as the mob moves; the in-range checks then still decide
+-- the colour and the spell icon, since spell range counts from the edge of
+-- a large mob, not its centre.
 -- Each band also names the shortest-range spell you can now cast, so the
 -- plate shows Frost Nova when the enemy is close, Fire Blast inside 20
 -- yards, Frostbolt inside 30, and so on.
@@ -118,6 +123,44 @@ local function check(c, unit)
 	return r and true or false
 end
 
+-- Exact distance in yards, when the client tells addons where the enemy is.
+Range.exactSource = nil -- "distance" / "position" once one has answered
+local function num(v)
+	v = Plain(v)
+	return type(v) == "number" and v or nil
+end
+
+function Range:Exact(unit)
+	local f = G("UnitDistanceSquared")
+	if f then
+		local ok, d2, checked = pcall(f, unit)
+		d2, checked = ok and num(d2), ok and Plain(checked)
+		if d2 and checked == true and d2 > 0 then
+			Range.exactSource = "distance"
+			return math.sqrt(d2)
+		end
+	end
+	local pos = G("UnitPosition")
+	if pos then
+		local ok1, px, py, pz, pm = pcall(pos, "player")
+		local ok2, ux, uy, uz, um = pcall(pos, unit)
+		if ok1 and ok2 then
+			px, py, pz, ux, uy, uz = num(px), num(py), num(pz) or 0, num(ux), num(uy), num(uz) or 0
+			pm, um = Plain(pm), Plain(um)
+			-- (0, 0) means "not given", not a real spot.
+			if px and py and ux and uy and pm ~= nil and pm == um and (ux ~= 0 or uy ~= 0) then
+				local d = math.sqrt((px - ux) ^ 2 + (py - uy) ^ 2 + (pz - uz) ^ 2)
+				if d > 0 and d < 250 then
+					Range.exactSource = "position"
+					return d
+				end
+			end
+		end
+	end
+	Range.exactSource = nil
+	return nil
+end
+
 -- lo, hi in yards: the enemy is farther than lo and no farther than hi.
 -- hi is nil when it is beyond every check; returns nil when nothing could
 -- be checked.
@@ -148,9 +191,11 @@ function Range:Ability(hi)
 end
 
 -- Band text and colour: orange close (Frost Nova / cone range), yellow in
--- Fire Blast range, green in casting range, red beyond it.
-function Range:Format(lo, hi)
+-- Fire Blast range, green in casting range, red beyond it. With an exact
+-- distance the text is that number; the colour still comes from the band.
+function Range:Format(lo, hi, exact)
 	local text = hi and (lo > 0 and ("%d-%d"):format(lo, hi) or ("<%d"):format(hi)) or ("%d+"):format(lo)
+	if exact then text = ("%d"):format(math.floor(exact + 0.5)) end
 	local r, g, b
 	if not hi or hi > fillerRange then r, g, b = 1, 0.3, 0.25
 	elseif hi <= Range.CLOSE_YARDS then r, g, b = 1, 0.55, 0.2
@@ -166,7 +211,8 @@ function Range:Describe()
 			or (c.kind == "item" and (itemOK[c.range] and ("item " .. itemOK[c.range]) or "item, not answered yet") or "duel distance")
 		parts[#parts + 1] = ("%d yd %s"):format(c.range, what)
 	end
-	return ("casting range %d yd; checks: %s"):format(fillerRange, table.concat(parts, ", "))
+	local exact = Range.exactSource and ("yes (" .. Range.exactSource .. ")") or "not given by the client so far (bands only)"
+	return ("exact distance: %s; casting range %d yd; checks: %s"):format(exact, fillerRange, table.concat(parts, ", "))
 end
 
 function Range:OnLogin()

@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.13.1"
+ME.version = "1.13.2"
 ME.modules = {}
 
 ---------------------------------------------------------------------------

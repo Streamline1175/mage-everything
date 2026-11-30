@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.13.2"] = {
+		"Nameplate distance shows exact yards, updating as the mob moves, whenever the game gives addons the enemy's position; otherwise the yard band. Your target's distance updates 10 times a second.",
+		"/mage diag says whether exact distance is available (\"exact:\" on the target distance line).",
+	},
 	["1.13.1"] = {
 		"Nameplates show how far each enemy is, as a yard band (\"20-25\"), with the icon of the shortest-range spell you can cast from there: Frost Nova up close, Fire Blast inside its range, Frostbolt inside yours.",
 		"Colours: orange close (Nova / cone range), yellow Fire Blast range, green casting range, red out of range. Turn it off or limit it to your target in /mage plates.",

@@ -292,8 +292,10 @@ function Options:Diagnose(quiet)
 		if ME.Range and ME.Range.Describe then
 			p("  range:", ME.Range:Describe())
 			if UnitExists("target") then
+				local exact = ME.Range:Exact("target")
 				local lo, hi = ME.Range:Get("target")
-				p("  target distance:", lo and ME.Range:Format(lo, hi) or "unknown", "yd")
+				p("  target distance:", lo and ME.Range:Format(lo, hi) or "unknown", "yd; exact:",
+					exact and ("%.1f yd"):format(exact) or "not given by the client")
 			end
 		end
 		local unbound = {}

@@ -1080,14 +1080,14 @@ end
 
 -- Range band: "20-25" in orange / yellow / green / red, with the icon of the
 -- shortest-range spell you can cast at that distance. lo nil hides it.
-local function paintRange(o, lo, hi, key)
+local function paintRange(o, lo, hi, key, exact)
 	if lo == nil then
 		o.range:SetText("")
 		o.rangeIcon:SetAlpha(0)
 		o.rangeKey = false
 		return
 	end
-	local text, r, g, b = ME.Range:Format(lo, hi)
+	local text, r, g, b = ME.Range:Format(lo, hi, exact)
 	o.range:SetText(text)
 	o.range:SetTextColor(r, g, b)
 	if key ~= o.rangeKey then
@@ -1174,8 +1174,10 @@ end
 local function setRange(o, unit)
 	local d = db()
 	if not d.range or (d.rangeTargetOnly and not o.isTarget) then paintRange(o, nil) return end
+	local exact = ME.Range:Exact(unit)
 	local lo, hi = ME.Range:Get(unit)
-	paintRange(o, lo, hi, lo and ME.Range:Ability(hi))
+	if not lo and exact then lo, hi = 0, nil end
+	paintRange(o, lo, hi, lo and ME.Range:Ability(hi or (exact and math.ceil(exact))), exact)
 end
 
 local function readLook(o, unit)
@@ -1394,8 +1396,12 @@ local function castStop(o, how)
 	c:Hide()
 end
 
--- Cast timer text, a few times a second for plates that are casting.
+-- Cast timer text, a few times a second for plates that are casting; the
+-- target's distance at the same rate.
 local function castTimers()
+	for unit, o in pairs(overlays) do
+		if o.isTarget then setRange(o, unit) end
+	end
 	if db().castTimer == false then return end
 	for _, o in pairs(overlays) do
 		local dur = o.casting and o.castDur
