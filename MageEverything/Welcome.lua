@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.11.2"] = {
+		"Nameplate target marker can now be None (no glow, no arrows).",
+	},
 	["1.11.1"] = {
 		"Nameplates show real health: value and percent by default (also percent only, value only, or current / max).",
 		"Quick nameplate editor re-laid out so nothing overlaps; health text choice added.",

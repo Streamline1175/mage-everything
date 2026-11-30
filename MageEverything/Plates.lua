@@ -275,7 +275,11 @@ Plates.TEXTURES = {
 	{ "Striped", "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
 }
 Plates.STYLES = { "Mage (spec-coloured, glowing)", "Clean (flat colours)", "Minimal (thin, no frills)" }
-Plates.MARKERS = { "Glow", "Arrows", "Glow and arrows" }
+Plates.MARKERS = { "Glow", "Arrows", "Glow and arrows", "None" }
+
+-- Target marker setting: 1 glow, 2 arrows, 3 both, 4 none.
+local function wantGlow(marker) return marker == 1 or marker == 3 end
+local function wantArrows(marker) return marker == 2 or marker == 3 end
 
 -- Applies size, texture and style settings to one plate.
 function Plates.Restyle(o)
@@ -368,7 +372,7 @@ local function setLook(o, unit)
 	end
 	-- Target marker: glow, arrows or both.
 	local marker = db().marker or 1
-	local arrows = isTarget and marker >= 2
+	local arrows = isTarget and wantArrows(marker)
 	for _, a in ipairs(o.arrows) do
 		a:SetShown(arrows)
 		a:SetTextColor(t.r, t.g, t.b)
@@ -379,7 +383,7 @@ local function setLook(o, unit)
 	-- Fade other plates while you have a target.
 	local fade = db().fade and S.hasTarget and not isTarget and not onYou
 	o:SetAlpha(fade and 0.6 or 1)
-	if isTarget and (db().marker or 1) ~= 2 then
+	if isTarget and wantGlow(db().marker or 1) then
 		o.glow:SetVertexColor(t.r, t.g, t.b)
 		o.glow:Show()
 		if not o.glow.pulse:IsPlaying() then o.glow.pulse:Play() end
@@ -733,12 +737,12 @@ local function fillSample(o, s, i)
 	o.border:SetColor((s.threat or 0) >= 3 and 1 or (s.target and t.r or 0), (s.threat or 0) >= 3 and 0.15 or (s.target and t.g or 0),
 		(s.threat or 0) >= 3 and 0.1 or (s.target and t.b or 0), o.styled == 3 and not s.target and 0 or 1)
 	local marker = db().marker or 1
-	o.glow:SetShown(s.target and marker ~= 2)
-	if s.target and marker ~= 2 then o.glow:SetVertexColor(t.r, t.g, t.b); o.glow.pulse:Play() end
+	o.glow:SetShown(s.target and wantGlow(marker))
+	if s.target and wantGlow(marker) then o.glow:SetVertexColor(t.r, t.g, t.b); o.glow.pulse:Play() end
 	for _, a in ipairs(o.arrows) do
-		a:SetShown(s.target and marker >= 2)
+		a:SetShown(s.target and wantArrows(marker))
 		a:SetTextColor(t.r, t.g, t.b)
-		if s.target and marker >= 2 then a.bounce:Play() end
+		if s.target and wantArrows(marker) then a.bounce:Play() else a.bounce:Stop() end
 	end
 	if o.styled == 1 then
 		o.sheen:SetGradient("VERTICAL", CreateColor(t.r, t.g, t.b, 0), CreateColor(t.r, t.g, t.b, s.target and 0.35 or 0.18))
