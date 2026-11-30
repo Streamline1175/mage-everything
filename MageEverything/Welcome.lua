@@ -10,6 +10,14 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.13.0"] = {
+		"Nameplates: 30 styles modelled on Plater, Kui, ElvUI, Threat Plates, Platynator, Blizzard and more. Hover one in /mage plates to see what it copies.",
+		"Enemy cast bars now fill with real progress, show the time left, who the spell is aimed at (>> YOU << when it is you), glow on important spells and flash red when interrupted.",
+		"Nameplates: damage trail, smooth health, absorb shields, raid icons, focus border, fill spark, 13 bar textures, 5 fonts.",
+		"Bar colour by reaction, health gradient, spec, or Dark (the missing health shows the colour). Target markers: chevron, underline, brackets and starburst added.",
+		"Sliders for cast bar height, debuff size and how faded the other plates are; a Stack plates switch; the sample plates now sit above the editor.",
+		"Fixed: Blizzard's hidden debuff icons could block clicks on a nameplate; a channelled cast could disappear from its plate as soon as it began.",
+	},
 	["1.12.0"] = {
 		"Nameplates: pick the enemy and neutral bar colours (swatches or any colour) in /mage plates.",
 		"Nameplates: the target border and the larger target can each be turned off.",

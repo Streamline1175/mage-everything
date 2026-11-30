@@ -1,21 +1,24 @@
 -- MageEverything: quick nameplate editor.
--- /mage plates opens a small panel next to sample plates. Every click
--- applies at once to the samples and to the real plates; no menus.
+-- /mage plates opens a panel with a row of sample plates above it. Every
+-- click applies at once to the samples and to the real plates; no menus.
+-- Top: the style grid (hover a style for what it is modelled on). Below it,
+-- three columns: looks (texture, marker, health text, colour, font),
+-- colours and sizes, and show / hide toggles.
 local _, ME = ...
 local Editor = ME:NewModule("PlateEditor")
 local FX = ME.FX
 
-local PRESETS = {
-	{ "Arcane glow", { style = 1, texture = 1, marker = 3, width = 128, height = 11, scale = 1.0, fontScale = 1.0, healthText = true } },
-	{ "Clean flat",  { style = 2, texture = 3, marker = 1, width = 120, height = 10, scale = 1.0, fontScale = 1.0, healthText = true } },
-	{ "Minimal",     { style = 3, texture = 3, marker = 2, width = 100, height = 8,  scale = 0.95, fontScale = 0.9, healthText = false } },
-	{ "Big & bold",  { style = 1, texture = 2, marker = 3, width = 170, height = 16, scale = 1.1, fontScale = 1.2, healthText = true } },
-}
-
 local TOGGLES = {
-	{ "threat", "Threat colours" }, { "fade", "Fade others" }, { "names", "Names" }, { "debuffs", "Debuffs" },
-	{ "healthText", "Health text" }, { "castbar", "Enemy casts" }, { "gameCastbar", "Cast progress" }, { "finish", "Wand edge" },
+	{ "threat", "Threat colours" }, { "fade", "Fade others" },
+	{ "names", "Names" }, { "healthText", "Health text" },
+	{ "debuffs", "Debuffs" }, { "castbar", "Enemy casts" },
+	{ "castTimer", "Cast timer" }, { "castTarget", "Cast target" },
+	{ "importantCast", "Important glow" }, { "finish", "Wand edge" },
 	{ "targetBorder", "Target border" }, { "targetBigger", "Bigger target" },
+	{ "focus", "Focus border" }, { "mouseover", "Mouseover" },
+	{ "smooth", "Smooth health" }, { "trail", "Damage trail" },
+	{ "spark", "Fill spark" }, { "absorbs", "Absorbs" },
+	{ "raidIcon", "Raid icons" }, { "casterMark", "Caster mark" },
 }
 
 local SWATCHES = {
@@ -36,7 +39,7 @@ local function apply()
 	Editor:Refresh()
 end
 
-local function button(parent, text, width, onClick)
+local function button(parent, text, width, onClick, tip)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(width, 20)
 	b.bg = b:CreateTexture(nil, "BACKGROUND")
@@ -44,12 +47,23 @@ local function button(parent, text, width, onClick)
 	b.bg:SetColorTexture(0.12, 0.12, 0.18, 0.95)
 	b.border = FX.Border(b, 1, 0.3, 0.3, 0.4, 1)
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	b.text:SetPoint("CENTER")
+	b.text:SetPoint("LEFT", 3, 0)
+	b.text:SetPoint("RIGHT", -3, 0)
+	b.text:SetWordWrap(false)
 	b.text:SetText(text)
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints()
 	hl:SetColorTexture(1, 1, 1, 0.1)
 	b:SetScript("OnClick", onClick)
+	if tip then
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetText(text, 1, 1, 1)
+			GameTooltip:AddLine(tip, nil, nil, nil, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
 	function b:SetSelected(on)
 		local t = FX.Theme()
 		if on then
@@ -65,11 +79,13 @@ local function button(parent, text, width, onClick)
 	return b
 end
 
--- Layout: everything is placed top to bottom at a running offset, and the
--- panel is sized to fit at the end, so nothing can overlap.
-local PAD, INNER, GAP = 12, 272, 20
+-- Layout: everything is placed top to bottom at a running offset per
+-- column, and the panel is sized to fit at the end, so nothing overlaps.
+local PAD, COL, GAP = 12, 272, 16
+local FULL = COL * 3 + GAP * 2
 local cursor = 0
-local colX = 0 -- left edge of the column being laid out
+local colX = 0      -- left edge of the column being laid out
+local width = COL   -- width of the column being laid out
 
 local function place(frame, x, height, gap)
 	frame:ClearAllPoints()
@@ -86,26 +102,30 @@ end
 
 -- A row of equal buttons, wrapping onto new rows of `perRow`.
 local function buttonRow(items, perRow, make)
-	local width = math.floor((INNER - (perRow - 1) * 4) / perRow)
+	local bw = math.floor((width - (perRow - 1) * 4) / perRow)
 	local rows = math.ceil(#items / perRow)
 	local top = cursor
 	for i, item in ipairs(items) do
 		local col, r = (i - 1) % perRow, math.floor((i - 1) / perRow)
-		local b = make(item, i, width)
+		local b = make(item, i, bw)
 		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD + colX + col * (width + 4), -(top + r * 24))
+		b:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD + colX + col * (bw + 4), -(top + r * 24))
 	end
 	cursor = top + rows * 24 + 2
 end
 
+local function label(item)
+	if type(item) == "table" then return item[1] end
+	return ((item:match("^([^%(]+)") or item):gsub("%s+$", ""))
+end
+
 local function choiceRow(key, names, perRow)
 	groups[key] = {}
-	buttonRow(names, perRow, function(name, i, width)
-		local text = type(name) == "table" and name[1] or (name:match("^([^%(]+)") or name):gsub("%s+$", "")
-		local b = button(panel, text, width, function()
+	buttonRow(names, perRow, function(name, i, bw)
+		local b = button(panel, label(name), bw, function()
 			db()[key] = i
 			apply()
-		end)
+		end, type(name) == "table" and name.desc or nil)
 		b.value = i
 		groups[key][i] = b
 		return b
@@ -115,11 +135,11 @@ end
 -- A plain slider bound to db().key.
 local function slider(key, text, min, max, step, fmt)
 	local holder = CreateFrame("Frame", nil, panel)
-	holder:SetSize(INNER, 22)
+	holder:SetSize(width, 22)
 	place(holder, 0, 22, 4)
 	local name = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	name:SetPoint("LEFT", 0, 0)
-	name:SetWidth(70)
+	name:SetWidth(76)
 	name:SetJustifyH("LEFT")
 	name:SetText(text)
 	local s = CreateFrame("Slider", nil, holder)
@@ -159,9 +179,15 @@ local function slider(key, text, min, max, step, fmt)
 	sliders[key] = s
 end
 
+local function column(i, top)
+	colX = (i - 1) * (COL + GAP)
+	width = COL
+	cursor = top
+end
+
 local function build()
 	panel = CreateFrame("Frame", "MageEverythingPlateEditor", UIParent)
-	panel:SetWidth(INNER * 2 + GAP + PAD * 2)
+	panel:SetWidth(FULL + PAD * 2)
 	panel:SetFrameStrata("DIALOG")
 	panel:SetClampedToScreen(true)
 	panel:EnableMouse(true)
@@ -171,9 +197,9 @@ local function build()
 	panel:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		local p, _, rp, x, y = self:GetPoint(1)
-		if p then ME.db.pos.plateeditor = { p, rp, x, y } end
+		if p then ME.db.pos.plateeditor2 = { p, rp, x, y } end
 	end)
-	ME:RestorePosition(panel, "plateeditor", "RIGHT", -40, 0)
+	ME:RestorePosition(panel, "plateeditor2", "BOTTOM", 0, 24)
 	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingPlateEditor") end
 	local bg = panel:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
@@ -183,65 +209,94 @@ local function build()
 	close:SetPoint("TOPRIGHT", 2, 2)
 	close:SetScript("OnClick", function() Editor:Close() end)
 
-	cursor = 10
+	colX, width, cursor = 0, FULL, 10
 	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	place(title, 0, 14, 2)
 	title:SetText("Nameplates")
 	local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	place(hint, 0, 12, 4)
-	hint:SetText("Changes apply instantly. Drag this panel to move it.")
+	hint:SetWidth(FULL - 30)
+	hint:SetJustifyH("LEFT")
+	place(hint, 0, 24, 4)
+	hint:SetText("Click to apply instantly. Hover a style to see what it is modelled on. A style sets size, texture and font; adjust from there. Drag to move.")
 
-	heading("Quick looks")
-	buttonRow(PRESETS, 2, function(p, _, width)
-		return button(panel, p[1], width, function()
-			for k, v in pairs(p[2]) do db()[k] = v end
-			apply()
-		end)
-	end)
-	heading("Style")
-	choiceRow("style", ME.Plates.STYLES, 3)
+	heading(("Style (%d)"):format(#ME.Plates.STYLES))
+	choiceRow("style", ME.Plates.STYLES, 8)
+	local top = cursor + 4
+
+	-- Column 1: looks.
+	column(1, top)
 	heading("Bar texture")
-	choiceRow("texture", ME.Plates.TEXTURES, 4)
+	choiceRow("texture", ME.Plates.TEXTURES, 5)
 	heading("Target marker")
-	choiceRow("marker", { "Glow", "Arrows", "Both", "None" }, 4)
+	choiceRow("marker", ME.Plates.MARKERS, 4)
 	heading("Health text")
-	choiceRow("healthMode", ME.Plates.HEALTH_MODES, 4)
-	local top, leftEnd = 10 + 14 + 2 + 12 + 4, nil
-	-- Right column.
-	leftEnd = cursor
-	colX, cursor = INNER + GAP, top
+	choiceRow("healthMode", ME.Plates.HEALTH_MODES, 3)
+	heading("Bar colour")
+	choiceRow("colorMode", ME.Plates.COLOR_MODES, 4)
+	heading("Font")
+	choiceRow("font", ME.Plates.FONTS, 5)
+	local end1 = cursor
+
+	-- Column 2: colours and sizes.
+	column(2, top)
 	heading("Enemy colour (Custom picks any colour)")
 	Editor.ColorRow("hostileColor")
 	heading("Neutral colour")
 	Editor.ColorRow("neutralColor")
 	heading("Size")
-	slider("width", "Width", 70, 220, 2, "%d")
-	slider("height", "Height", 5, 24, 1, "%d")
+	slider("width", "Width", 60, 240, 2, "%d")
+	slider("height", "Height", 2, 30, 1, "%d")
 	slider("scale", "Scale", 0.6, 2, 0.05, "%.2f")
 	slider("fontScale", "Text size", 0.6, 1.6, 0.05, "%.2f")
+	slider("castHeight", "Cast height", 3, 24, 1, "%d")
+	slider("auraSize", "Debuff size", 10, 32, 1, "%d")
+	slider("fadeAlpha", "Others' alpha", 0.2, 1, 0.05, "%.2f")
+	local end2 = cursor
+
+	-- Column 3: show / hide.
+	column(3, top)
 	heading("Show")
-	buttonRow(TOGGLES, 2, function(t, _, width)
-		local b = button(panel, t[2], width, function()
+	buttonRow(TOGGLES, 2, function(t, _, bw)
+		local b = button(panel, t[2], bw, function()
 			db()[t[1]] = not db()[t[1]]
 			apply()
 		end)
 		toggles[t[1]] = b
 		return b
 	end)
-
-	-- Footer under the taller column, across both.
-	colX = 0
-	cursor = math.max(cursor, leftEnd) + 8
-	local w = math.floor((INNER - 4) / 2)
-	local off = button(panel, "Plates on / off", w, function()
-		db().enabled = not db().enabled
-		apply()
+	heading("Game setting")
+	buttonRow({ "stack" }, 1, function(_, _, bw)
+		local b = button(panel, "Stack plates (no overlap)", bw, function()
+			ME.Plates.SetStacking(not ME.Plates.Stacking())
+			Editor:Refresh()
+		end, "The game's own setting: stacked plates never overlap; overlapping ones stay over their mobs. Out of combat only.")
+		panel.stack = b
+		return b
 	end)
-	off:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -cursor)
-	panel.onoff = off
-	local done = button(panel, "Done", w, function() Editor:Close() end)
-	done:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -cursor)
-	cursor = cursor + 20 + PAD
+	local end3 = cursor
+
+	-- Footer across the panel.
+	colX, width = 0, FULL
+	cursor = math.max(end1, end2, end3) + 8
+	buttonRow({ "onoff", "reset", "done" }, 3, function(kind, _, bw)
+		local b
+		if kind == "onoff" then
+			b = button(panel, "Plates on / off", bw, function()
+				db().enabled = not db().enabled
+				apply()
+			end)
+			panel.onoff = b
+		elseif kind == "reset" then
+			b = button(panel, "Reset size, texture and font to the style's", bw, function()
+				ME.Plates:ApplyStyleDefaults(true)
+				apply()
+			end)
+		else
+			b = button(panel, "Done", bw, function() Editor:Close() end)
+		end
+		return b
+	end)
+	cursor = cursor + PAD - 2
 	panel:SetHeight(cursor)
 	panel:Hide()
 end
@@ -273,7 +328,7 @@ function Editor.ColorRow(key)
 	for _, item in ipairs(items) do
 		local b
 		if item == "custom" then
-			b = button(panel, "Custom", 272 - x, function() pickColor(key) end)
+			b = button(panel, "Custom", width - x, function() pickColor(key) end)
 		else
 			b = button(panel, "", 26, function()
 				db()[key] = { item[1], item[2], item[3] }
@@ -299,7 +354,7 @@ function Editor:Refresh()
 	for key, list in pairs(groups) do
 		for _, b in ipairs(list) do b:SetSelected(db()[key] == b.value) end
 	end
-	for key, b in pairs(toggles) do b:SetSelected(db()[key] and true or false) end
+	for key, b in pairs(toggles) do b:SetSelected(db()[key] ~= false and db()[key] ~= nil) end
 	for key, list in pairs(swatchButtons) do
 		local cur = db()[key]
 		for _, b in ipairs(list) do
@@ -310,12 +365,13 @@ function Editor:Refresh()
 	for key, s in pairs(sliders) do s:SetValue(db()[key] or 0) end
 	panel.onoff:SetSelected(db().enabled)
 	panel.onoff.text:SetText(db().enabled and "Plates: on" or "Plates: off")
+	panel.stack:SetSelected(ME.Plates.Stacking())
 end
 
 function Editor:Open()
 	if not panel then build() end
-	ME.Plates:Test(true)
 	panel:Show()
+	ME.Plates:Test(true, panel)
 	self:Refresh()
 end
 

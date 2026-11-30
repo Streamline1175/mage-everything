@@ -96,17 +96,29 @@ local function buildPanel()
 	check(db.plates, "names", "Nameplates: names and levels", nil)
 	check(db.plates, "debuffs", "Nameplates: your debuffs", nil)
 	check(db.plates, "castbar", "Nameplates: enemy casts", nil)
-	check(db.plates, "gameCastbar", "Nameplates: use the game's cast bar (shows cast progress)",
-		"Addons cannot read enemy cast timers, but the game's own cast bar can. With this on it shows through, and the addon adds KICK beside it.")
+	check(db.plates, "useGameCast", "Nameplates: use the game's cast bar instead",
+		"The addon draws its own cast bar with real progress. With this on, the game's own bar shows through instead (it is also used automatically if the client refuses the addon's).")
+	check(db.plates, "castTimer", "Nameplates: cast time left", nil)
+	check(db.plates, "castTarget", "Nameplates: who the enemy is casting at", "Shows >> YOU << when it is you.")
+	check(db.plates, "importantCast", "Nameplates: glow on important enemy spells", nil)
 	check(db.plates, "finish", "Nameplates: gold edge in wand-finish range", nil)
 	check(db.plates, "threat", "Nameplates: threat colours", "Yellow: close to pulling it. Orange: about to. Red: it is attacking you.")
 	check(db.plates, "fade", "Nameplates: fade the others while you have a target", nil)
 	check(db.plates, "targetBorder", "Nameplates: spec-coloured border on your target", nil)
 	check(db.plates, "targetBigger", "Nameplates: draw your target slightly larger", nil)
+	check(db.plates, "focus", "Nameplates: purple border on your focus", nil)
+	check(db.plates, "smooth", "Nameplates: smooth health changes", nil)
+	check(db.plates, "trail", "Nameplates: damage trail", "A light bar that drains slowly behind the health, showing the chunk just lost.")
+	check(db.plates, "spark", "Nameplates: bright edge on the health fill (styles that have one)", nil)
+	check(db.plates, "absorbs", "Nameplates: absorb shields", nil)
+	check(db.plates, "raidIcon", "Nameplates: raid target icons", nil)
 	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
 	dropdown(db.plates, "style", "Nameplate style", ME.Plates.STYLES, "Faster: type /mage plates for the quick editor with sample plates.")
 	dropdown(db.plates, "texture", "Nameplate bar texture", ME.Plates.TEXTURES)
 	dropdown(db.plates, "marker", "Nameplate target marker", ME.Plates.MARKERS)
+	dropdown(db.plates, "colorMode", "Nameplate bar colour", ME.Plates.COLOR_MODES,
+		"Reaction: your enemy / neutral colours. Gradient: green to red by health. Spec: your spec colour. Dark: grey bar, the missing health shows the colour.")
+	dropdown(db.plates, "font", "Nameplate font", ME.Plates.FONTS)
 	slider(db.plates, "width", "Nameplate width", nil, 70, 220, 2, "%d")
 	slider(db.plates, "height", "Nameplate height", nil, 5, 24, 1, "%d")
 	slider(db.plates, "fontScale", "Nameplate text size", nil, 0.6, 1.6, 0.05, "%.2f")
@@ -273,6 +285,7 @@ function Options:Diagnose(quiet)
 	do
 		local off = ME.EnemyNameplatesOff()
 		p("  enemy nameplates on (needed to count enemies for AoE):", yn(off == nil and nil or not off))
+		if ME.Plates and ME.Plates.Describe then p("  nameplates:", ME.Plates:Describe()) end
 		local unbound = {}
 		for _, key in ipairs({ "Frostbolt", "Fireball", "FireBlast", "IceLance", "FrostNova", "ArcaneMissiles", "ArcaneExplosion",
 			"ConeOfCold", "Blizzard", "Flamestrike", "Pyroblast", "Scorch", "ArcaneBlast", "ArcaneWrath", "Counterspell",
