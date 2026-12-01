@@ -195,6 +195,8 @@ local function buildPanel()
 	check(db.loot, "alerts", "Loot: banner and sound for valuable drops", "For anything worth at least the amount below, and for rare / epic / legendary items whatever they are worth.")
 	slider(db.loot, "minValue", "Loot: alert at this value (gold)", nil, 0.5, 100, 0.5, "%.1fg")
 	dropdown(db.loot, "qualityAt", "Loot: always alert from this quality", { "Common", "Uncommon", "Rare", "Epic", "Legendary" })
+	check(db.loot, "boe", "Loot: alert on bind-on-equip gear with no auction price yet",
+		"Green or better gear you can sell that the price addon has no data for. It may be worth far more than its vendor price.")
 	check(db.loot, "chat", "Loot: also print valuable drops in chat", nil)
 	check(db.loot, "bar", "Loot: session gold bar", "Session loot value and gold per hour. Hover for the best drops; click to print them; drag to move.")
 	slider(db.loot, "barScale", "Loot bar scale", nil, 0.6, 2, 0.05, "%.2f")

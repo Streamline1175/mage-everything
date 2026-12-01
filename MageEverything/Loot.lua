@@ -80,24 +80,35 @@ local function qualityColor(q)
 end
 Loot.QualityColor = qualityColor
 
-local function record(link, qty, info, best, auction, vendor, source)
+local function record(link, qty, info, best, auction, vendor, source, dis)
 	local s = Loot.session
 	local total = best * qty
 	s.items = s.items + total
 	s.count = s.count + qty
+	-- Where the best price comes from.
+	local from = "vendor"
+	if auction and auction >= best then from = source
+	elseif dis and dis >= best then from = "disenchant" end
+	-- Bind-on-equip gear: sellable, and worth a look even without a price.
+	local boe = info.bind == 2 and info.equipLoc ~= "" and info.quality >= 2
 	-- Keep the ten most valuable drops.
-	s.drops[#s.drops + 1] = { link = link, qty = qty, value = total, quality = info.quality, source = auction and source or "vendor" }
+	s.drops[#s.drops + 1] = { link = link, qty = qty, value = total, quality = info.quality, source = from }
 	table.sort(s.drops, function(a, b) return a.value > b.value end)
 	for i = #s.drops, 11, -1 do s.drops[i] = nil end
 
 	local d = db()
 	local big = info.quality >= (d.qualityAt or 3)
 	local worth = total >= (d.minValue or 1) * 10000
-	if d.alerts and (big or worth) then
+	-- BoE gear nobody has priced yet could be worth far more than vendor.
+	local unpriced = d.boe and boe and not auction
+	if d.alerts and (big or worth or unpriced) then
 		local r, g, b = qualityColor(info.quality)
 		local title = (qty > 1 and (qty .. "x ") or "") .. info.name
 		local parts = {}
-		if auction then parts[#parts + 1] = ("AH %s (%s)"):format(Value.Money(auction * qty), source) end
+		if boe then parts[#parts + 1] = "BoE" end
+		if auction then parts[#parts + 1] = ("AH %s (%s)"):format(Value.Money(auction * qty), source)
+		elseif unpriced then parts[#parts + 1] = "no auction price yet, check the AH" end
+		if dis then parts[#parts + 1] = "disenchant " .. Value.Money(dis * qty) end
 		if vendor > 0 then parts[#parts + 1] = "vendor " .. Value.Money(vendor * qty) end
 		if #parts == 0 then parts[1] = (QUALITY_NAME[info.quality] or "Item") .. (info.bind == 1 and ", soulbound" or "") end
 		local kit = rawget(_G, "SOUNDKIT") or {}
@@ -107,8 +118,8 @@ local function record(link, qty, info, best, auction, vendor, source)
 			ME:Print(("%s%s  %s"):format(qty > 1 and (qty .. "x ") or "", link, table.concat(parts, ", ")))
 		end
 	end
-	if ME.SessionLog and (big or worth) then
-		pcall(ME.SessionLog, "LOOT", ("%dx %s worth %s (%s)"):format(qty, info.name, Value.Money(total), auction and source or "vendor"))
+	if ME.SessionLog and (big or worth or unpriced) then
+		pcall(ME.SessionLog, "LOOT", ("%dx %s worth %s (%s)%s"):format(qty, info.name, Value.Money(total), from, boe and ", BoE" or ""))
 	end
 	ME:Fire("LOOTED_ITEM", link, qty, info, total)
 	Loot:Refresh()
@@ -121,8 +132,8 @@ local function price(link, qty, tries)
 		if (tries or 0) < 4 then C_Timer.After(0.5, function() price(link, qty, (tries or 0) + 1) end) end
 		return
 	end
-	local best, auction, vendor, source = Value:Best(link, info)
-	record(link, qty, info, best, auction, vendor, source)
+	local best, auction, vendor, source, dis = Value:Best(link, info)
+	record(link, qty, info, best, auction, vendor, source, dis)
 end
 
 local function onLoot(text)

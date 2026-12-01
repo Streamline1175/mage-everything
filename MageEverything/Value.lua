@@ -17,14 +17,35 @@ local TSM_SOURCES = { "dbmarket", "dbminbuyout", "dbregionmarketavg" }
 
 Value.lastSource = nil -- which addon answered last ("TSM", "Auctionator")
 
-local function tsmPrice(link)
+-- TSM's name for an item: "i:1234", or "i:1234:567" for one variant of a
+-- random-suffix item ("of the Eagle"). base is the plain item without it.
+local function tsmStrings(link)
 	local api = G("TSM_API")
 	if type(api) ~= "table" or not api.GetCustomPriceValue then return nil end
 	local ok, itemString = pcall(api.ToItemString, link)
-	if not ok or not itemString then return nil end
-	for _, source in ipairs(TSM_SOURCES) do
-		local ok2, v = pcall(api.GetCustomPriceValue, source, itemString)
-		if ok2 and type(v) == "number" and v > 0 then return v end
+	if not ok or type(itemString) ~= "string" then return nil end
+	local base = itemString:match("^(i:%d+):")
+	return api, itemString, base
+end
+
+local function tsmValue(api, sources, itemString)
+	for _, source in ipairs(sources) do
+		local ok, v = pcall(api.GetCustomPriceValue, source, itemString)
+		if ok and type(v) == "number" and v > 0 then return v end
+	end
+	return nil
+end
+
+-- Price, and true when it is the plain item's price standing in for a
+-- variant TSM has not seen on the auction house.
+local function tsmPrice(link)
+	local api, itemString, base = tsmStrings(link)
+	if not api then return nil end
+	local v = tsmValue(api, TSM_SOURCES, itemString)
+	if v then return v, false end
+	if base then
+		v = tsmValue(api, TSM_SOURCES, base)
+		if v then return v, true end
 	end
 	return nil
 end
@@ -62,20 +83,40 @@ end
 function Value:Auction(link, info)
 	info = info or self:Info(link)
 	if info and (info.bind == 1 or info.bind == 4) then return nil end
-	local v = tsmPrice(link)
-	if v then Value.lastSource = "TSM" return v, "TSM" end
+	local v, similar = tsmPrice(link)
+	if v then Value.lastSource = "TSM" return v, similar and "TSM, similar item" or "TSM" end
 	v = auctionatorPrice(link)
 	if v then Value.lastSource = "Auctionator" return v, "Auctionator" end
 	return nil
 end
 
--- Best price of one item: auction (if any and higher) or vendor.
--- Returns best, auction, vendor, source.
+-- What the materials from disenchanting are worth: green to epic gear
+-- only. TSM's "destroy" value, or Auctionator's disenchant price.
+function Value:Disenchant(link, info)
+	info = info or self:Info(link)
+	if not info or info.equipLoc == "" or info.quality < 2 or info.quality > 4 then return nil end
+	local api, itemString, base = tsmStrings(link)
+	if api then
+		local v = tsmValue(api, { "destroy" }, itemString) or (base and tsmValue(api, { "destroy" }, base))
+		if v then return v end
+	end
+	local a = G("Auctionator")
+	local v1 = type(a) == "table" and type(a.API) == "table" and a.API.v1
+	if type(v1) == "table" and v1.GetDisenchantPriceByItemLink then
+		local ok, v = pcall(v1.GetDisenchantPriceByItemLink, "MageEverything", link)
+		if ok and type(v) == "number" and v > 0 then return v end
+	end
+	return nil
+end
+
+-- Best price of one item: the highest of auction, disenchant and vendor.
+-- Returns best, auction, vendor, source, disenchant.
 function Value:Best(link, info)
 	info = info or self:Info(link)
 	local vendor = info and info.vendor or 0
 	local auction, source = self:Auction(link, info)
-	return math.max(auction or 0, vendor), auction, vendor, source
+	local dis = self:Disenchant(link, info)
+	return math.max(auction or 0, vendor, dis or 0), auction, vendor, source, dis
 end
 
 -- Best price of one item by its ID (auction if any and higher, or vendor).

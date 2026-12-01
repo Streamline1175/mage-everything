@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.14.1"] = {
+		"Loot alerts now catch green BoEs better: a random-suffix item (\"of the Eagle\") with no price of its own uses the plain item's price, disenchant value counts, and BoE gear with no price data at all is flagged so you can check the auction house.",
+	},
 	["1.14.0"] = {
 		"Loot value: every drop is priced (TSM or Auctionator if installed, else vendor). Banner and sound for valuable drops and for rare / epic / legendary items; a gold bar shows session loot and gold per hour. /mage loot lists the best drops.",
 		"Gear upgrades: a banner when you loot one, the best quest reward pointed out, and an upgrade line on item tooltips.",
