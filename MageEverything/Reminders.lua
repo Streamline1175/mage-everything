@@ -90,6 +90,9 @@ local function evaluate()
 		if key then list[#list + 1] = { key = key, label = "Armor" } end
 	end
 
+	-- Party members without Intellect or with a curse.
+	if ME.Group then ME.Group:Reminders(list) end
+
 	local water, food = bestItem(WATER), bestItem(FOOD)
 	if db.conjure then
 		if not water and ME.Known("ConjureWater") then list[#list + 1] = { key = "ConjureWater", label = "Water" } end

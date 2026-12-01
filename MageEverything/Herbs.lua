@@ -143,6 +143,28 @@ local function nextNode(skill)
 	end
 end
 
+-- For the node map: a herb's name, required skill, icon and the colour of
+-- its skill-up chance right now. nil for items that are not a herb node.
+function Herbs.NodeInfo(id)
+	for _, n in ipairs(NODES) do
+		if n[1] == id then
+			local skill = Herbs:Skill()
+			local col = COLOR[skill and colorFor(n, skill) or "locked"] or COLOR.locked
+			return itemName(n[1], n[2]), n[3], itemIcon(n[1]), col[1], col[2], col[3]
+		end
+	end
+	return nil
+end
+
+-- Item ID of a herb node by its (English or localised) name.
+function Herbs.NodeByName(name)
+	if type(name) ~= "string" then return nil end
+	for _, n in ipairs(NODES) do
+		if n[2] == name or itemName(n[1], n[2]) == name then return n[1] end
+	end
+	return nil
+end
+
 ---------------------------------------------------------------------------
 -- Loot counting
 ---------------------------------------------------------------------------
@@ -176,6 +198,7 @@ local function onLoot(text)
 				local c = counts()
 				c[id] = (c[id] or 0) + (tonumber(qty) or 1)
 				Herbs:Refresh()
+				ME:Fire("HERB_LOOTED", id, tonumber(qty) or 1)
 			end
 			return
 		end
@@ -400,6 +423,17 @@ local function buildMini()
 			if #best > 0 then
 				GameTooltip:AddLine("Skill-ups from:", 1, 0.82, 0)
 				for _, b in ipairs(best) do GameTooltip:AddLine("  " .. b[1], b[2][1], b[2][2], b[2][3]) end
+			end
+		end
+		-- What everything gathered on this character is worth now.
+		if ME.Value then
+			local total, n = 0, 0
+			for id, c in pairs(counts()) do
+				total = total + ME.Value:BestByID(id) * c
+				n = n + c
+			end
+			if n > 0 then
+				GameTooltip:AddDoubleLine(("Gathered (%d)"):format(n), ME.Value.Money(total, true), 1, 1, 1, 1, 1, 1)
 			end
 		end
 		GameTooltip:AddLine("Drag to move. Click for the full tracker.", 0.6, 0.6, 0.6)

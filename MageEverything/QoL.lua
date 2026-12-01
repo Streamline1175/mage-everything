@@ -14,10 +14,31 @@ function QoL:OnLogin()
 	ME:On("MERCHANT_SHOW", function()
 		local db = ME.db.qol
 		if db.sellJunk and C_MerchantFrame and C_MerchantFrame.SellAllJunkItems then
-			local n = C_MerchantFrame.GetNumJunkItems and ME.Try(C_MerchantFrame.GetNumJunkItems)
-			if n == nil or n > 0 then
-				pcall(C_MerchantFrame.SellAllJunkItems)
-				if n and n > 0 then ME:Print(("Sold %d junk item(s)."):format(n)) end
+			-- Grey items an auction addon prices well are kept back.
+			local keep = (ME.db.loot.keepJunk and ME.Loot) and ME.Loot:ValuableJunk() or {}
+			local C_Container = rawget(_G, "C_Container")
+			if #keep > 0 and C_Container and C_Container.UseContainerItem then
+				local skip, sold = {}, 0
+				for _, k in ipairs(keep) do
+					skip[k.bag * 100 + k.slot] = true
+					ME:Print(("Kept %s: worth %s on the auction house."):format(k.link, ME.Value.Money(k.auction)))
+				end
+				for bag = 0, 4 do
+					for slot = 1, (ME.Try(C_Container.GetContainerNumSlots, bag) or 0) do
+						local item = ME.Try(C_Container.GetContainerItemInfo, bag, slot)
+						if type(item) == "table" and item.quality == 0 and not item.hasNoValue and not skip[bag * 100 + slot] then
+							pcall(C_Container.UseContainerItem, bag, slot)
+							sold = sold + 1
+						end
+					end
+				end
+				if sold > 0 then ME:Print(("Sold %d junk item(s)."):format(sold)) end
+			else
+				local n = C_MerchantFrame.GetNumJunkItems and ME.Try(C_MerchantFrame.GetNumJunkItems)
+				if n == nil or n > 0 then
+					pcall(C_MerchantFrame.SellAllJunkItems)
+					if n and n > 0 then ME:Print(("Sold %d junk item(s)."):format(n)) end
+				end
 			end
 		end
 		if db.autoRepair and CanMerchantRepair and ME.Bool(CanMerchantRepair()) then

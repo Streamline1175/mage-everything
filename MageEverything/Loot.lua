@@ -1,0 +1,264 @@
+-- MageEverything: loot value alerts and session gold.
+--
+-- Every item you loot is priced (auction value from TSM or Auctionator when
+-- installed, otherwise vendor value). A banner and sound go off for
+--   * anything worth at least the threshold you set, and
+--   * rare / epic / legendary items, whatever they are worth.
+-- A small bar shows what the session's loot is worth and gold per hour;
+-- hover it for the best drops. Starts over at each login.
+local _, ME = ...
+local Loot = ME:NewModule("Loot")
+local FX = ME.FX
+local Value = ME.Value
+
+local function db() return ME.db.loot end
+
+Loot.session = { start = 0, coin = 0, items = 0, count = 0, drops = {} }
+
+---------------------------------------------------------------------------
+-- Reading loot messages
+---------------------------------------------------------------------------
+local function toPattern(fmt)
+	if type(fmt) ~= "string" then return nil end
+	local p = fmt:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1")
+	p = p:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
+	return "^" .. p .. "$"
+end
+
+local itemPatterns, moneyPatterns
+local function buildPatterns()
+	itemPatterns = {}
+	-- Multiple first, so "x5" is not swallowed by the single pattern.
+	for _, g in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF" }) do
+		local p = toPattern(rawget(_G, g))
+		if p then itemPatterns[#itemPatterns + 1] = p end
+	end
+	if #itemPatterns == 0 then itemPatterns = { "^You receive loot: (.+)x(%d+)%.$", "^You receive loot: (.+)%.$" } end
+	-- "%d Gold" style pieces of a money message, per coin.
+	moneyPatterns = {}
+	for _, m in ipairs({ { "GOLD_AMOUNT", 10000, "(%d+) Gold" }, { "SILVER_AMOUNT", 100, "(%d+) Silver" }, { "COPPER_AMOUNT", 1, "(%d+) Copper" } }) do
+		local fmt = rawget(_G, m[1])
+		local p = type(fmt) == "string" and fmt:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1"):gsub("%%d", "(%%d+)") or m[3]
+		moneyPatterns[#moneyPatterns + 1] = { p, m[2] }
+	end
+end
+
+-- link, quantity from a "you receive" message, or nil.
+function Loot.ParseItem(text)
+	if type(text) ~= "string" or ME.issecret(text) then return nil end
+	if not itemPatterns then buildPatterns() end
+	for _, p in ipairs(itemPatterns) do
+		local link, qty = text:match(p)
+		if link and link:find("item:") then return link, tonumber(qty) or 1 end
+	end
+	return nil
+end
+
+function Loot.ParseMoney(text)
+	if type(text) ~= "string" or ME.issecret(text) then return 0 end
+	if not moneyPatterns then buildPatterns() end
+	local total = 0
+	for _, m in ipairs(moneyPatterns) do
+		local n = text:match(m[1])
+		if n then total = total + tonumber(n) * m[2] end
+	end
+	return total
+end
+
+---------------------------------------------------------------------------
+-- Pricing and alerts
+---------------------------------------------------------------------------
+local QUALITY_NAME = { [0] = "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary" }
+
+local function qualityColor(q)
+	local t = rawget(_G, "ITEM_QUALITY_COLORS")
+	local c = type(t) == "table" and t[q]
+	if c then return c.r, c.g, c.b end
+	local fallback = { [0] = { 0.62, 0.62, 0.62 }, { 1, 1, 1 }, { 0.12, 1, 0 }, { 0, 0.44, 0.87 }, { 0.64, 0.21, 0.93 }, { 1, 0.5, 0 } }
+	local f = fallback[q] or fallback[1]
+	return f[1], f[2], f[3]
+end
+Loot.QualityColor = qualityColor
+
+local function record(link, qty, info, best, auction, vendor, source)
+	local s = Loot.session
+	local total = best * qty
+	s.items = s.items + total
+	s.count = s.count + qty
+	-- Keep the ten most valuable drops.
+	s.drops[#s.drops + 1] = { link = link, qty = qty, value = total, quality = info.quality, source = auction and source or "vendor" }
+	table.sort(s.drops, function(a, b) return a.value > b.value end)
+	for i = #s.drops, 11, -1 do s.drops[i] = nil end
+
+	local d = db()
+	local big = info.quality >= (d.qualityAt or 3)
+	local worth = total >= (d.minValue or 1) * 10000
+	if d.alerts and (big or worth) then
+		local r, g, b = qualityColor(info.quality)
+		local title = (qty > 1 and (qty .. "x ") or "") .. info.name
+		local parts = {}
+		if auction then parts[#parts + 1] = ("AH %s (%s)"):format(Value.Money(auction * qty), source) end
+		if vendor > 0 then parts[#parts + 1] = "vendor " .. Value.Money(vendor * qty) end
+		if #parts == 0 then parts[1] = (QUALITY_NAME[info.quality] or "Item") .. (info.bind == 1 and ", soulbound" or "") end
+		local kit = rawget(_G, "SOUNDKIT") or {}
+		local sound = big and (kit.UI_EPICLOOT_TOAST or 31578) or (kit.LOOT_WINDOW_COIN_SOUND or 120)
+		ME.Alerts:Show("loot" .. link, info.icon, title, table.concat(parts, "  -  "), r, g, b, sound)
+		if d.chat then
+			ME:Print(("%s%s  %s"):format(qty > 1 and (qty .. "x ") or "", link, table.concat(parts, ", ")))
+		end
+	end
+	if ME.SessionLog and (big or worth) then
+		pcall(ME.SessionLog, "LOOT", ("%dx %s worth %s (%s)"):format(qty, info.name, Value.Money(total), auction and source or "vendor"))
+	end
+	ME:Fire("LOOTED_ITEM", link, qty, info, total)
+	Loot:Refresh()
+end
+
+-- Item data may not be loaded the instant it drops: try again shortly.
+local function price(link, qty, tries)
+	local info = Value:Info(link)
+	if not info then
+		if (tries or 0) < 4 then C_Timer.After(0.5, function() price(link, qty, (tries or 0) + 1) end) end
+		return
+	end
+	local best, auction, vendor, source = Value:Best(link, info)
+	record(link, qty, info, best, auction, vendor, source)
+end
+
+local function onLoot(text)
+	if not db().enabled then return end
+	local link, qty = Loot.ParseItem(text)
+	if link then price(link, qty) end
+end
+
+local function onMoney(text)
+	if not db().enabled then return end
+	Loot.session.coin = Loot.session.coin + Loot.ParseMoney(text)
+	Loot:Refresh()
+end
+
+-- Value per hour of everything looted this session (coin + items).
+function Loot:PerHour()
+	local s = self.session
+	local hours = math.max(60, GetTime() - s.start) / 3600
+	return (s.coin + s.items) / hours
+end
+
+---------------------------------------------------------------------------
+-- The gold bar
+---------------------------------------------------------------------------
+local bar
+
+local function build()
+	bar = CreateFrame("Button", "MageEverythingLoot", UIParent)
+	bar:SetSize(200, 20)
+	bar:SetClampedToScreen(true)
+	ME:MakeMovable(bar, "lootbar", "Loot value", "TOPRIGHT", -220, -266)
+	bar:RegisterForDrag("LeftButton")
+	bar:RegisterForClicks("LeftButtonUp")
+	bar:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	bar:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local p, _, rp, x, y = self:GetPoint(1)
+		if p then ME.db.pos.lootbar = { p, rp, x, y } end
+	end)
+	bar:SetScript("OnClick", function() Loot:Print() end)
+	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(0.06, 0.05, 0.01, 0.75)
+	FX.Border(bar, 1, 0.75, 0.6, 0.2, 1)
+	bar.icon = bar:CreateTexture(nil, "ARTWORK")
+	bar.icon:SetSize(16, 16)
+	bar.icon:SetPoint("LEFT", 2, 0)
+	bar.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
+	bar.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	bar.text:SetPoint("LEFT", bar.icon, "RIGHT", 5, 0)
+	bar.text:SetPoint("RIGHT", -4, 0)
+	bar.text:SetJustifyH("LEFT")
+	bar.text:SetWordWrap(false)
+	bar:SetScript("OnEnter", function(self)
+		local s = Loot.session
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Loot this session", 1, 0.82, 0)
+		GameTooltip:AddDoubleLine("Coin looted", Value.Money(s.coin, true), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine(("Items (%d)"):format(s.count), Value.Money(s.items, true), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Per hour", Value.Money(Loot:PerHour(), true), 1, 1, 1, 1, 1, 1)
+		if #s.drops > 0 then
+			GameTooltip:AddLine("Best drops:", 1, 0.82, 0)
+			for i = 1, math.min(8, #s.drops) do
+				local dr = s.drops[i]
+				GameTooltip:AddDoubleLine(("  %s%s"):format(dr.qty > 1 and (dr.qty .. "x ") or "", dr.link),
+					("%s |cff888888%s|r"):format(Value.Money(dr.value), dr.source), 1, 1, 1, 1, 1, 1)
+			end
+		end
+		GameTooltip:AddLine(Value:Describe(), 0.6, 0.6, 0.6, true)
+		GameTooltip:AddLine("Drag to move. Click to print the list.", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	bar:Hide()
+end
+
+function Loot:Refresh()
+	if not bar then return end
+	local d = db()
+	if not (d.enabled and d.bar) and not ME.demo then bar:Hide() return end
+	local s = self.session
+	if ME.demo then
+		bar.text:SetText("Loot |cffffffff12g 40s|r  -  |cffffd10018g 05s|r / h")
+	else
+		bar.text:SetText(("Loot |cffffffff%s|r  -  |cffffd100%s|r / h"):format(Value.Money(s.coin + s.items), Value.Money(self:PerHour())))
+	end
+	bar:SetScale(d.barScale or 1)
+	bar:Show()
+end
+
+function Loot:Print()
+	local s = self.session
+	ME:Print(("Loot this session: coin %s, %d items worth %s, %s per hour."):format(
+		Value.Money(s.coin), s.count, Value.Money(s.items), Value.Money(self:PerHour())))
+	for i, dr in ipairs(s.drops) do
+		print(("  %d. %s%s  %s (%s)"):format(i, dr.qty > 1 and (dr.qty .. "x ") or "", dr.link, Value.Money(dr.value), dr.source))
+	end
+	print("  " .. Value:Describe())
+end
+
+function Loot:ApplySettings() self:Refresh() end
+
+function Loot:OnLogin()
+	self.session.start = GetTime()
+	build()
+	ME:On("CHAT_MSG_LOOT", onLoot)
+	ME:On("CHAT_MSG_MONEY", onMoney)
+	ME:Listen("DEMO", function() Loot:Refresh() end)
+	C_Timer.NewTicker(30, function() Loot:Refresh() end)
+	self:Refresh()
+end
+
+---------------------------------------------------------------------------
+-- Junk worth keeping: grey items an auction addon prices well above their
+-- vendor value. Returns a list of { bag, slot, link, auction } to leave
+-- out of "sell all junk".
+---------------------------------------------------------------------------
+function Loot:ValuableJunk()
+	local keep = {}
+	local C_Container = rawget(_G, "C_Container")
+	if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return keep end
+	if #Value:Sources() == 0 then return keep end
+	local floor = (db().minValue or 1) * 10000
+	for bag = 0, 4 do
+		local n = ME.Try(C_Container.GetContainerNumSlots, bag) or 0
+		for slot = 1, n do
+			local item = ME.Try(C_Container.GetContainerItemInfo, bag, slot)
+			if type(item) == "table" and item.quality == 0 and item.hyperlink then
+				local info = Value:Info(item.hyperlink)
+				local auction = info and Value:Auction(item.hyperlink, info)
+				if auction and auction * (item.stackCount or 1) >= floor and auction > (info.vendor or 0) * 3 then
+					keep[#keep + 1] = { bag = bag, slot = slot, link = item.hyperlink, auction = auction * (item.stackCount or 1) }
+				end
+			end
+		end
+	end
+	return keep
+end

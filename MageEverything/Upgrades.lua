@@ -1,0 +1,202 @@
+-- MageEverything: gear upgrade alerts.
+--
+-- Scores an item for a mage from its stats (weights per spec below) and
+-- compares it with what is equipped in the same slot. Used for:
+--   * a banner when you loot an upgrade,
+--   * the best pick among quest reward choices,
+--   * a line on item tooltips ("Upgrade +12%").
+-- Only gear a mage can wear is scored: cloth, cloaks, jewellery, off-hand
+-- items, staves, wands, daggers and one-handed swords. Trinkets and other
+-- "Use:" / "Equip:" effects are not in an item's stats, so they are not
+-- counted; treat the score as a guide.
+local _, ME = ...
+local Up = ME:NewModule("Upgrades")
+local Value = ME.Value
+
+local function db() return ME.db.upgrades end
+local function G(name) return rawget(_G, name) end
+
+-- Stat keys as C_Item.GetItemStats names them -> our stat names.
+local STAT = {
+	ITEM_MOD_INTELLECT_SHORT = "int", ITEM_MOD_STAMINA_SHORT = "stam", ITEM_MOD_SPIRIT_SHORT = "spi",
+	ITEM_MOD_SPELL_POWER_SHORT = "sp", ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = "sp",
+	ITEM_MOD_CRIT_RATING_SHORT = "crit", ITEM_MOD_CRIT_SPELL_RATING_SHORT = "crit",
+	ITEM_MOD_HIT_RATING_SHORT = "hit", ITEM_MOD_HIT_SPELL_RATING_SHORT = "hit",
+	ITEM_MOD_HASTE_RATING_SHORT = "haste", ITEM_MOD_HASTE_SPELL_RATING_SHORT = "haste",
+	ITEM_MOD_POWER_REGEN0_SHORT = "mp5", ITEM_MOD_MANA_REGENERATION_SHORT = "mp5",
+	ITEM_MOD_SPELL_PENETRATION_SHORT = "pen",
+	ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "dps", RESISTANCE0_NAME = "armor",
+}
+
+-- Value of one point of each stat. Spell power is the yardstick (1).
+-- Leveling leans on Intellect and Stamina more than raid weights would.
+local WEIGHTS = {
+	FROST  = { sp = 1, int = 0.55, stam = 0.35, spi = 0.2, crit = 0.6, hit = 0.8, haste = 0.5, mp5 = 0.8, pen = 0.1, armor = 0.01 },
+	FIRE   = { sp = 1, int = 0.5, stam = 0.35, spi = 0.2, crit = 0.75, hit = 0.8, haste = 0.55, mp5 = 0.7, pen = 0.1, armor = 0.01 },
+	ARCANE = { sp = 1, int = 0.65, stam = 0.35, spi = 0.3, crit = 0.55, hit = 0.8, haste = 0.5, mp5 = 0.8, pen = 0.1, armor = 0.01 },
+	NONE   = { sp = 1, int = 0.6, stam = 0.45, spi = 0.3, crit = 0.5, hit = 0.6, haste = 0.4, mp5 = 0.8, pen = 0, armor = 0.02 },
+}
+-- A wand's damage matters while leveling; other weapons are stat sticks.
+local WAND_DPS = 0.6
+
+-- Where each kind of item goes (inventory slot numbers).
+local SLOTS = {
+	INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 }, INVTYPE_ROBE = { 5 },
+	INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 }, INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 },
+	INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 }, INVTYPE_CLOAK = { 15 },
+	INVTYPE_WEAPON = { 16 }, INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_2HWEAPON = { 16 },
+	INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_RANGED = { 18 },
+}
+-- Weapon subclasses a mage can use: dagger, one-handed sword, staff, wand.
+local WEAPON_OK = { [15] = true, [7] = true, [10] = true, [19] = true }
+
+-- Can a mage equip it? (armor: cloth, or the "miscellaneous" class that
+-- covers rings, necks, trinkets and off-hand items; cloaks are cloth.)
+function Up:Wearable(info)
+	if not info or not SLOTS[info.equipLoc] then return false end
+	if info.classID == 2 then return WEAPON_OK[info.subclassID] == true end
+	if info.classID == 4 then return info.subclassID == 1 or info.subclassID == 0 end
+	return false
+end
+
+function Up:Score(link, info)
+	if not (C_Item and C_Item.GetItemStats) then return 0 end
+	local ok, stats = pcall(C_Item.GetItemStats, link)
+	if not ok or type(stats) ~= "table" then return 0 end
+	local w = WEIGHTS[ME.spec or "NONE"] or WEIGHTS.NONE
+	local score = 0
+	for key, amount in pairs(stats) do
+		local s = STAT[key]
+		if s and type(amount) == "number" then
+			if s == "dps" then
+				if info and info.classID == 2 and info.subclassID == 19 then score = score + amount * WAND_DPS end
+			else
+				score = score + amount * (w[s] or 0)
+			end
+		end
+	end
+	return score
+end
+
+local function equippedScore(slot)
+	local link = G("GetInventoryItemLink") and GetInventoryItemLink("player", slot)
+	if not link then return 0, nil end
+	return Up:Score(link, Value:Info(link)), link
+end
+
+-- How much better an item is than what you wear.
+-- Returns nil (not gear for a mage), or a table:
+--   gain (score points), percent, replaces (link or nil), level (required
+--   level when above yours), score.
+function Up:Compare(link)
+	local info = Value:Info(link)
+	if not self:Wearable(info) then return nil end
+	local score = self:Score(link, info)
+	if score <= 0 then return nil end
+	local slots = SLOTS[info.equipLoc]
+	local worst, replaces
+	for _, slot in ipairs(slots) do
+		local s, l = equippedScore(slot)
+		if worst == nil or s < worst then worst, replaces = s, l end
+	end
+	-- A two-hander replaces main hand and off-hand together; a one-hander
+	-- is compared with the main hand alone.
+	if info.equipLoc == "INVTYPE_2HWEAPON" then
+		worst = worst + (equippedScore(17))
+	end
+	if replaces and replaces == link then return nil end
+	local gain = score - worst
+	local level = (info.minLevel or 0) > (UnitLevel("player") or 1) and info.minLevel or nil
+	return { gain = gain, percent = worst > 0 and (gain / worst * 100) or 100, replaces = replaces, level = level,
+		score = score, info = info }
+end
+
+-- A real upgrade: better by a margin, so near-ties do not nag.
+function Up:IsUpgrade(c)
+	return c ~= nil and c.gain > 0 and (c.percent >= (db().margin or 5) or not c.replaces)
+end
+
+local function describe(c)
+	local s = c.replaces and ("+%d%% over %s"):format(math.floor(c.percent + 0.5), c.replaces) or "empty slot"
+	if c.level then s = s .. ("  (needs level %d)"):format(c.level) end
+	return s
+end
+
+local function alert(link, c, title)
+	local r, g, b = 0.3, 1, 0.4
+	ME.Alerts:Show("upgrade" .. link, c.info.icon, title or "UPGRADE", ("%s  %s"):format(c.info.name, describe(c)), r, g, b,
+		(G("SOUNDKIT") or {}).IG_QUEST_LIST_COMPLETE or 878)
+	ME:Print(("Upgrade: %s  %s"):format(link, describe(c)))
+	if ME.SessionLog then pcall(ME.SessionLog, "UPGRADE", ("%s %s"):format(c.info.name, describe(c))) end
+end
+
+-- Quest reward choices: name the best upgrade, or the best to sell.
+local function questChoices()
+	local d = db()
+	if not d.enabled or not d.quest then return end
+	local n = G("GetNumQuestChoices") and GetNumQuestChoices() or 0
+	if n < 2 then return end
+	local bestUp, bestUpLink, bestSell, bestSellLink
+	for i = 1, n do
+		local link = GetQuestItemLink("choice", i)
+		if link then
+			local c = Up:Compare(link)
+			if Up:IsUpgrade(c) and (not bestUp or c.gain > bestUp.gain) then bestUp, bestUpLink = c, link end
+			local best = Value:Best(link)
+			if best > 0 and (not bestSell or best > bestSell) then bestSell, bestSellLink = best, link end
+		end
+	end
+	if bestUp then
+		alert(bestUpLink, bestUp, "PICK THIS REWARD")
+	elseif bestSellLink then
+		ME:Print(("No upgrade among the rewards. Worth the most: %s (%s)."):format(bestSellLink, Value.Money(bestSell)))
+	end
+	return bestUpLink or bestSellLink
+end
+Up.QuestChoices = questChoices
+
+-- Tooltip line on gear: upgrade size, or how far behind it is.
+local function tooltip(tip, data)
+	local d = db()
+	if not d.enabled or not d.tooltip then return end
+	if tip ~= GameTooltip and tip ~= G("ItemRefTooltip") then return end
+	-- The item on the tooltip: from the tooltip's data, else the older calls.
+	local link
+	if type(data) == "table" then
+		local h, id = data.hyperlink, data.id
+		if type(h) == "string" and not ME.issecret(h) then link = h
+		elseif type(id) == "number" and not ME.issecret(id) then link = "item:" .. id end
+	end
+	local util = G("TooltipUtil")
+	if not link and util and util.GetDisplayedItem then
+		local ok, _, l = pcall(util.GetDisplayedItem, tip)
+		if ok then link = l end
+	end
+	if not link and tip.GetItem then
+		local ok, _, l = pcall(tip.GetItem, tip)
+		if ok then link = l end
+	end
+	if type(link) ~= "string" or ME.issecret(link) then return end
+	local c = Up:Compare(link)
+	if not c then return end
+	if Up:IsUpgrade(c) then
+		tip:AddLine(("|cff4dff66Mage upgrade: %s|r"):format(describe(c)))
+	elseif c.replaces then
+		tip:AddLine(("|cff999999Mage score: %d%% vs equipped|r"):format(math.floor(c.percent + 0.5)))
+	end
+end
+
+function Up:OnLogin()
+	ME:Listen("LOOTED_ITEM", function(link)
+		local d = db()
+		if not d.enabled or not d.loot then return end
+		local c = Up:Compare(link)
+		if Up:IsUpgrade(c) then alert(link, c) end
+	end)
+	ME:On("QUEST_COMPLETE", function() C_Timer.After(0.3, questChoices) end)
+	local proc = G("TooltipDataProcessor")
+	local kind = G("Enum") and Enum.TooltipDataType and Enum.TooltipDataType.Item
+	if proc and proc.AddTooltipPostCall and kind then
+		pcall(proc.AddTooltipPostCall, kind, function(tip, data) pcall(tooltip, tip, data) end)
+	end
+end

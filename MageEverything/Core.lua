@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.13.3"
+ME.version = "1.14.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ ME.defaults = {
 		showQuestXP = true, effects = true,
 	},
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
-	herbs = { mini = true, miniScale = 1.0 },
+	herbs = { mini = true, miniScale = 1.0, pins = true, minimapPins = true, gatherMate = true },
 	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true,
 		container = true, threat = true, fade = true, style = 1, texture = 1, width = 128, height = 11,
 		marker = 3, healthText = true, fontScale = 1.0, healthMode = 3,
@@ -76,6 +76,11 @@ ME.defaults = {
 		nodeFX = true, nodeFXSize = 36, nodeFXObjectsOnly = true, nodeFXSound = false, nodeBadge = true },
 	reagents = { warn = true, warnBelow = 1, autoBuy = false, keepFree = 2,
 		stock = { teleport = 5, portal = 5, powder = 10, feather = 10 } },
+	loot = { enabled = true, alerts = true, chat = true, bar = true, barScale = 1.0, minValue = 1, qualityAt = 3, keepJunk = true },
+	upgrades = { enabled = true, loot = true, quest = true, tooltip = true, margin = 5 },
+	rares = { enabled = true, sound = true, chat = true, vignettes = true, repeatAfter = 300 },
+	group = { enabled = true, intellect = true, intellectAll = false, curse = true, decurseBar = true, barScale = 1.0, requests = true },
+	chores = { fastLoot = true, bagWarn = true, bagWarnAt = 2, autoAccept = false, autoTurnIn = false },
 	pos = {},
 }
 

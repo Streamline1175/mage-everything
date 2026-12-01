@@ -191,6 +191,44 @@ local function buildPanel()
 	check(db.qol, "sellJunk", "Sell junk at vendors", nil)
 	check(db.qol, "autoRepair", "Repair at vendors", nil)
 
+	check(db.loot, "enabled", "Loot value tracking", "Prices everything you loot: auction value from TSM or Auctionator when installed, otherwise vendor value.")
+	check(db.loot, "alerts", "Loot: banner and sound for valuable drops", "For anything worth at least the amount below, and for rare / epic / legendary items whatever they are worth.")
+	slider(db.loot, "minValue", "Loot: alert at this value (gold)", nil, 0.5, 100, 0.5, "%.1fg")
+	dropdown(db.loot, "qualityAt", "Loot: always alert from this quality", { "Common", "Uncommon", "Rare", "Epic", "Legendary" })
+	check(db.loot, "chat", "Loot: also print valuable drops in chat", nil)
+	check(db.loot, "bar", "Loot: session gold bar", "Session loot value and gold per hour. Hover for the best drops; click to print them; drag to move.")
+	slider(db.loot, "barScale", "Loot bar scale", nil, 0.6, 2, 0.05, "%.2f")
+	check(db.loot, "keepJunk", "Loot: keep grey items the auction house values", "With Sell junk on, grey items an auction addon prices well above vendor value are not sold.")
+
+	check(db.upgrades, "enabled", "Gear upgrade alerts", "Scores cloth, jewellery, off-hands, staves, wands, daggers and swords for your spec and compares with what you wear.")
+	check(db.upgrades, "loot", "Upgrades: banner when you loot one", nil)
+	check(db.upgrades, "quest", "Upgrades: point out the best quest reward", nil)
+	check(db.upgrades, "tooltip", "Upgrades: line on item tooltips", nil)
+	slider(db.upgrades, "margin", "Upgrades: ignore gains under (percent)", nil, 0, 25, 1, "%d%%")
+
+	check(db.rares, "enabled", "Rare mob alerts", "A banner when a rare or rare-elite enemy shows up (nameplate, target, mouseover).")
+	check(db.rares, "sound", "Rares: sound", nil)
+	check(db.rares, "chat", "Rares: also print in chat", nil)
+	check(db.rares, "vignettes", "Rares: also announce minimap finds", "The star icons the game puts on the minimap, where the client has them.")
+
+	check(db.herbs, "pins", "Herb spots on the world map", "Every spot you have picked a herb at, coloured by its skill-up chance for you now.")
+	check(db.herbs, "minimapPins", "Herb spots on the minimap", nil)
+	check(db.herbs, "gatherMate", "Herb spots: include GatherMate2's data when installed", nil)
+
+	check(db.group, "enabled", "Group helper", nil)
+	check(db.group, "intellect", "Group: remind to buff Arcane Intellect", "A reminder button per party member without it (mana users).")
+	check(db.group, "intellectAll", "Group: Intellect for everyone, not only mana users", nil)
+	check(db.group, "curse", "Group: remind to remove curses", nil)
+	check(db.group, "decurseBar", "Group: decurse bar", "One row per party member once you know Remove Curse; debuffs you can remove show beside the name, in combat too. Click a row to cast.")
+	slider(db.group, "barScale", "Decurse bar scale", nil, 0.6, 2, 0.05, "%.2f")
+	check(db.group, "requests", "Group: banner when someone asks for water, food or a portal", nil)
+
+	check(db.chores, "fastLoot", "Faster auto-loot", nil)
+	check(db.chores, "bagWarn", "Warn when bags are nearly full", nil)
+	slider(db.chores, "bagWarnAt", "Bag warning at this many free slots", nil, 0, 10, 1, "%d")
+	check(db.chores, "autoAccept", "Accept quests automatically", "Hold Shift while talking to an NPC to skip it.")
+	check(db.chores, "autoTurnIn", "Hand in finished quests automatically", "Never picks between several rewards for you. Hold Shift to skip.")
+
 	Settings.RegisterAddOnCategory(category)
 end
 
@@ -291,6 +329,8 @@ function Options:Diagnose(quiet)
 		local off = ME.EnemyNameplatesOff()
 		p("  enemy nameplates on (needed to count enemies for AoE):", yn(off == nil and nil or not off))
 		if ME.Plates and ME.Plates.Describe then p("  nameplates:", ME.Plates:Describe()) end
+		if ME.Value then p("  prices:", ME.Value:Describe()) end
+		if ME.HerbMap then p("  herb map:", ME.HerbMap:Describe()) end
 		if ME.Range and ME.Range.Describe then
 			p("  range:", ME.Range:Describe())
 			if UnitExists("target") then
@@ -444,6 +484,8 @@ local function help()
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
 	print("  /mage plates - quick nameplate editor with sample plates")
+	print("  /mage loot - this session's loot value and best drops")
+	print("  /mage nodes - saved herb spots (/mage nodes clear to forget them)")
 	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
 	print("  /mage herbicons - turn herb and ore icons back on (and keep them on)")
@@ -493,6 +535,13 @@ local function slash(msg)
 		ME:Print("Game combat text for buffs is on: you will see '+Fingers of Frost' (and other procs) when they happen.")
 	elseif msg == "session" or msg == "log" then
 		ME.Session:Show()
+	elseif msg == "loot" or msg == "gold" then
+		ME.Loot:Print()
+	elseif msg == "nodes" then
+		ME:Print(ME.HerbMap:Describe())
+	elseif msg == "nodes clear" then
+		ME.HerbMap:Clear()
+		ME:Print("Saved herb spots cleared.")
 	elseif msg == "herbicons" then
 		ME.db.qol.nodeIcons = true
 		ME.QoL:ApplyNodeIcons()

@@ -10,6 +10,14 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.14.0"] = {
+		"Loot value: every drop is priced (TSM or Auctionator if installed, else vendor). Banner and sound for valuable drops and for rare / epic / legendary items; a gold bar shows session loot and gold per hour. /mage loot lists the best drops.",
+		"Gear upgrades: a banner when you loot one, the best quest reward pointed out, and an upgrade line on item tooltips.",
+		"Rare mob alerts from nameplates, target, mouseover and minimap finds.",
+		"Herb spots: where you pick herbs is saved and shown on the world map and minimap (GatherMate2's data too, if installed).",
+		"Group helper: reminders to buff Intellect and remove curses on party members, a decurse bar that works in combat, and a banner when someone asks for water, food or a portal.",
+		"Faster auto-loot, a bags-nearly-full warning, and optional automatic quest accept / hand-in (off by default; Shift skips). Grey items the auction house values are no longer auto-sold.",
+	},
 	["1.13.3"] = {
 		"Nameplate distance is now a single moving number (\"~23\") by default: worked out from when the mob crosses each range step, its speed and yours (the method the Good Range addon describes). It holds still when you both stop. The confirmed band (\"20-25\") is still a choice in /mage plates.",
 		"Finer range steps: the game's follow distance (27-28 yd) and a 15 yd check were added.",

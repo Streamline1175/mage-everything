@@ -1,0 +1,294 @@
+-- MageEverything: remembers where you picked herbs, and shows them.
+--
+-- Each time you loot a herb the spot is saved (account-wide, per zone map).
+-- The spots show as herb icons on the world map and, when you are near,
+-- on the minimap, coloured by the skill-up chance the herb gives you now.
+-- If GatherMate2 is installed its herb database is shown too (dimmer), so
+-- the pins are useful before you have gathered anywhere yourself.
+local _, ME = ...
+local HerbMap = ME:NewModule("HerbMap")
+
+local function db() return ME.db.herbs end
+local function G(name) return rawget(_G, name) end
+
+local MERGE_YARDS = 15       -- loots this close together are one node
+local MINIMAP_PINS = 14
+-- Minimap radius in yards per zoom level (outdoors).
+local MINIMAP_RADIUS = { [0] = 233.3, 200, 166.7, 133.3, 100, 66.7 }
+
+local function nodes()
+	ME.root.nodes = ME.root.nodes or {}
+	return ME.root.nodes
+end
+
+---------------------------------------------------------------------------
+-- Positions
+---------------------------------------------------------------------------
+local sizes = {}
+-- Width and height of a zone map in yards (falls back to a typical zone).
+local function mapSize(map)
+	if sizes[map] then return sizes[map][1], sizes[map][2] end
+	local w, h = 4000, 2667
+	local C_Map = G("C_Map")
+	if C_Map and C_Map.GetWorldPosFromMapPos and G("CreateVector2D") then
+		pcall(function()
+			local _, p0 = C_Map.GetWorldPosFromMapPos(map, CreateVector2D(0, 0))
+			local _, p1 = C_Map.GetWorldPosFromMapPos(map, CreateVector2D(1, 1))
+			local top0, left0 = p0:GetXY()
+			local top1, left1 = p1:GetXY()
+			local hh, ww = math.abs(top0 - top1), math.abs(left0 - left1)
+			if hh > 0 and ww > 0 then w, h = ww, hh end
+		end)
+	end
+	sizes[map] = { w, h }
+	return w, h
+end
+
+-- Current zone map and your position on it (0-1), or nil (instances).
+local function here()
+	local C_Map = G("C_Map")
+	if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
+	local map = ME.Plain(ME.Try(C_Map.GetBestMapForUnit, "player"))
+	if not map then return nil end
+	local pos = ME.Try(C_Map.GetPlayerMapPosition, map, "player")
+	if not pos or not pos.GetXY then return nil end
+	local x, y = pos:GetXY()
+	x, y = ME.Plain(x), ME.Plain(y)
+	if not x or not y or (x == 0 and y == 0) then return nil end
+	return map, x, y
+end
+HerbMap.Here = here
+
+-- Saves a herb looted where you stand. Returns the node.
+function HerbMap:Record(id)
+	local map, x, y = here()
+	if not map then return nil end
+	local list = nodes()
+	list[map] = list[map] or {}
+	local w, h = mapSize(map)
+	for _, n in ipairs(list[map]) do
+		local dx, dy = (n.x - x) * w, (n.y - y) * h
+		if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then
+			n.ids[id] = (n.ids[id] or 0) + 1
+			n.n = n.n + 1
+			self:Refresh()
+			return n
+		end
+	end
+	local n = { x = x, y = y, n = 1, ids = { [id] = 1 } }
+	table.insert(list[map], n)
+	self:Refresh()
+	return n
+end
+
+-- The herb seen most often at a node.
+local function mainHerb(n)
+	local best, count
+	for id, c in pairs(n.ids) do
+		if not count or c > count then best, count = id, c end
+	end
+	return best
+end
+
+-- Every known node on a map: your own, then GatherMate2's (marked .gm).
+function HerbMap:NodesOn(map)
+	local out = {}
+	for _, n in ipairs(nodes()[map] or {}) do out[#out + 1] = n end
+	local gm = db().gatherMate ~= false and G("GatherMate2HerbDB")
+	local zone = type(gm) == "table" and gm[map]
+	if type(zone) == "table" then
+		local w, h = mapSize(map)
+		local addon = G("GatherMate2")
+		for coord, nodeID in pairs(zone) do
+			if type(coord) == "number" then
+				-- GatherMate2 packs x and y (four decimals each) into one number.
+				local x = math.floor(coord / 1000000) / 10000
+				local y = math.floor(coord % 1000000 / 100) / 10000
+				local dup = false
+				for _, n in ipairs(nodes()[map] or {}) do
+					local dx, dy = (n.x - x) * w, (n.y - y) * h
+					if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then dup = true break end
+				end
+				if not dup then
+					local name
+					if type(addon) == "table" and addon.GetNameForNode then
+						local ok, nm = pcall(addon.GetNameForNode, addon, "Herb Gathering", nodeID)
+						if ok then name = nm end
+					end
+					out[#out + 1] = { x = x, y = y, n = 0, gm = true, name = name, ids = {}, id = ME.Herbs.NodeByName(name) }
+				end
+			end
+		end
+	end
+	return out
+end
+
+function HerbMap:Count()
+	local zones, total = 0, 0
+	for _, list in pairs(nodes()) do
+		zones = zones + 1
+		total = total + #list
+	end
+	return total, zones
+end
+
+---------------------------------------------------------------------------
+-- Pins
+---------------------------------------------------------------------------
+local worldPins, miniPins = {}, {}
+
+local function makePin(parent, size)
+	local p = CreateFrame("Frame", nil, parent)
+	p:SetSize(size, size)
+	p.ring = p:CreateTexture(nil, "BACKGROUND")
+	p.ring:SetPoint("TOPLEFT", -1, 1)
+	p.ring:SetPoint("BOTTOMRIGHT", 1, -1)
+	p.ring:SetColorTexture(0, 0, 0, 1)
+	p.tex = p:CreateTexture(nil, "ARTWORK")
+	p.tex:SetAllPoints()
+	p.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	p:SetScript("OnEnter", function(self)
+		local n = self.node
+		if not n then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		local any = false
+		for id, c in pairs(n.ids) do
+			local name, skill, _, r, g, b = ME.Herbs.NodeInfo(id)
+			if name then
+				GameTooltip:AddDoubleLine(name, ("skill %d  -  picked %d"):format(skill, c), r, g, b, 1, 1, 1)
+				any = true
+			end
+		end
+		if not any then
+			local name, skill, _, r, g, b = ME.Herbs.NodeInfo(n.id or 0)
+			if name then GameTooltip:AddDoubleLine(name, ("skill %d"):format(skill), r, g, b, 1, 1, 1)
+			else GameTooltip:AddLine(n.name or "Herb", 0.5, 1, 0.55) end
+		end
+		GameTooltip:AddLine(n.gm and "From GatherMate2" or "Mage Everything: you gathered here", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	p:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	p:Hide()
+	return p
+end
+
+local function dress(p, n)
+	p.node = n
+	local id = n.id or mainHerb(n)
+	local _, _, icon, r, g, b = ME.Herbs.NodeInfo(id or 0)
+	p.tex:SetTexture(icon or "Interface\\Icons\\INV_Misc_Flower_02")
+	if r then p.ring:SetColorTexture(r, g, b, 1) else p.ring:SetColorTexture(0.3, 0.8, 0.4, 1) end
+	p:SetAlpha(n.gm and 0.6 or 1)
+end
+
+local function worldCanvas()
+	local wm = G("WorldMapFrame")
+	if type(wm) ~= "table" or not wm.GetCanvas then return nil end
+	local ok, c = pcall(wm.GetCanvas, wm)
+	return ok and c or nil, wm
+end
+
+function HerbMap:RefreshWorld()
+	local canvas, wm = worldCanvas()
+	for _, p in ipairs(worldPins) do p:Hide() end
+	if not canvas or not db().pins or not wm:IsShown() then return end
+	local ok, map = pcall(wm.GetMapID, wm)
+	if not ok or not map then return end
+	local list = self:NodesOn(map)
+	local w, h = canvas:GetWidth(), canvas:GetHeight()
+	-- Keep pins the same size on screen whatever the map zoom.
+	local cs = (canvas.GetScale and canvas:GetScale()) or 1
+	if not cs or cs <= 0 then cs = 1 end
+	local scale = 1 / cs
+	for i, n in ipairs(list) do
+		local p = worldPins[i]
+		if not p then
+			p = makePin(canvas, 12)
+			p:SetFrameStrata("HIGH")
+			worldPins[i] = p
+		end
+		dress(p, n)
+		p:SetScale(scale)
+		p:ClearAllPoints()
+		p:SetPoint("CENTER", canvas, "TOPLEFT", n.x * w / scale, -n.y * h / scale)
+		p:Show()
+	end
+end
+
+function HerbMap:RefreshMinimap()
+	for _, p in ipairs(miniPins) do p:Hide() end
+	local mm = G("Minimap")
+	if type(mm) ~= "table" or not db().minimapPins or not mm:IsVisible() then return end
+	local map, px, py = here()
+	if not map then return end
+	local list = self.cache and self.cacheMap == map and self.cache or self:NodesOn(map)
+	self.cache, self.cacheMap = list, map
+	if #list == 0 then return end
+	local w, h = mapSize(map)
+	local zoom = (mm.GetZoom and mm:GetZoom()) or 0
+	local radius = MINIMAP_RADIUS[zoom] or MINIMAP_RADIUS[0]
+	local half = (mm:GetWidth() or 140) / 2
+	local facing
+	local get = (G("C_CVar") and C_CVar.GetCVar) or G("GetCVar")
+	if get and ME.Try(get, "rotateMinimap") == "1" and G("GetPlayerFacing") then facing = ME.Plain(GetPlayerFacing()) end
+	local shown = 0
+	for _, n in ipairs(list) do
+		local east, north = (n.x - px) * w, -(n.y - py) * h
+		local dist = math.sqrt(east * east + north * north)
+		if dist < radius * 0.92 and shown < MINIMAP_PINS then
+			local sx, sy = east, north
+			if facing then
+				sx = east * math.cos(facing) + north * math.sin(facing)
+				sy = -east * math.sin(facing) + north * math.cos(facing)
+			end
+			shown = shown + 1
+			local p = miniPins[shown]
+			if not p then
+				p = makePin(mm, 10)
+				p:SetFrameLevel((mm:GetFrameLevel() or 1) + 5)
+				miniPins[shown] = p
+			end
+			dress(p, n)
+			p:ClearAllPoints()
+			p:SetPoint("CENTER", mm, "CENTER", sx / radius * half, sy / radius * half)
+			p:Show()
+		end
+	end
+end
+
+function HerbMap:Refresh()
+	self.cache = nil
+	self:RefreshWorld()
+	self:RefreshMinimap()
+end
+
+function HerbMap:ApplySettings() self:Refresh() end
+
+function HerbMap:Clear()
+	ME.root.nodes = {}
+	self:Refresh()
+end
+
+function HerbMap:Describe()
+	local total, zones = self:Count()
+	local gm = type(G("GatherMate2HerbDB")) == "table"
+	return ("%d herb spots saved in %d zones; GatherMate2 data: %s"):format(total, zones, gm and "found" or "not installed")
+end
+
+function HerbMap:OnLogin()
+	ME:Listen("HERB_LOOTED", function(id)
+		-- Only herbs with a node of their own mark the spot (extras come along).
+		if ME.Herbs.NodeInfo(id) then HerbMap:Record(id) end
+	end)
+	local _, wm = worldCanvas()
+	if wm then
+		pcall(function()
+			wm:HookScript("OnShow", function() HerbMap:RefreshWorld() end)
+			if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", function() HerbMap:RefreshWorld() end) end
+			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", function() HerbMap:RefreshWorld() end) end
+		end)
+	end
+	C_Timer.NewTicker(0.25, function() HerbMap:RefreshMinimap() end)
+	ME:On("ZONE_CHANGED_NEW_AREA", function() HerbMap.cache = nil end)
+	ME:On("SKILL_LINES_CHANGED", function() HerbMap.cache = nil end)
+end
