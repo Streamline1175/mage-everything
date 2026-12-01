@@ -115,6 +115,8 @@ local function buildPanel()
 	check(db.plates, "range", "Nameplates: distance to each enemy",
 		"A yard band like 20-25 with the icon of the shortest-range spell you can cast from there. Orange: close (Frost Nova / cone range). Yellow: Fire Blast range. Green: casting range. Red: out of range.")
 	check(db.plates, "rangeTargetOnly", "Nameplates: distance on your target only", nil)
+	dropdown(db.plates, "rangeMode", "Nameplate distance shown as", { "Estimate (~23)", "Band (20-25)" },
+		"The game only tells addons which range band an enemy is in. Estimate turns that into a moving number from when it crosses each edge and how fast.")
 	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
 	dropdown(db.plates, "style", "Nameplate style", ME.Plates.STYLES, "Faster: type /mage plates for the quick editor with sample plates.")
 	dropdown(db.plates, "texture", "Nameplate bar texture", ME.Plates.TEXTURES)

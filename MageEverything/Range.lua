@@ -40,6 +40,7 @@ Range.CLOSE_YARDS = 10
 local ITEMS = {
 	[5]  = { 8149, 15826, 16308, 17117, 22259, 22432 },
 	[10] = { 9606, 9618, 9619, 9620, 9621, 10699, 17626, 17689 },
+	[15] = { 4559 },
 	[20] = { 1191, 4388, 10645, 13892, 17757, 18209 },
 	[25] = { 13289 },
 	[30] = { 835, 1404, 1434, 2091, 3434, 4479, 4941, 17202 },
@@ -59,12 +60,22 @@ local function spellRange(id)
 	return nil
 end
 
-local function duelYards()
+-- The game's duel and follow distances (they differ a little by race).
+local function race()
 	local f = G("UnitRace")
-	local race = f and select(2, f("player"))
-	if race == "Tauren" then return 6 end
-	if race == "Scourge" then return 7 end
+	return f and select(2, f("player"))
+end
+local function duelYards()
+	local r = race()
+	if r == "Tauren" then return 6 end
+	if r == "Scourge" then return 7 end
 	return 8
+end
+local function followYards()
+	local r = race()
+	if r == "Tauren" then return 25 end
+	if r == "Scourge" then return 27 end
+	return 28
 end
 
 function Range:Rebuild()
@@ -95,6 +106,8 @@ function Range:Rebuild()
 	end
 	local duel = duelYards()
 	if not byRange[duel] then byRange[duel] = { range = duel, kind = "interact", id = 3 } end
+	local follow = followYards()
+	if not byRange[follow] then byRange[follow] = { range = follow, kind = "interact", id = 4 } end
 	wipe(checkers)
 	for _, c in pairs(byRange) do checkers[#checkers + 1] = c end
 	table.sort(checkers, function(a, b) return a.range < b.range end)
@@ -175,6 +188,65 @@ function Range:Get(unit)
 	return lo, nil
 end
 
+-- Estimated distance inside the band, so the number moves with the mob
+-- (the same idea as the Good Range addon: the game only gives range steps,
+-- so the distance between steps is worked out from movement).
+--   * Crossing a step pins the enemy to that step's distance at that moment.
+--   * Two crossings in the same direction give the closing speed.
+--   * Movement speeds (GetUnitSpeed for you and the enemy) cap that speed:
+--     when neither of you is moving the number holds still.
+--   * Between crossings the estimate moves on at that speed, kept half a
+--     yard inside the band (it has not reached the next step yet).
+-- st is a table kept per plate.
+local function speedOf(unit)
+	local f = G("GetUnitSpeed")
+	if not f then return nil end
+	local ok, v = pcall(f, unit)
+	v = ok and Plain(v)
+	return type(v) == "number" and v or nil
+end
+
+function Range:Estimate(st, lo, hi, now, unit)
+	if not hi or hi - lo > 15 then st.lo, st.hi, st.est = lo, hi, nil return nil end
+	local margin = math.min(0.5, (hi - lo) / 4)
+	local function clamp(d) return math.max(lo + margin, math.min(hi - margin, d)) end
+	-- Closing speed limit from both movement speeds (nil if unreadable).
+	local mine, theirs = speedOf("player"), unit and speedOf(unit)
+	local cap = (mine and theirs) and (mine + theirs) or nil
+	if st.lo ~= lo or st.hi ~= hi then
+		local edge, dir
+		if st.lo ~= nil then
+			if st.lo and hi == st.lo then edge, dir = st.lo, -1        -- came closer
+			elseif st.hi and lo == st.hi then edge, dir = st.hi, 1     -- moved away
+			end
+		end
+		if edge then
+			if st.edge and st.dir == dir and edge ~= st.edge and now > st.edgeT then
+				st.speed = math.min(14, math.abs(edge - st.edge) / (now - st.edgeT))
+			elseif st.dir ~= dir then
+				st.speed = nil
+			end
+			st.edge, st.edgeT, st.dir = edge, now, dir
+			st.est = edge
+		else
+			-- First reading, or jumped several steps: start in the middle.
+			st.edge, st.speed, st.dir = nil, nil, nil
+			st.est = (lo + hi) / 2
+		end
+		st.lo, st.hi, st.t = lo, hi, now
+		return clamp(st.est)
+	end
+	local dt = now - (st.t or now)
+	st.t = now
+	if st.dir and st.est then
+		local v = st.speed or cap or 3.5
+		if cap then v = math.min(v, cap) end
+		st.est = st.est + st.dir * v * dt
+	end
+	st.est = clamp(st.est or (lo + hi) / 2)
+	return st.est
+end
+
 -- The shortest-range spell you can cast at that distance (a spell key).
 function Range:Ability(hi)
 	if not hi then return nil end
@@ -193,9 +265,10 @@ end
 -- Band text and colour: orange close (Frost Nova / cone range), yellow in
 -- Fire Blast range, green in casting range, red beyond it. With an exact
 -- distance the text is that number; the colour still comes from the band.
-function Range:Format(lo, hi, exact)
+function Range:Format(lo, hi, exact, estimate)
 	local text = hi and (lo > 0 and ("%d-%d"):format(lo, hi) or ("<%d"):format(hi)) or ("%d+"):format(lo)
-	if exact then text = ("%d"):format(math.floor(exact + 0.5)) end
+	if exact then text = ("%d"):format(math.floor(exact + 0.5))
+	elseif estimate then text = ("~%d"):format(math.floor(estimate + 0.5)) end
 	local r, g, b
 	if not hi or hi > fillerRange then r, g, b = 1, 0.3, 0.25
 	elseif hi <= Range.CLOSE_YARDS then r, g, b = 1, 0.55, 0.2
@@ -208,7 +281,8 @@ function Range:Describe()
 	local parts = {}
 	for _, c in ipairs(checkers) do
 		local what = c.kind == "spell" and (ME.SpellLabel and ME.SpellLabel(c.key) or c.key)
-			or (c.kind == "item" and (itemOK[c.range] and ("item " .. itemOK[c.range]) or "item, not answered yet") or "duel distance")
+			or (c.kind == "item" and (itemOK[c.range] and ("item " .. itemOK[c.range]) or "item, not answered yet")
+			or (c.id == 4 and "follow distance" or "duel distance"))
 		parts[#parts + 1] = ("%d yd %s"):format(c.range, what)
 	end
 	local exact = Range.exactSource and ("yes (" .. Range.exactSource .. ")") or "not given by the client so far (bands only)"

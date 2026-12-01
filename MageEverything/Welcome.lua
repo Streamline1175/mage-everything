@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.13.3"] = {
+		"Nameplate distance is now a single moving number (\"~23\") by default: worked out from when the mob crosses each range step, its speed and yours (the method the Good Range addon describes). It holds still when you both stop. The confirmed band (\"20-25\") is still a choice in /mage plates.",
+		"Finer range steps: the game's follow distance (27-28 yd) and a 15 yd check were added.",
+	},
 	["1.13.2"] = {
 		"Nameplate distance shows exact yards, updating as the mob moves, whenever the game gives addons the enemy's position; otherwise the yard band. Your target's distance updates 10 times a second.",
 		"/mage diag says whether exact distance is available (\"exact:\" on the target distance line).",

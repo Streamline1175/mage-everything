@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.13.2"
+ME.version = "1.13.3"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -67,7 +67,7 @@ ME.defaults = {
 		targetBorder = true, targetBigger = true,
 		font = 1, colorMode = 1, castHeight = 9, auraSize = 18, fadeAlpha = 0.6, smooth = true, trail = true, spark = true,
 		absorbs = true, raidIcon = true, castTarget = true, importantCast = true, castTimer = true, focus = true,
-		mouseover = true, casterMark = true, useGameCast = false, range = true, rangeTargetOnly = false,
+		mouseover = true, casterMark = true, useGameCast = false, range = true, rangeTargetOnly = false, rangeMode = 1,
 		hostileColor = { 0.72, 0.12, 0.1 }, neutralColor = { 0.9, 0.75, 0.15 } },
 	reminders = { enabled = true, intellect = true, armor = true, conjure = true, gem = true, drink = true, drinkAt = 0.45,
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true },

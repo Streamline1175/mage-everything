@@ -390,6 +390,7 @@ local function create()
 	o.casting, o.castDur, o.flashUntil, o.channel, o.look, o.isTarget = false, false, false, false, false, false
 	o.plate, o.unit, o.st = false, false, false
 	o.trailValue, o.trailPending, o.trailSnap = false, false, false
+	o.rangeState = false
 
 	-- Target markers behind the bar.
 	o.glow = o:CreateTexture(nil, "BACKGROUND", nil, -2)
@@ -1080,14 +1081,14 @@ end
 
 -- Range band: "20-25" in orange / yellow / green / red, with the icon of the
 -- shortest-range spell you can cast at that distance. lo nil hides it.
-local function paintRange(o, lo, hi, key, exact)
+local function paintRange(o, lo, hi, key, exact, estimate)
 	if lo == nil then
 		o.range:SetText("")
 		o.rangeIcon:SetAlpha(0)
 		o.rangeKey = false
 		return
 	end
-	local text, r, g, b = ME.Range:Format(lo, hi, exact)
+	local text, r, g, b = ME.Range:Format(lo, hi, exact, estimate)
 	o.range:SetText(text)
 	o.range:SetTextColor(r, g, b)
 	if key ~= o.rangeKey then
@@ -1177,7 +1178,12 @@ local function setRange(o, unit)
 	local exact = ME.Range:Exact(unit)
 	local lo, hi = ME.Range:Get(unit)
 	if not lo and exact then lo, hi = 0, nil end
-	paintRange(o, lo, hi, lo and ME.Range:Ability(hi or (exact and math.ceil(exact))), exact)
+	local estimate
+	if lo and not exact and (d.rangeMode or 1) == 1 then
+		o.rangeState = o.rangeState or {}
+		estimate = ME.Range:Estimate(o.rangeState, lo, hi, GetTime(), unit)
+	end
+	paintRange(o, lo, hi, lo and ME.Range:Ability(hi or (exact and math.ceil(exact))), exact, estimate)
 end
 
 local function readLook(o, unit)
@@ -1530,6 +1536,7 @@ local function release(unit)
 	o:ClearAllPoints()
 	o.plate, o.unit, o.look = false, false, false
 	o.trailValue = false
+	o.rangeState = false
 	pool[#pool + 1] = o
 end
 
@@ -1713,7 +1720,8 @@ local function fillSample(o, s, i)
 	if d.range and s.range and not (d.rangeTargetOnly and not s.target) then
 		local key = s.range[3]
 		if key and not ME.Known(key) then key = nil end
-		paintRange(o, s.range[1], s.range[2], key)
+		local est = (d.rangeMode or 1) == 1 and s.range[2] and (s.range[1] + s.range[2]) / 2 or nil
+		paintRange(o, s.range[1], s.range[2], key, nil, est)
 		if not key and s.range[3] then -- sample icon even before the spell is learned
 			o.rangeIcon:SetTexture(ME.SpellIcon(s.range[3]) or "Interface\\Icons\\INV_Misc_QuestionMark")
 			o.rangeIcon:SetAlpha(1)

@@ -252,6 +252,8 @@ local function build()
 	slider("castHeight", "Cast height", 3, 24, 1, "%d")
 	slider("auraSize", "Debuff size", 10, 32, 1, "%d")
 	slider("fadeAlpha", "Others' alpha", 0.2, 1, 0.05, "%.2f")
+	heading("Distance shown as")
+	choiceRow("rangeMode", { { "Estimate  ~23", desc = "A number that moves with the mob, worked out from when it crosses each range edge and how fast. Marked ~ because the game only tells addons the band." }, { "Band  20-25", desc = "The band the game confirms: farther than the first number, no farther than the second." } }, 2)
 	local end2 = cursor
 
 	-- Column 3: show / hide.
