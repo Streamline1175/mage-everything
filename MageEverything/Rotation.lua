@@ -272,7 +272,14 @@ end
 
 local function reaction()
 	local r = ME.db.reaction
-	if not r.enabled or not S.hasTarget then return nil end
+	if not r.enabled then return nil end
+	-- Feared, charmed or asleep: Will of the Forsaken gets you out.
+	if r.forsaken and ME.Ready("WillOfTheForsaken") then
+		local c = ME.Controlled()
+		if c == true then return { key = "WillOfTheForsaken", reason = "Break the fear / charm!", glow = true } end
+		if c == "unknown" then return { key = "WillOfTheForsaken", reason = "Lost control - breaks fear, charm, sleep", glow = true } end
+	end
+	if not S.hasTarget then return nil end
 	if r.counterspell and S.targetCasting and ME.Ready("Counterspell") then
 		return { key = "Counterspell", reason = "Interrupt!", glow = true }
 	end
@@ -372,6 +379,8 @@ end
 
 -- Best emergency button for the low-health alert (shown via a health curve).
 local function panic()
+	-- Nothing else can be cast while feared, charmed or asleep.
+	if ME.db.reaction.forsaken and ME.Ready("WillOfTheForsaken") and ME.Controlled() == true then return "WillOfTheForsaken" end
 	if ME.Ready("IceBarrier") and not ME.Remembered("IceBarrier") then return "IceBarrier" end
 	if ME.Ready("IceBlock") then return "IceBlock" end
 	if ME.OnCooldown("IceBlock") and ME.Ready("ColdSnap") then return "ColdSnap" end

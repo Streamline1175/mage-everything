@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.15.0"] = {
+		"The options page now has tabs: HUD, Reactions, Nameplates, XP, Alerts, Reminders, Loot & gear, Gathering, Group and Chores. Settings sit in two columns under section headings; hover one for details.",
+		"Will of the Forsaken (Undead): the reaction icon shows it when you are feared, charmed or asleep, and it leads the low-health alert then.",
+	},
 	["1.14.1"] = {
 		"Loot alerts now catch green BoEs better: a random-suffix item (\"of the Eagle\") with no price of its own uses the plain item's price, disenchant value counts, and BoE gear with no price data at all is flagged so you can check the auction house.",
 	},

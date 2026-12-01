@@ -462,6 +462,28 @@ end
 
 local GEMS = { 8008, 8007, 5513, 5514 } -- Mana Ruby, Citrine, Jade, Agate
 -- Best mana gem in the bags that is off cooldown, as an "item:<id>" key.
+-- Loss of control that Will of the Forsaken breaks (fear, charm, sleep).
+-- Returns true when one of those is on you, "unknown" when you have lost
+-- control but the game hides the kind, false when in control, nil when the
+-- client cannot say.
+local FORSAKEN_BREAKS = { FEAR = true, FEAR_MECHANIC = true, CHARM = true, SLEEP = true, POSSESS = true }
+function ME.Controlled()
+	local L = rawget(_G, "C_LossOfControl")
+	if not (L and L.GetActiveLossOfControlDataCount and L.GetActiveLossOfControlData) then return nil end
+	local n = Plain(Try(L.GetActiveLossOfControlDataCount))
+	if type(n) ~= "number" then return nil end
+	local unknown = false
+	for i = 1, n do
+		local d = Try(L.GetActiveLossOfControlData, i)
+		if type(d) == "table" then
+			local kind = d.locType
+			if issecret(kind) then unknown = true
+			elseif FORSAKEN_BREAKS[kind or ""] then return true end
+		end
+	end
+	return unknown and "unknown" or false
+end
+
 function ME.ReadyManaGem()
 	if not (C_Item and C_Item.GetItemCount) then return nil end
 	for _, id in ipairs(GEMS) do

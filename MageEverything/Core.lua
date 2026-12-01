@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.14.1"
+ME.version = "1.15.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ ME.defaults = {
 		wandFinish = true, wandFinishAt = 0.2, sheepTimer = true, markSheep = true, frostInstant = true,
 	},
 	reaction = { enabled = true, nova = true, counterspell = true, shields = true, evocation = true,
-		polymorph = true, gem = true, magicWard = true },
+		polymorph = true, gem = true, magicWard = true, forsaken = true },
 	panic = { enabled = true, health = 0.35, mana = 0.20 },
 	cooldowns = { enabled = true, scale = 1.0 },
 	alerts = { enabled = true, sound = true, scale = 1.0, herbs = true },

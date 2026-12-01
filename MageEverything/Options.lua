@@ -13,46 +13,32 @@ local function apply()
 	if ME.Cooldowns then ME.Cooldowns:Layout() end
 end
 
-local function buildPanel()
-	if not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnSetting) then return end
-	category = Settings.RegisterVerticalLayoutCategory("Mage Everything")
-	local n = 0
-
+---------------------------------------------------------------------------
+-- What goes on each tab. A row is a heading, a tick box, a slider, a list
+-- to pick from, or a button.
+---------------------------------------------------------------------------
+local function define()
+	local tabs, cur = {}, nil
+	local function add(row) cur.rows[#cur.rows + 1] = row end
+	local function tab(name) cur = { name = name, rows = {}, widgets = {} }; tabs[#tabs + 1] = cur end
+	local function head(text) add({ kind = "head", label = text }) end
 	local function check(tbl, key, label, tip)
-		n = n + 1
-		local setting = Settings.RegisterAddOnSetting(category, "MageEverything_" .. n, key, tbl,
-			Settings.VarType.Boolean, label, ME.defaults and tbl[key] and true or false)
-		setting:SetValueChangedCallback(apply)
-		Settings.CreateCheckbox(category, setting, tip)
+		assert(tbl[key] ~= nil, "setting missing: " .. tostring(key))
+		add({ kind = "check", tbl = tbl, key = key, label = label, tip = tip })
 	end
 	local function slider(tbl, key, label, tip, min, max, step, fmt)
-		n = n + 1
-		local setting = Settings.RegisterAddOnSetting(category, "MageEverything_" .. n, key, tbl,
-			Settings.VarType.Number, label, tbl[key])
-		setting:SetValueChangedCallback(apply)
-		local opts = Settings.CreateSliderOptions(min, max, step)
-		if opts.SetLabelFormatter and MinimalSliderWithSteppersMixin then
-			opts:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(v)
-				return fmt and fmt:format(v) or tostring(v)
-			end)
-		end
-		Settings.CreateSlider(category, setting, opts, tip)
+		assert(tbl[key] ~= nil, "setting missing: " .. tostring(key))
+		add({ kind = "slider", tbl = tbl, key = key, label = label, tip = tip, min = min, max = max, step = step, fmt = fmt or "%s" })
 	end
-
 	local function dropdown(tbl, key, label, values, tip)
-		n = n + 1
-		local setting = Settings.RegisterAddOnSetting(category, "MageEverything_" .. n, key, tbl,
-			Settings.VarType.Number, label, tbl[key])
-		setting:SetValueChangedCallback(apply)
-		local function options()
-			local c = Settings.CreateControlTextContainer()
-			for i, v in ipairs(values) do c:Add(i, type(v) == "table" and v[1] or v) end
-			return c:GetData()
-		end
-		Settings.CreateDropdown(category, setting, options, tip)
+		assert(tbl[key] ~= nil, "setting missing: " .. tostring(key))
+		add({ kind = "dropdown", tbl = tbl, key = key, label = label, tip = tip, values = values })
 	end
+	local function button(label, tip, fn) add({ kind = "button", label = label, tip = tip, fn = fn }) end
 
 	local db = ME.db
+
+	tab("HUD")
 	check(db.hud, "enabled", "Next-spell HUD", "Show the spell suggestion display.")
 	check(db.hud, "showQueue", "Show the next two spells", "Smaller icons to the right of the main suggestion.")
 	check(db.hud, "showReason", "Show the reason text", "A short explanation under the main icon.")
@@ -60,6 +46,9 @@ local function buildPanel()
 	check(db.hud, "showBars", "Show health and mana bars", "Thin bars under the HUD.")
 	check(db.hud, "showRing", "Animated rune ring", "Rotating ring behind the main icon.")
 	check(db.hud, "onlyWithTarget", "Only with an enemy targeted", "Hide suggestions when nothing hostile is targeted.")
+	slider(db.hud, "scale", "HUD scale", nil, 0.6, 2, 0.05, "%.2f")
+	slider(db.hud, "alphaOOC", "HUD opacity out of combat", nil, 0, 1, 0.05, "%.2f")
+	head("Rotation")
 	check(db.hud, "useWand", "Suggest the wand when out of mana", "Falls back to Shoot when the filler is unaffordable.")
 	check(db.hud, "frostInstant", "Frost: use Fire Blast / Ice Lance between Frost Novas",
 		"They share a cooldown. On: spent as instant damage whenever Frost Nova is on cooldown. Off: saved strictly for frozen targets.")
@@ -67,10 +56,12 @@ local function buildPanel()
 		"Frostfire Bolt is the default filler once learned. Deep Fire builds may prefer Fireball.")
 	check(db.hud, "useBlizzardAssist", "Prefer Blizzard's assistant when offered",
 		"Uses the game's own rotation assistant if this client provides one. WoW Forever currently does not.")
-	slider(db.hud, "scale", "HUD scale", nil, 0.6, 2, 0.05, "%.2f")
-	slider(db.hud, "alphaOOC", "HUD opacity out of combat", nil, 0, 1, 0.05, "%.2f")
 	slider(db.hud, "aoeThreshold", "Enemies for AoE", "Switch to area spells at this many enemies in combat.", 2, 6, 1, "%d")
+	head("Cooldown row")
+	check(db.cooldowns, "enabled", "Cooldown row", "Icons for your main cooldowns.")
+	slider(db.cooldowns, "scale", "Cooldown row scale", nil, 0.6, 2, 0.05, "%.2f")
 
+	tab("Reactions")
 	check(db.reaction, "enabled", "Reaction icon", "Interrupts, roots, shields and Evocation beside the main icon.")
 	check(db.reaction, "counterspell", "Reaction: Counterspell", "When your target starts casting.")
 	check(db.reaction, "nova", "Reaction: Frost Nova", "When an enemy has turned on you.")
@@ -78,79 +69,92 @@ local function buildPanel()
 	check(db.reaction, "evocation", "Reaction: Evocation", "When the filler spell is unaffordable.")
 	check(db.reaction, "gem", "Reaction: mana gem", "Suggested before Evocation when out of mana.")
 	check(db.reaction, "polymorph", "Reaction: Polymorph", "Sheep the add when a second enemy joins, and re-sheep before the timer ends.")
-	check(db.hud, "markSheep", "Mark the remembered sheep with a moon",
-		"The 'Polymorph target and remember it' keybind also puts a moon marker on it.")
 	check(db.reaction, "magicWard", "Dampen / Amplify Magic badge and prompts",
 		"A badge on the HUD for the targeted enemy: Dampen against casters, Amplify only in a group with a healer against enemies that do not cast, 'No ward' otherwise. Also prompted before a pull, and in combat against casters.")
+	check(db.reaction, "forsaken", "Reaction: Will of the Forsaken (Undead)",
+		"When you are feared, charmed or asleep and it is ready. It also leads the low-health alert then.")
+	head("Polymorph and wand")
+	check(db.hud, "markSheep", "Mark the remembered sheep with a moon",
+		"The 'Polymorph target and remember it' keybind also puts a moon marker on it.")
 	check(db.hud, "sheepTimer", "Polymorph timer", "Countdown from your own Polymorph cast. Ends early when the sheep is seen to break or die.")
 	check(db.hud, "wandFinish", "Wand finisher badge", "Shows when your target is nearly dead, to save mana on the kill.")
 	slider(db.hud, "wandFinishAt", "Wand finisher threshold", "Target health at which the wand badge appears.", 0.05, 0.5, 0.05, "%.2f")
-
+	head("Low health and mana")
 	check(db.panic, "enabled", "Low health and low mana alerts", "Shown by the client from thresholds, even while values are hidden.")
 	slider(db.panic, "health", "Low health threshold", nil, 0.1, 0.7, 0.05, "%.2f")
 	slider(db.panic, "mana", "Low mana threshold", nil, 0.05, 0.6, 0.05, "%.2f")
 
+	tab("Nameplates")
 	check(db.plates, "enabled", "Mage enemy nameplates",
 		"Health, casts with KICK, your debuffs, Polymorph / Frozen / Winter's Chill / Fire Vulnerability, threat and caster marks. Instances that lock nameplates keep the default ones.")
 	check(db.plates, "replace", "Hide the default bars under them", nil)
 	check(db.plates, "names", "Nameplates: names and levels", nil)
 	check(db.plates, "debuffs", "Nameplates: your debuffs", nil)
+	check(db.plates, "healthText", "Nameplates: health text", nil)
+	dropdown(db.plates, "healthMode", "Nameplate health text", ME.Plates.HEALTH_MODES)
+	head("Enemy casts")
 	check(db.plates, "castbar", "Nameplates: enemy casts", nil)
-	check(db.plates, "useGameCast", "Nameplates: use the game's cast bar instead",
-		"The addon draws its own cast bar with real progress. With this on, the game's own bar shows through instead (it is also used automatically if the client refuses the addon's).")
 	check(db.plates, "castTimer", "Nameplates: cast time left", nil)
 	check(db.plates, "castTarget", "Nameplates: who the enemy is casting at", "Shows >> YOU << when it is you.")
 	check(db.plates, "importantCast", "Nameplates: glow on important enemy spells", nil)
-	check(db.plates, "finish", "Nameplates: gold edge in wand-finish range", nil)
+	check(db.plates, "useGameCast", "Nameplates: use the game's cast bar instead",
+		"The addon draws its own cast bar with real progress. With this on, the game's own bar shows through instead (it is also used automatically if the client refuses the addon's).")
+	head("Highlights")
 	check(db.plates, "threat", "Nameplates: threat colours", "Yellow: close to pulling it. Orange: about to. Red: it is attacking you.")
 	check(db.plates, "fade", "Nameplates: fade the others while you have a target", nil)
 	check(db.plates, "targetBorder", "Nameplates: spec-coloured border on your target", nil)
 	check(db.plates, "targetBigger", "Nameplates: draw your target slightly larger", nil)
 	check(db.plates, "focus", "Nameplates: purple border on your focus", nil)
+	check(db.plates, "finish", "Nameplates: gold edge in wand-finish range", nil)
+	check(db.plates, "raidIcon", "Nameplates: raid target icons", nil)
+	head("Health bar")
 	check(db.plates, "smooth", "Nameplates: smooth health changes", nil)
 	check(db.plates, "trail", "Nameplates: damage trail", "A light bar that drains slowly behind the health, showing the chunk just lost.")
 	check(db.plates, "spark", "Nameplates: bright edge on the health fill (styles that have one)", nil)
 	check(db.plates, "absorbs", "Nameplates: absorb shields", nil)
-	check(db.plates, "raidIcon", "Nameplates: raid target icons", nil)
+	head("Distance")
 	check(db.plates, "range", "Nameplates: distance to each enemy",
 		"A yard band like 20-25 with the icon of the shortest-range spell you can cast from there. Orange: close (Frost Nova / cone range). Yellow: Fire Blast range. Green: casting range. Red: out of range.")
 	check(db.plates, "rangeTargetOnly", "Nameplates: distance on your target only", nil)
 	dropdown(db.plates, "rangeMode", "Nameplate distance shown as", { "Estimate (~23)", "Band (20-25)" },
 		"The game only tells addons which range band an enemy is in. Estimate turns that into a moving number from when it crosses each edge and how fast.")
-	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
+	head("Look  (the quick editor, /mage plates, is faster)")
 	dropdown(db.plates, "style", "Nameplate style", ME.Plates.STYLES, "Faster: type /mage plates for the quick editor with sample plates.")
 	dropdown(db.plates, "texture", "Nameplate bar texture", ME.Plates.TEXTURES)
 	dropdown(db.plates, "marker", "Nameplate target marker", ME.Plates.MARKERS)
 	dropdown(db.plates, "colorMode", "Nameplate bar colour", ME.Plates.COLOR_MODES,
 		"Reaction: your enemy / neutral colours. Gradient: green to red by health. Spec: your spec colour. Dark: grey bar, the missing health shows the colour.")
 	dropdown(db.plates, "font", "Nameplate font", ME.Plates.FONTS)
+	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
 	slider(db.plates, "width", "Nameplate width", nil, 70, 220, 2, "%d")
 	slider(db.plates, "height", "Nameplate height", nil, 5, 24, 1, "%d")
 	slider(db.plates, "fontScale", "Nameplate text size", nil, 0.6, 1.6, 0.05, "%.2f")
-	check(db.plates, "healthText", "Nameplates: health text", nil)
-	dropdown(db.plates, "healthMode", "Nameplate health text", ME.Plates.HEALTH_MODES)
-	check(db.cooldowns, "enabled", "Cooldown row", "Icons for your main cooldowns.")
-	slider(db.cooldowns, "scale", "Cooldown row scale", nil, 0.6, 2, 0.05, "%.2f")
 
-	check(db.alerts, "enabled", "Proc banners", "Animated banners for procs, level-ups and new spells.")
-	check(db.alerts, "sound", "Proc sound", nil)
-	check(db.alerts, "herbs", "Banner when you can gather a new herb", nil)
-	check(db.herbs, "mini", "Mini herb tracker", "A small bar with the next herb to unlock. Drag it anywhere; click it for the full tracker.")
-	slider(db.herbs, "miniScale", "Mini herb tracker scale", nil, 0.6, 2, 0.05, "%.2f")
-	slider(db.alerts, "scale", "Banner scale", nil, 0.6, 2, 0.05, "%.2f")
-
+	tab("XP")
 	check(db.xp, "enabled", "Mage experience bar", "Spec-themed XP bar.")
 	check(db.xp, "hideBlizzard", "Hide the default XP bar (needs /reload)", "Also hides the default reputation bar.")
-	check(db.xpfeed, "enabled", "XP log window", "Every XP gain: kills, quests, discoveries, gathering. Mouse wheel scrolls back; hover for session totals.")
-	slider(db.xpfeed, "lines", "XP log lines shown", nil, 10, 25, 1, "%d")
-	slider(db.xpfeed, "scale", "XP log scale", nil, 0.6, 2, 0.05, "%.2f")
 	check(db.xp, "showText", "XP bar text", nil)
 	check(db.xp, "showDetail", "XP bar details line", "Rested, XP per hour, time to level and kills, above the bar.")
 	check(db.xp, "showQuestXP", "Show XP from completed quests", "Gold overlay for quests ready to hand in.")
 	check(db.xp, "effects", "XP bar animations", nil)
 	slider(db.xp, "width", "XP bar width", nil, 200, 1200, 10, "%d")
 	slider(db.xp, "height", "XP bar height", nil, 8, 32, 1, "%d")
+	head("XP log")
+	check(db.xpfeed, "enabled", "XP log window", "Every XP gain: kills, quests, discoveries, gathering. Mouse wheel scrolls back; hover for session totals.")
+	slider(db.xpfeed, "lines", "XP log lines shown", nil, 10, 25, 1, "%d")
+	slider(db.xpfeed, "scale", "XP log scale", nil, 0.6, 2, 0.05, "%.2f")
 
+	tab("Alerts")
+	check(db.alerts, "enabled", "Proc banners", "Animated banners for procs, level-ups and new spells.")
+	check(db.alerts, "sound", "Proc sound", nil)
+	slider(db.alerts, "scale", "Banner scale", nil, 0.6, 2, 0.05, "%.2f")
+	head("Rare mobs")
+	check(db.rares, "enabled", "Rare mob alerts", "A banner when a rare or rare-elite enemy shows up (nameplate, target, mouseover).")
+	check(db.rares, "sound", "Rares: sound", nil)
+	check(db.rares, "chat", "Rares: also print in chat", nil)
+	check(db.rares, "vignettes", "Rares: also announce minimap finds", "The star icons the game puts on the minimap, where the client has them.")
+
+	tab("Reminders")
 	check(db.reminders, "enabled", "Clickable reminders", "Out-of-combat buttons for missing buffs and supplies.")
 	check(db.reminders, "intellect", "Remind: Arcane Intellect", nil)
 	check(db.reminders, "armor", "Remind: armor spell", nil)
@@ -168,29 +172,18 @@ local function buildPanel()
 	check(db.reminders, "wand", "Remind: no wand equipped", nil)
 	check(db.reminders, "curse", "Button: Remove Lesser Curse", "Out of combat only; curses are hidden from addons during a fight.")
 	check(db.reminders, "trainer", "Remind: new spells at the trainer", "Also announces them when you level up.")
-
+	head("Reagents")
 	check(db.reagents, "warn", "Remind: out of reagents", "Rune of Teleportation, Rune of Portals, Arcane Powder and Light Feather, for spells you know.")
 	slider(db.reagents, "warnBelow", "Remind when fewer than", nil, 1, 10, 1, "%d")
 	check(db.reagents, "autoBuy", "Buy reagents at vendors automatically",
 		"Off by default. Tops each reagent up to its limit below, for spells you know, while enough bag slots stay free.")
+	slider(db.reagents, "keepFree", "Bag slots to leave free when buying", "Reagents are not bought into the last few empty slots.", 0, 20, 1, "%d")
 	slider(db.reagents.stock, "teleport", "Keep: Rune of Teleportation", nil, 0, 40, 1, "%d")
 	slider(db.reagents.stock, "portal", "Keep: Rune of Portals", nil, 0, 40, 1, "%d")
 	slider(db.reagents.stock, "powder", "Keep: Arcane Powder", nil, 0, 60, 1, "%d")
 	slider(db.reagents.stock, "feather", "Keep: Light Feather", nil, 0, 40, 1, "%d")
-	slider(db.reagents, "keepFree", "Bag slots to leave free when buying", "Reagents are not bought into the last few empty slots.", 0, 20, 1, "%d")
-	check(db.qol, "nodeIcons", "Show an icon over herbs and ore in front of you",
-		"Uses the game's Interact Key system (it also enables the Interact Key). Turning this off restores your previous settings.")
-	slider(db.qol, "nodeRange", "Herb / ore icon range (yards)", "How far ahead the game looks for a node to mark.", 5, 30, 1, "%d")
-	check(db.qol, "nodeFX", "Sparkle effects on the herb / ore icon",
-		"A bigger icon with a turning starburst and rising sparkles; gold until you are close enough to gather, then green.")
-	slider(db.qol, "nodeFXSize", "Herb / ore effect size", nil, 20, 72, 2, "%d")
-	check(db.qol, "nodeFXObjectsOnly", "Effects on objects only (not NPCs)", "Herbs, ore, chests and quest objects; not vendors or quest givers.")
-	check(db.qol, "nodeFXSound", "Sound when a new node is marked", nil)
-	check(db.qol, "nodeBadge", "Herb alert badge when the node's icon is unavailable",
-		"If the game does not give the node a usable icon, show a sparkling badge on screen instead (movable).")
-	check(db.qol, "sellJunk", "Sell junk at vendors", nil)
-	check(db.qol, "autoRepair", "Repair at vendors", nil)
 
+	tab("Loot & gear")
 	check(db.loot, "enabled", "Loot value tracking", "Prices everything you loot: auction value from TSM or Auctionator when installed, otherwise vendor value.")
 	check(db.loot, "alerts", "Loot: banner and sound for valuable drops", "For anything worth at least the amount below, and for rare / epic / legendary items whatever they are worth.")
 	slider(db.loot, "minValue", "Loot: alert at this value (gold)", nil, 0.5, 100, 0.5, "%.1fg")
@@ -201,22 +194,34 @@ local function buildPanel()
 	check(db.loot, "bar", "Loot: session gold bar", "Session loot value and gold per hour. Hover for the best drops; click to print them; drag to move.")
 	slider(db.loot, "barScale", "Loot bar scale", nil, 0.6, 2, 0.05, "%.2f")
 	check(db.loot, "keepJunk", "Loot: keep grey items the auction house values", "With Sell junk on, grey items an auction addon prices well above vendor value are not sold.")
-
+	head("Gear upgrades")
 	check(db.upgrades, "enabled", "Gear upgrade alerts", "Scores cloth, jewellery, off-hands, staves, wands, daggers and swords for your spec and compares with what you wear.")
 	check(db.upgrades, "loot", "Upgrades: banner when you loot one", nil)
 	check(db.upgrades, "quest", "Upgrades: point out the best quest reward", nil)
 	check(db.upgrades, "tooltip", "Upgrades: line on item tooltips", nil)
 	slider(db.upgrades, "margin", "Upgrades: ignore gains under (percent)", nil, 0, 25, 1, "%d%%")
 
-	check(db.rares, "enabled", "Rare mob alerts", "A banner when a rare or rare-elite enemy shows up (nameplate, target, mouseover).")
-	check(db.rares, "sound", "Rares: sound", nil)
-	check(db.rares, "chat", "Rares: also print in chat", nil)
-	check(db.rares, "vignettes", "Rares: also announce minimap finds", "The star icons the game puts on the minimap, where the client has them.")
-
+	tab("Gathering")
+	check(db.herbs, "mini", "Mini herb tracker", "A small bar with the next herb to unlock. Drag it anywhere; click it for the full tracker.")
+	slider(db.herbs, "miniScale", "Mini herb tracker scale", nil, 0.6, 2, 0.05, "%.2f")
+	check(db.alerts, "herbs", "Banner when you can gather a new herb", nil)
+	head("Herb spots on the map")
 	check(db.herbs, "pins", "Herb spots on the world map", "Every spot you have picked a herb at, coloured by its skill-up chance for you now.")
 	check(db.herbs, "minimapPins", "Herb spots on the minimap", nil)
 	check(db.herbs, "gatherMate", "Herb spots: include GatherMate2's data when installed", nil)
+	head("Icon over the herb or ore in front of you")
+	check(db.qol, "nodeIcons", "Show an icon over herbs and ore in front of you",
+		"Uses the game's Interact Key system (it also enables the Interact Key). Turning this off restores your previous settings.")
+	slider(db.qol, "nodeRange", "Herb / ore icon range (yards)", "How far ahead the game looks for a node to mark.", 5, 30, 1, "%d")
+	check(db.qol, "nodeFX", "Sparkle effects on the herb / ore icon",
+		"A bigger icon with a turning starburst and rising sparkles; gold until you are close enough to gather, then green.")
+	slider(db.qol, "nodeFXSize", "Herb / ore effect size", nil, 20, 72, 2, "%d")
+	check(db.qol, "nodeFXObjectsOnly", "Effects on objects only (not NPCs)", "Herbs, ore, chests and quest objects; not vendors or quest givers.")
+	check(db.qol, "nodeFXSound", "Sound when a new node is marked", nil)
+	check(db.qol, "nodeBadge", "Herb alert badge when the node's icon is unavailable",
+		"If the game does not give the node a usable icon, show a sparkling badge on screen instead (movable).")
 
+	tab("Group")
 	check(db.group, "enabled", "Group helper", nil)
 	check(db.group, "intellect", "Group: remind to buff Arcane Intellect", "A reminder button per party member without it (mana users).")
 	check(db.group, "intellectAll", "Group: Intellect for everyone, not only mana users", nil)
@@ -225,13 +230,373 @@ local function buildPanel()
 	slider(db.group, "barScale", "Decurse bar scale", nil, 0.6, 2, 0.05, "%.2f")
 	check(db.group, "requests", "Group: banner when someone asks for water, food or a portal", nil)
 
+	tab("Chores")
+	head("Vendors")
+	check(db.qol, "sellJunk", "Sell junk at vendors", nil)
+	check(db.qol, "autoRepair", "Repair at vendors", nil)
+	head("Looting and bags")
 	check(db.chores, "fastLoot", "Faster auto-loot", nil)
 	check(db.chores, "bagWarn", "Warn when bags are nearly full", nil)
 	slider(db.chores, "bagWarnAt", "Bag warning at this many free slots", nil, 0, 10, 1, "%d")
+	head("Quests")
 	check(db.chores, "autoAccept", "Accept quests automatically", "Hold Shift while talking to an NPC to skip it.")
 	check(db.chores, "autoTurnIn", "Hand in finished quests automatically", "Never picks between several rewards for you. Hold Shift to skip.")
 
-	Settings.RegisterAddOnCategory(category)
+	-- Shortcuts on the tabs they belong to.
+	local function at(name) for _, t in ipairs(tabs) do if t.name == name then cur = t end end end
+	at("HUD")
+	head("Layout")
+	button("Unlock / lock the frames", "Shows blue boxes on every part of the addon so you can drag them. Click again to lock.",
+		function() ME:SetLocked(not ME.db.locked) end)
+	button("Demo mode on / off", "Plays sample content in every section, for arranging the layout.",
+		function() if ME.Demo and ME.Demo.Toggle then ME.Demo:Toggle() end end)
+	at("Nameplates")
+	button("Open the quick nameplate editor", "Sample plates with every style, texture and colour one click away (/mage plates).",
+		function()
+			local sp = rawget(_G, "SettingsPanel")
+			if sp and sp.IsShown and sp:IsShown() and HideUIPanel then pcall(HideUIPanel, sp) end
+			ME.PlateEditor:Open()
+		end)
+	return tabs
+end
+
+---------------------------------------------------------------------------
+-- The window: tabs across the top, two columns of settings under them.
+---------------------------------------------------------------------------
+local FX = ME.FX
+local panel, scroll, menu
+local tabs, tabButtons, current = nil, {}, nil
+local COLW, GAPX, PADX = 296, 16, 14
+
+local function tipFor(frame, title, text)
+	frame:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(title, 1, 1, 1, 1, true)
+		if text then GameTooltip:AddLine(text, nil, nil, nil, true) end
+		GameTooltip:Show()
+	end)
+	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+local function plainButton(parent, text, width, height)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(width, height or 20)
+	b.bg = b:CreateTexture(nil, "BACKGROUND")
+	b.bg:SetAllPoints()
+	b.bg:SetColorTexture(0.12, 0.12, 0.18, 0.95)
+	b.border = FX.Border(b, 1, 0.3, 0.3, 0.4, 1)
+	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.text:SetPoint("LEFT", 4, 0)
+	b.text:SetPoint("RIGHT", -4, 0)
+	b.text:SetWordWrap(false)
+	b.text:SetText(text)
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetColorTexture(1, 1, 1, 0.1)
+	function b:SetSelected(on)
+		local t = FX.Theme()
+		if on then
+			self.bg:SetColorTexture(t.r * 0.35, t.g * 0.35, t.b * 0.35, 0.95)
+			self.border:SetColor(t.r, t.g, t.b, 1)
+			self.text:SetTextColor(1, 1, 1)
+		else
+			self.bg:SetColorTexture(0.12, 0.12, 0.18, 0.95)
+			self.border:SetColor(0.3, 0.3, 0.4, 1)
+			self.text:SetTextColor(0.8, 0.8, 0.8)
+		end
+	end
+	return b
+end
+
+local function valueName(v) return type(v) == "table" and v[1] or tostring(v) end
+
+-- One shared pick-list for the dropdowns.
+local function showMenu(anchor, row, onPick)
+	if menu and menu:IsShown() and menu.owner == anchor then menu:Hide() return end
+	if not menu then
+		menu = CreateFrame("Frame", "MageEverythingOptionsMenu", panel)
+		menu:SetFrameStrata("FULLSCREEN_DIALOG")
+		menu:EnableMouse(true)
+		local bg = menu:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(0.03, 0.035, 0.08, 0.98)
+		FX.Border(menu, 1, 0.41, 0.8, 0.94, 1)
+		menu.items = {}
+	end
+	menu.owner = anchor
+	local values = row.values
+	local cols = #values > 12 and 2 or 1
+	local perCol = math.ceil(#values / cols)
+	local w = cols == 2 and 150 or 220
+	for i, v in ipairs(values) do
+		local b = menu.items[i]
+		if not b then
+			b = plainButton(menu, "", w, 18)
+			menu.items[i] = b
+		end
+		b:SetSize(w, 18)
+		b.text:SetText(valueName(v))
+		b:SetSelected(row.tbl[row.key] == i)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", menu, "TOPLEFT", 4 + math.floor((i - 1) / perCol) * (w + 4), -4 - ((i - 1) % perCol) * 20)
+		b:SetScript("OnClick", function() menu:Hide(); onPick(i) end)
+		b:Show()
+	end
+	for i = #values + 1, #menu.items do menu.items[i]:Hide() end
+	menu:SetSize(cols * (w + 4) + 4, perCol * 20 + 6)
+	menu:ClearAllPoints()
+	menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+	menu:Show()
+end
+
+local make = {}
+
+function make.check(parent, row)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(COLW, 22)
+	b.h = 22
+	local box = b:CreateTexture(nil, "BACKGROUND")
+	box:SetSize(14, 14)
+	box:SetPoint("LEFT", 2, 0)
+	box:SetColorTexture(0.08, 0.08, 0.12, 1)
+	local edge = CreateFrame("Frame", nil, b)
+	edge:SetAllPoints(box)
+	FX.Border(edge, 1, 0.45, 0.45, 0.55, 1)
+	b.tick = b:CreateTexture(nil, "ARTWORK")
+	b.tick:SetPoint("TOPLEFT", box, 2, -2)
+	b.tick:SetPoint("BOTTOMRIGHT", box, -2, 2)
+	b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.label:SetPoint("LEFT", box, "RIGHT", 6, 0)
+	b.label:SetPoint("RIGHT", -2, 0)
+	b.label:SetJustifyH("LEFT")
+	b.label:SetWordWrap(false)
+	b.label:SetText(row.label)
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetColorTexture(1, 1, 1, 0.06)
+	function b:Refresh()
+		local on = row.tbl[row.key] and true or false
+		local t = FX.Theme()
+		self.tick:SetColorTexture(t.r, t.g, t.b, on and 1 or 0)
+		self.label:SetTextColor(on and 1 or 0.7, on and 1 or 0.7, on and 1 or 0.7)
+	end
+	b:SetScript("OnClick", function(self)
+		row.tbl[row.key] = not row.tbl[row.key]
+		self:Refresh()
+		apply()
+	end)
+	tipFor(b, row.label, row.tip)
+	return b
+end
+
+function make.slider(parent, row)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(COLW, 36)
+	f.h = 36
+	local label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	label:SetPoint("TOPLEFT", 2, -1)
+	label:SetWidth(COLW - 56)
+	label:SetJustifyH("LEFT")
+	label:SetWordWrap(false)
+	label:SetText(row.label)
+	local value = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	value:SetPoint("TOPRIGHT", -4, -1)
+	local s = CreateFrame("Slider", nil, f)
+	s:SetOrientation("HORIZONTAL")
+	s:SetSize(COLW - 12, 14)
+	s:SetPoint("TOPLEFT", 4, -18)
+	s:SetMinMaxValues(row.min, row.max)
+	s:SetValueStep(row.step)
+	s:SetObeyStepOnDrag(true)
+	local track = s:CreateTexture(nil, "BACKGROUND")
+	track:SetPoint("LEFT")
+	track:SetPoint("RIGHT")
+	track:SetHeight(4)
+	track:SetColorTexture(0.25, 0.25, 0.32, 1)
+	local thumb = s:CreateTexture(nil, "OVERLAY")
+	thumb:SetSize(10, 16)
+	thumb:SetColorTexture(0.85, 0.85, 0.95, 1)
+	s:SetThumbTexture(thumb)
+	local function snap(v) return math.floor(v / row.step + 0.5) * row.step end
+	local function show(v) value:SetText(row.fmt:format(v)) end
+	local function set(v)
+		v = math.max(row.min, math.min(row.max, snap(v)))
+		if row.tbl[row.key] ~= v then
+			row.tbl[row.key] = v
+			apply()
+		end
+		show(v)
+	end
+	s:SetScript("OnValueChanged", function(_, v, byUser)
+		if byUser then set(v) else show(snap(v)) end
+	end)
+	s:EnableMouseWheel(true)
+	s:SetScript("OnMouseWheel", function(self, delta)
+		set((row.tbl[row.key] or row.min) + delta * row.step)
+		self:SetValue(row.tbl[row.key])
+	end)
+	f.slider, f.Set = s, set
+	function f:Refresh()
+		s:SetValue(row.tbl[row.key] or row.min)
+		show(row.tbl[row.key] or row.min)
+	end
+	tipFor(s, row.label, (row.tip and (row.tip .. "\n") or "") .. "Drag, or use the mouse wheel.")
+	return f
+end
+
+function make.dropdown(parent, row)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(COLW, 36)
+	f.h = 36
+	local label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	label:SetPoint("TOPLEFT", 2, -1)
+	label:SetWidth(COLW - 4)
+	label:SetJustifyH("LEFT")
+	label:SetWordWrap(false)
+	label:SetText(row.label)
+	local b = plainButton(f, "", COLW - 8, 18)
+	b:SetPoint("TOPLEFT", 4, -16)
+	b.text:SetJustifyH("LEFT")
+	local arrow = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	arrow:SetPoint("RIGHT", -5, 0)
+	arrow:SetText("v")
+	function f:Refresh()
+		b.text:SetText(valueName(row.values[row.tbl[row.key]] or "?"))
+	end
+	function f.Pick(i)
+		row.tbl[row.key] = i
+		f:Refresh()
+		apply()
+	end
+	b:SetScript("OnClick", function(self) showMenu(self, row, f.Pick) end)
+	tipFor(b, row.label, row.tip)
+	f.button = b
+	return f
+end
+
+function make.button(parent, row)
+	local b = plainButton(parent, row.label, COLW, 22)
+	b.h = 22
+	b.text:SetJustifyH("CENTER")
+	b:SetScript("OnClick", function() row.fn() end)
+	tipFor(b, row.label, row.tip)
+	function b:Refresh() end
+	return b
+end
+
+local function buildTab(t)
+	local content = CreateFrame("Frame", nil, scroll)
+	content:SetSize(COLW * 2 + GAPX, 10)
+	local y, col, rowH = 4, 0, 0
+	local function newline()
+		if col > 0 then y = y + rowH + 4 end
+		col, rowH = 0, 0
+	end
+	for _, row in ipairs(t.rows) do
+		if row.kind == "head" then
+			newline()
+			y = y + 8
+			local fs = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+			fs:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+			fs:SetText(row.label)
+			local line = content:CreateTexture(nil, "ARTWORK")
+			line:SetColorTexture(1, 0.82, 0, 0.35)
+			line:SetHeight(1)
+			line:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(y + 16))
+			line:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -(y + 16))
+			y = y + 22
+		else
+			local w = make[row.kind](content, row)
+			w:SetPoint("TOPLEFT", content, "TOPLEFT", col * (COLW + GAPX), -y)
+			t.widgets[#t.widgets + 1] = w
+			rowH = math.max(rowH, w.h)
+			if col == 1 then newline() else col = 1 end
+		end
+	end
+	newline()
+	content:SetHeight(y + 12)
+	t.content = content
+end
+
+function Options:SelectTab(i)
+	if not panel or not tabs[i] then return end
+	if menu then menu:Hide() end
+	current = i
+	local t = tabs[i]
+	if not t.content then buildTab(t) end
+	for k, other in ipairs(tabs) do
+		if other.content then other.content:SetShown(k == i) end
+		tabButtons[k]:SetSelected(k == i)
+	end
+	scroll:SetScrollChild(t.content)
+	scroll:SetVerticalScroll(0)
+	for _, w in ipairs(t.widgets) do w:Refresh() end
+end
+
+-- Fills in the window the first time it is shown (it has its size by then).
+local function fill()
+	if tabs then return end
+	tabs = define()
+	Options.tabs = tabs
+	local width = panel:GetWidth() or 0
+	if width < 300 then width = 660 end
+	COLW = math.max(220, math.floor((width - PADX * 2 - 26 - GAPX) / 2))
+
+	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	title:SetPoint("TOPLEFT", PADX, -8)
+	title:SetText("|cff69ccf0Mage|r Everything  |cff888888" .. tostring(ME.version) .. "|r")
+	local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	hint:SetPoint("TOPRIGHT", -PADX, -12)
+	hint:SetText("Changes apply at once. Hover a setting for details.")
+
+	-- Tabs in two rows.
+	local perRow = math.ceil(#tabs / 2)
+	local tw = math.floor((width - PADX * 2 - (perRow - 1) * 4) / perRow)
+	for i, t in ipairs(tabs) do
+		local b = plainButton(panel, t.name, tw, 22)
+		b.text:SetJustifyH("CENTER")
+		b.text:SetFontObject("GameFontNormalSmall")
+		local col, r = (i - 1) % perRow, math.floor((i - 1) / perRow)
+		b:SetPoint("TOPLEFT", panel, "TOPLEFT", PADX + col * (tw + 4), -32 - r * 26)
+		b:SetScript("OnClick", function() Options:SelectTab(i) end)
+		tabButtons[i] = b
+	end
+
+	scroll = CreateFrame("ScrollFrame", "MageEverythingOptionsScroll", panel, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", PADX, -90)
+	scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -PADX - 22, 10)
+	Options:SelectTab(ME.root.optionsTab and tabs[ME.root.optionsTab] and ME.root.optionsTab or 1)
+end
+
+local function buildPanel()
+	panel = CreateFrame("Frame", "MageEverythingOptions", UIParent)
+	panel:Hide()
+	panel:SetScript("OnShow", function()
+		fill()
+		if current then Options:SelectTab(current) end
+	end)
+	panel:SetScript("OnHide", function()
+		if menu then menu:Hide() end
+		if current then ME.root.optionsTab = current end
+	end)
+	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+		-- A page in the game's own options, under AddOns.
+		category = Settings.RegisterCanvasLayoutCategory(panel, "Mage Everything")
+		Settings.RegisterAddOnCategory(category)
+	else
+		-- No settings panel on this client: a window of its own.
+		panel:SetSize(680, 560)
+		panel:SetPoint("CENTER")
+		panel:SetFrameStrata("DIALOG")
+		panel:EnableMouse(true)
+		local bg = panel:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
+		FX.Border(panel, 1, 0.41, 0.8, 0.94, 1)
+		local close = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
+		close:SetPoint("TOPRIGHT", 2, 2)
+		if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingOptions") end
+	end
 end
 
 function Options:Open()
@@ -241,8 +606,8 @@ function Options:Open()
 	end
 	if category and Settings.OpenToCategory then
 		Settings.OpenToCategory(category:GetID())
-	else
-		ME:Print("Settings panel unavailable; use /mage help.")
+	elseif panel then
+		panel:SetShown(not panel:IsShown())
 	end
 end
 

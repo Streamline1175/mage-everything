@@ -66,6 +66,7 @@ local DEFS = {
 	ConjureManaRuby    = { "Conjure Mana Ruby", 10054 },
 	-- Racial
 	Cannibalize     = { "Cannibalize", 20577 },
+	WillOfTheForsaken = { "Will of the Forsaken", 7744 },
 	-- Forever additions
 	Study           = { "Study", 1302508 },
 	ComprehendScroll = { "Comprehend Scroll", 1296017 },
