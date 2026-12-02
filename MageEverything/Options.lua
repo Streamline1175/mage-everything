@@ -194,6 +194,11 @@ local function define()
 	check(db.loot, "bar", "Loot: session gold bar", "Session loot value and gold per hour. Hover for the best drops; click to print them; drag to move.")
 	slider(db.loot, "barScale", "Loot bar scale", nil, 0.6, 2, 0.05, "%.2f")
 	check(db.loot, "keepJunk", "Loot: keep grey items the auction house values", "With Sell junk on, grey items an auction addon prices well above vendor value are not sold.")
+	head("Dungeons and groups")
+	check(db.loot, "runs", "Track dungeon runs", "Time, XP, bosses, your loot and each party member's, with a summary at the end and a comparison with your earlier runs.")
+	check(db.loot, "rollAdvice", "Advice when a need / greed roll starts", "Need if the item is an upgrade for you, otherwise what it sells or disenchants for. It never rolls for you.")
+	button("Open the loot window", "Session, last kills, mobs ranked by gold per hour, dungeon runs and party loot (/mage loot).",
+		function() ME.LootWindow:Toggle(1) end)
 	head("Gear upgrades")
 	check(db.upgrades, "enabled", "Gear upgrade alerts", "Scores cloth, jewellery, off-hands, staves, wands, daggers and swords for your spec and compares with what you wear.")
 	check(db.upgrades, "loot", "Upgrades: banner when you loot one", nil)
@@ -851,7 +856,8 @@ local function help()
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
 	print("  /mage plates - quick nameplate editor with sample plates")
-	print("  /mage loot - this session's loot value and best drops")
+	print("  /mage loot - loot window: session, last kills, mobs, dungeon runs, party loot")
+	print("  /mage loot report - send the dungeon run summary to your party")
 	print("  /mage nodes - saved herb spots (/mage nodes clear to forget them)")
 	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
@@ -903,7 +909,14 @@ local function slash(msg)
 	elseif msg == "session" or msg == "log" then
 		ME.Session:Show()
 	elseif msg == "loot" or msg == "gold" then
+		ME.LootWindow:Toggle()
+	elseif msg == "loot reset" then
+		ME.Loot:NewSession()
+		ME:Print("Loot session started over.")
+	elseif msg == "loot print" then
 		ME.Loot:Print()
+	elseif msg == "loot report" then
+		ME.Dungeon:Report()
 	elseif msg == "nodes" then
 		ME:Print(ME.HerbMap:Describe())
 	elseif msg == "nodes clear" then

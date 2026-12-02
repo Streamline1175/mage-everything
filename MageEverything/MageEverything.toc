@@ -32,11 +32,14 @@ Training.lua
 Reagents.lua
 Value.lua
 Loot.lua
+Farm.lua
 Upgrades.lua
 Rares.lua
 HerbMap.lua
 Group.lua
 Chores.lua
+Dungeon.lua
+LootWindow.lua
 Welcome.lua
 Demo.lua
 Options.lua

@@ -13,7 +13,27 @@ local Value = ME.Value
 
 local function db() return ME.db.loot end
 
-Loot.session = { start = 0, coin = 0, items = 0, count = 0, drops = {} }
+-- active: seconds played before the last reload; resumed: when this stretch
+-- began; seen: last update (all wall-clock times, so a /reload or a quick
+-- relog carries the session on instead of losing it).
+local function fresh()
+	return { active = 0, resumed = time(), seen = time(), coin = 0, items = 0, count = 0, kills = 0, sinceGreen = 0, drops = {} }
+end
+Loot.session = fresh()
+local RESUME_WITHIN = 900 -- seconds away after which a new session starts
+
+-- Seconds of play in this session.
+function Loot:Elapsed()
+	local s = self.session
+	return s.active + math.max(0, time() - s.resumed)
+end
+
+function Loot:NewSession()
+	self.session = fresh()
+	ME.root.lootSession = ME.root.lootSession or {}
+	ME.root.lootSession[ME.charKey or "?"] = self.session
+	ME:Fire("FARM_UPDATED")
+end
 
 ---------------------------------------------------------------------------
 -- Reading loot messages
@@ -151,7 +171,7 @@ end
 -- Value per hour of everything looted this session (coin + items).
 function Loot:PerHour()
 	local s = self.session
-	local hours = math.max(60, GetTime() - s.start) / 3600
+	local hours = math.max(60, self:Elapsed()) / 3600
 	return (s.coin + s.items) / hours
 end
 
@@ -162,7 +182,7 @@ local bar
 
 local function build()
 	bar = CreateFrame("Button", "MageEverythingLoot", UIParent)
-	bar:SetSize(200, 20)
+	bar:SetSize(230, 34)
 	bar:SetClampedToScreen(true)
 	ME:MakeMovable(bar, "lootbar", "Loot value", "TOPRIGHT", -220, -266)
 	bar:RegisterForDrag("LeftButton")
@@ -173,14 +193,16 @@ local function build()
 		local p, _, rp, x, y = self:GetPoint(1)
 		if p then ME.db.pos.lootbar = { p, rp, x, y } end
 	end)
-	bar:SetScript("OnClick", function() Loot:Print() end)
+	bar:SetScript("OnClick", function()
+		if IsShiftKeyDown and IsShiftKeyDown() then Loot:Print() elseif ME.LootWindow then ME.LootWindow:Toggle() end
+	end)
 	local bg = bar:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(0.06, 0.05, 0.01, 0.75)
 	FX.Border(bar, 1, 0.75, 0.6, 0.2, 1)
 	bar.icon = bar:CreateTexture(nil, "ARTWORK")
 	bar.icon:SetSize(16, 16)
-	bar.icon:SetPoint("LEFT", 2, 0)
+	bar.icon:SetPoint("TOPLEFT", 2, -2)
 	bar.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
 	bar.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 	bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -188,6 +210,12 @@ local function build()
 	bar.text:SetPoint("RIGHT", -4, 0)
 	bar.text:SetJustifyH("LEFT")
 	bar.text:SetWordWrap(false)
+	-- Second line: the last kill, or the dungeon run in progress.
+	bar.sub = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	bar.sub:SetPoint("BOTTOMLEFT", 4, 3)
+	bar.sub:SetPoint("RIGHT", -4, 0)
+	bar.sub:SetJustifyH("LEFT")
+	bar.sub:SetWordWrap(false)
 	bar:SetScript("OnEnter", function(self)
 		local s = Loot.session
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -203,8 +231,23 @@ local function build()
 					("%s |cff888888%s|r"):format(Value.Money(dr.value), dr.source), 1, 1, 1, 1, 1, 1)
 			end
 		end
+		local farm = ME.Farm
+		if farm and farm.last then
+			local c = farm.last
+			GameTooltip:AddLine("Last kill: " .. c.name, 1, 0.82, 0)
+			if c.coin > 0 then GameTooltip:AddDoubleLine("  Coin", Value.Money(c.coin), 1, 1, 1, 1, 1, 1) end
+			for _, it in ipairs(c.items) do
+				GameTooltip:AddDoubleLine(("  %s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link), Value.Money(it.value), 1, 1, 1, 1, 1, 1)
+			end
+			local st = farm:Stats(c.name)
+			if st and st.kills >= 2 then
+				GameTooltip:AddDoubleLine("  Average per kill", ("%s over %d"):format(Value.Money(st.perKill), st.kills), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+			end
+			local verdict, r, g, b = farm:Verdict(c.name)
+			if verdict then GameTooltip:AddDoubleLine("  Against your other mobs", verdict, 0.7, 0.7, 0.7, r, g, b) end
+		end
 		GameTooltip:AddLine(Value:Describe(), 0.6, 0.6, 0.6, true)
-		GameTooltip:AddLine("Drag to move. Click to print the list.", 0.6, 0.6, 0.6)
+		GameTooltip:AddLine("Drag to move. Click for the loot window; Shift-click prints the list.", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -212,14 +255,23 @@ local function build()
 end
 
 function Loot:Refresh()
+	self.session.seen = time()
 	if not bar then return end
 	local d = db()
 	if not (d.enabled and d.bar) and not ME.demo then bar:Hide() return end
 	local s = self.session
 	if ME.demo then
 		bar.text:SetText("Loot |cffffffff12g 40s|r  -  |cffffd10018g 05s|r / h")
+		bar.sub:SetText("Defias Thug  |cffffffff9s 40c|r  |cff999999avg 7s 10c over 23|r")
 	else
 		bar.text:SetText(("Loot |cffffffff%s|r  -  |cffffd100%s|r / h"):format(Value.Money(s.coin + s.items), Value.Money(self:PerHour())))
+		local run = ME.Dungeon and ME.Dungeon.run
+		if run then
+			local dur, mine = ME.Dungeon:Totals(run)
+			bar.sub:SetText(("%s %s  |cffffffffmine %s|r"):format(run.name, ME.Dungeon.Clock(dur), Value.Money(mine)))
+		else
+			bar.sub:SetText((ME.Farm and ME.Farm:LastLine()) or "|cff888888No kill looted yet|r")
+		end
 	end
 	bar:SetScale(d.barScale or 1)
 	bar:Show()
@@ -238,11 +290,24 @@ end
 function Loot:ApplySettings() self:Refresh() end
 
 function Loot:OnLogin()
-	self.session.start = GetTime()
+	-- Carry on the session from before a reload or a short break.
+	ME.root.lootSession = ME.root.lootSession or {}
+	local key = ME.charKey or "?"
+	local old = ME.root.lootSession[key]
+	if type(old) == "table" and old.seen and time() - old.seen < RESUME_WITHIN and type(old.drops) == "table" then
+		old.active = (old.active or 0) + math.max(0, old.seen - (old.resumed or old.seen))
+		old.resumed, old.seen = time(), time()
+		old.kills, old.sinceGreen = old.kills or 0, old.sinceGreen or 0
+		self.session = old
+	else
+		self.session = fresh()
+	end
+	ME.root.lootSession[key] = self.session
 	build()
 	ME:On("CHAT_MSG_LOOT", onLoot)
 	ME:On("CHAT_MSG_MONEY", onMoney)
 	ME:Listen("DEMO", function() Loot:Refresh() end)
+	ME:Listen("FARM_UPDATED", function() Loot:Refresh() end)
 	C_Timer.NewTicker(30, function() Loot:Refresh() end)
 	self:Refresh()
 end
