@@ -196,6 +196,10 @@ local function define()
 	check(db.loot, "keepJunk", "Loot: keep grey items the auction house values", "With Sell junk on, grey items an auction addon prices well above vendor value are not sold.")
 	head("Dungeons and groups")
 	check(db.loot, "runs", "Track dungeon runs", "Time, XP, bosses, your loot and each party member's, with a summary at the end and a comparison with your earlier runs.")
+	slider(db.loot, "hourLimit", "Instances per hour before a warning (0 = never warn)", "Dungeons count for an hour from when you leave them. The warning comes one short of the limit.", 0, 10, 1, "%d")
+	check(db.loot, "services", "Track water, food, portals and tips", "What you hand out to each player, and who has had nothing yet.")
+	check(db.loot, "tooltips", "Farm lines on tooltips", "On a mob: your kills, value per kill and a verdict. On an item: which mobs have dropped it for you and how often.")
+	slider(db.loot, "goal", "Gold goal (0 = none)", "Shows how far off it is and how long at your current pace.", 0, 1000, 5, "%dg")
 	check(db.loot, "rollAdvice", "Advice when a need / greed roll starts", "Need if the item is an upgrade for you, otherwise what it sells or disenchants for. It never rolls for you.")
 	button("Open the loot window", "Session, last kills, mobs ranked by gold per hour, dungeon runs and party loot (/mage loot).",
 		function() ME.LootWindow:Toggle(1) end)
@@ -702,6 +706,12 @@ function Options:Diagnose(quiet)
 		p("  enemy nameplates on (needed to count enemies for AoE):", yn(off == nil and nil or not off))
 		if ME.Plates and ME.Plates.Describe then p("  nameplates:", ME.Plates:Describe()) end
 		if ME.Value then p("  prices:", ME.Value:Describe()) end
+		if ME.Farm and ME.Farm.Describe then p("  farm:", ME.Farm:Describe()) end
+		if ME.Dungeon then
+			local n, wait = ME.Dungeon:HourCount()
+			p("  dungeons:", ("%d saved runs, %d instances this hour%s, loot history API %s"):format(#(ME.Farm.Data().runs or {}), n,
+				wait and (" (next slot in " .. ME.Dungeon.Clock(wait) .. ")") or "", rawget(_G, "C_LootHistory") and "available" or "missing"))
+		end
 		if ME.HerbMap then p("  herb map:", ME.HerbMap:Describe()) end
 		if ME.Range and ME.Range.Describe then
 			p("  range:", ME.Range:Describe())
@@ -858,6 +868,8 @@ local function help()
 	print("  /mage plates - quick nameplate editor with sample plates")
 	print("  /mage loot - loot window: session, last kills, mobs, dungeon runs, party loot")
 	print("  /mage loot report - send the dungeon run summary to your party")
+	print("  /mage loot goal 50 - set a gold goal (no number clears it); /mage loot reset - start the session over")
+	print("  /mage run new | undo - start a new dungeon run now / remove the last saved run")
 	print("  /mage nodes - saved herb spots (/mage nodes clear to forget them)")
 	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
@@ -910,6 +922,14 @@ local function slash(msg)
 		ME.Session:Show()
 	elseif msg == "loot" or msg == "gold" then
 		ME.LootWindow:Toggle()
+	elseif msg:match("^loot goal") then
+		local g = tonumber(msg:match("^loot goal%s+(%d+)"))
+		ME.db.loot.goal = g or 0
+		ME:Print(g and g > 0 and (ME.Loot:GoalLine() or "") or "Gold goal cleared.")
+	elseif msg == "run new" then
+		ME.Dungeon:NewRun()
+	elseif msg == "run undo" then
+		ME.Dungeon:Undo()
 	elseif msg == "loot reset" then
 		ME.Loot:NewSession()
 		ME:Print("Loot session started over.")

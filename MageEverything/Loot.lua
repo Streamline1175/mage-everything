@@ -17,15 +17,68 @@ local function db() return ME.db.loot end
 -- began; seen: last update (all wall-clock times, so a /reload or a quick
 -- relog carries the session on instead of losing it).
 local function fresh()
-	return { active = 0, resumed = time(), seen = time(), coin = 0, items = 0, count = 0, kills = 0, sinceGreen = 0, drops = {} }
+	return { active = 0, resumed = time(), seen = time(), lastAct = time(), idle = 0, coin = 0, items = 0, count = 0, kills = 0,
+		sinceGreen = 0, drops = {}, events = {} }
 end
 Loot.session = fresh()
 local RESUME_WITHIN = 900 -- seconds away after which a new session starts
 
--- Seconds of play in this session.
+local IDLE = 300 -- seconds without a kill or loot after which the clock stops
+
+-- Seconds of play in this session. Standing around (banking, a break) for
+-- more than five minutes does not count, so it cannot drag the rate down.
 function Loot:Elapsed()
 	local s = self.session
-	return s.active + math.max(0, time() - s.resumed)
+	local now = time()
+	local idleNow = math.max(0, now - (s.lastAct or now) - IDLE)
+	return math.max(0, s.active + math.max(0, now - s.resumed) - (s.idle or 0) - idleNow)
+end
+
+-- Something happened (a kill, loot, coin): the clock runs.
+function Loot:Activity()
+	local s = self.session
+	local now = time()
+	if s.lastAct and now - s.lastAct > IDLE then s.idle = (s.idle or 0) + (now - s.lastAct - IDLE) end
+	s.lastAct = now
+end
+
+local function addEvent(value)
+	local s = Loot.session
+	Loot:Activity()
+	if value <= 0 then return end
+	local ev = s.events
+	ev[#ev + 1] = { time(), value }
+	local cutoff = time() - 3600
+	while ev[1] and (ev[1][1] < cutoff or #ev > 600) do table.remove(ev, 1) end
+end
+
+-- Value per hour over the last `window` seconds (900 = the last 15
+-- minutes). nil until there is a minute of data.
+function Loot:Pace(window)
+	local s = self.session
+	local span = math.min(window, self:Elapsed())
+	if span < 60 then return nil end
+	local cutoff, sum = time() - window, 0
+	for _, e in ipairs(s.events or {}) do
+		if e[1] >= cutoff then sum = sum + e[2] end
+	end
+	return sum / span * 3600
+end
+
+-- "Goal 50g: 12g to go, about 1h 10m at this pace" (nil without a goal).
+function Loot:GoalLine()
+	local goal = (db().goal or 0) * 10000
+	if goal <= 0 then return nil end
+	local have = GetMoney() or 0
+	if have >= goal then return ("Goal %s reached"):format(Value.Money(goal)) end
+	local pace = self:Pace(900) or self:PerHour()
+	local text = ("Goal %s: %s to go"):format(Value.Money(goal), Value.Money(goal - have))
+	if pace and pace > 0 then
+		local minutes = (goal - have) / pace * 60
+		text = text .. (minutes >= 60 and (", about %dh %02dm at this pace"):format(minutes / 60, minutes % 60)
+			or (", about %d min at this pace"):format(minutes + 0.5))
+	end
+	return text
 end
 
 function Loot:NewSession()
@@ -105,6 +158,7 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 	local total = best * qty
 	s.items = s.items + total
 	s.count = s.count + qty
+	addEvent(total)
 	-- Where the best price comes from.
 	local from = "vendor"
 	if auction and auction >= best then from = source
@@ -164,7 +218,9 @@ end
 
 local function onMoney(text)
 	if not db().enabled then return end
-	Loot.session.coin = Loot.session.coin + Loot.ParseMoney(text)
+	local coin = Loot.ParseMoney(text)
+	Loot.session.coin = Loot.session.coin + coin
+	addEvent(coin)
 	Loot:Refresh()
 end
 
@@ -222,7 +278,11 @@ local function build()
 		GameTooltip:AddLine("Loot this session", 1, 0.82, 0)
 		GameTooltip:AddDoubleLine("Coin looted", Value.Money(s.coin, true), 1, 1, 1, 1, 1, 1)
 		GameTooltip:AddDoubleLine(("Items (%d)"):format(s.count), Value.Money(s.items, true), 1, 1, 1, 1, 1, 1)
-		GameTooltip:AddDoubleLine("Per hour", Value.Money(Loot:PerHour(), true), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Per hour (session)", Value.Money(Loot:PerHour(), true), 1, 1, 1, 1, 1, 1)
+		local pace = Loot:Pace(900)
+		if pace then GameTooltip:AddDoubleLine("Per hour (last 15 min)", Value.Money(pace, true), 1, 1, 1, 1, 1, 1) end
+		local goal = Loot:GoalLine()
+		if goal then GameTooltip:AddLine(goal, 0.6, 1, 0.6) end
 		if #s.drops > 0 then
 			GameTooltip:AddLine("Best drops:", 1, 0.82, 0)
 			for i = 1, math.min(8, #s.drops) do
@@ -264,7 +324,9 @@ function Loot:Refresh()
 		bar.text:SetText("Loot |cffffffff12g 40s|r  -  |cffffd10018g 05s|r / h")
 		bar.sub:SetText("Defias Thug  |cffffffff9s 40c|r  |cff999999avg 7s 10c over 23|r")
 	else
-		bar.text:SetText(("Loot |cffffffff%s|r  -  |cffffd100%s|r / h"):format(Value.Money(s.coin + s.items), Value.Money(self:PerHour())))
+		local rate = self:Elapsed() < 120 and "|cff888888warming up|r"
+			or ("|cffffd100%s|r / h"):format(Value.Money(self:PerHour()))
+		bar.text:SetText(("Loot |cffffffff%s|r  -  %s"):format(Value.Money(s.coin + s.items), rate))
 		local run = ME.Dungeon and ME.Dungeon.run
 		if run then
 			local dur, mine = ME.Dungeon:Totals(run)
@@ -296,8 +358,8 @@ function Loot:OnLogin()
 	local old = ME.root.lootSession[key]
 	if type(old) == "table" and old.seen and time() - old.seen < RESUME_WITHIN and type(old.drops) == "table" then
 		old.active = (old.active or 0) + math.max(0, old.seen - (old.resumed or old.seen))
-		old.resumed, old.seen = time(), time()
-		old.kills, old.sinceGreen = old.kills or 0, old.sinceGreen or 0
+		old.resumed, old.seen, old.lastAct = time(), time(), time()
+		old.kills, old.sinceGreen, old.idle, old.events = old.kills or 0, old.sinceGreen or 0, old.idle or 0, old.events or {}
 		self.session = old
 	else
 		self.session = fresh()

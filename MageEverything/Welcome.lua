@@ -10,6 +10,14 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.16.0"] = {
+		"Loot: the gold bar now shows your last kill (what it dropped, its value, and its average). Click it for the new loot window: Session, Last kills, Mobs, Dungeon, Party.",
+		"Every mob you farm is tracked: kills, value per kill, time per kill, gold and XP per hour of fighting, drop rates from your own loots (with how sure they are and how unlucky a dry streak is), and a good / average / poor farm verdict. Mob and item tooltips show it too.",
+		"New: loot left on the ground (corpses with loot you never opened), which pull size pays best, when your bags will be full, a 15-minute rate beside the session rate, a gold goal, and the session clock pausing on breaks and surviving a /reload.",
+		"Dungeons: runs are tracked (time, XP, bosses with split times against your average, deaths, your loot and the party's) with a summary, a comparison with earlier runs and a net figure after repairs. A reset starts a new run; the instances-per-hour limit is counted.",
+		"Group loot: every roll with who chose what and who won, loot value per player split into needed and cash against an even split, roll advice (Need for upgrades, else what it is worth), and upgrades still ahead learned from drops you have seen.",
+		"Mage services: water and food handed out per player, portals and tips, and which mana users have had nothing yet.",
+	},
 	["1.15.0"] = {
 		"The options page now has tabs: HUD, Reactions, Nameplates, XP, Alerts, Reminders, Loot & gear, Gathering, Group and Chores. Settings sit in two columns under section headings; hover one for details.",
 		"Will of the Forsaken (Undead): the reaction icon shows it when you are feared, charmed or asleep, and it leads the low-health alert then.",

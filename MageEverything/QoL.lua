@@ -45,6 +45,7 @@ function QoL:OnLogin()
 			local cost, canRepair = GetRepairAllCost()
 			if canRepair and cost and cost > 0 and cost <= (GetMoney() or 0) then
 				RepairAllItems()
+				ME:Fire("REPAIRED", cost)
 				ME:Print("Repaired for " .. money(cost) .. ".")
 			end
 		end

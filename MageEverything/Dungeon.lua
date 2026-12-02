@@ -1,15 +1,27 @@
 -- MageEverything: dungeon runs and group loot.
 --
---   * A run starts when you enter a dungeon or raid and ends ten minutes
---     after you leave it (running back in after a wipe continues it). It
---     records time, XP, kills, deaths, bosses, your coin and loot value,
---     and what every party member looted with its value.
+--   * Runs. A run starts when you enter a dungeon or raid. Leaving and
+--     coming back (a corpse run) continues it; a reset is noticed from the
+--     instance's id (read from your own spell casts) or the game's "has
+--     been reset" line, and starts a new run. It records time, time spent
+--     fighting, XP, kills, deaths, bosses with split times, your coin and
+--     loot value, and everything each party member got with its value.
+--   * Rolls. Every need / greed roll is read from the game's loot history:
+--     who chose what, the numbers, the winner, and which boss it came from.
+--     Each member's loot is split into "needed" (kept as an upgrade) and
+--     "cash" (greed and plain pickups), for a fair picture of who got what.
+--   * Roll advice when a roll starts: Need if it is an upgrade for you,
+--     otherwise what it is worth, and a nudge if someone else needs it. It
+--     never rolls for you.
+--   * Boss loot, learned from your own runs (no shipped database): what
+--     each boss has dropped and how often, and which bosses still ahead
+--     can drop an upgrade for you.
+--   * The instance limit: instances entered in the last hour, counted from
+--     when you left each one, and when the next slot frees.
+--   * Mage services: water and food handed out per player, portals, tips.
 --   * At the end: a summary banner and chat lines, compared with your
---     earlier runs of the same dungeon, and with your open-world gold per
---     hour. Runs are saved per character.
---   * Roll advice when a need / greed roll starts: Need if it is an upgrade
---     for you, otherwise what it is worth. It never rolls for you.
---   * Instance count for the last hour (lockout awareness).
+--     earlier runs of the same dungeon and with your open-world rate; the
+--     repair bill at the next vendor is taken off for a net figure.
 local _, ME = ...
 local Dungeon = ME:NewModule("Dungeon")
 local Value = ME.Value
@@ -19,15 +31,55 @@ local function G(name) return rawget(_G, name) end
 
 local GRACE = 600      -- seconds outside before a run is closed
 local MAX_RUNS = 60
+local YOU = "You"
 
 Dungeon.run = nil      -- the run in progress
+Dungeon.lastRun = nil
+Dungeon.services = { given = {}, portals = 0, tips = 0 } -- outside runs, this session
 
 local function saved()
 	local d = ME.Farm.Data()
 	d.runs = d.runs or {}
 	d.entries = d.entries or {}
+	d.dungeons = d.dungeons or {}
 	return d
 end
+
+local function clock(seconds)
+	seconds = math.floor(seconds + 0.5)
+	if seconds >= 3600 then return ("%dh %02dm"):format(seconds / 3600, seconds % 3600 / 60) end
+	return ("%dm %02ds"):format(seconds / 60, seconds % 60)
+end
+Dungeon.Clock = clock
+
+-- Players are matched by name without spaces, realm or case (names here
+-- can be two words, and chat and the loot history write them differently).
+local function keyOf(name)
+	return (tostring(name):gsub("%-.*$", ""):gsub("%s+", ""):lower())
+end
+
+---------------------------------------------------------------------------
+-- The instance limit
+---------------------------------------------------------------------------
+-- Instances counted against the hourly limit, and seconds until a slot
+-- frees (nil when under the limit). An instance counts for an hour from
+-- when you last left it.
+function Dungeon:HourCount()
+	local now, n, oldest = time(), 0, nil
+	for _, e in ipairs(saved().entries) do
+		local t = e.left or now
+		if now - t < 3600 then
+			n = n + 1
+			if not oldest or t < oldest then oldest = t end
+		end
+	end
+	local limit = db().hourLimit or 5
+	local wait = (limit > 0 and n >= limit and oldest) and math.max(0, oldest + 3600 - now) or nil
+	return n, wait
+end
+Dungeon.EnteredLastHour = Dungeon.HourCount
+
+local lately = {} -- pickups of the last moments, to count each once
 
 ---------------------------------------------------------------------------
 -- Run lifecycle
@@ -42,43 +94,53 @@ local function instance()
 end
 
 local function member(run, name)
-	local m = run.party[name]
+	local key = name == YOU and YOU or keyOf(name)
+	local m = run.party[key]
 	if not m then
-		m = { value = 0, count = 0, items = {} }
-		run.party[name] = m
+		m = { name = name, value = 0, need = 0, count = 0, items = {}, chat = {}, hist = {} }
+		run.party[key] = m
 	end
 	return m
 end
 
--- Totals of a run: seconds, my value, the whole party's item value.
+local function dungeonData(name)
+	local all = saved().dungeons
+	all[name] = all[name] or { bosses = {}, order = {} }
+	return all[name]
+end
+
+local function bossData(dungeon, boss)
+	local d = dungeonData(dungeon)
+	if not d.bosses[boss] then
+		d.bosses[boss] = { kills = 0, split = 0, splitN = 0, items = {} }
+		d.order[#d.order + 1] = boss
+	end
+	return d.bosses[boss]
+end
+
+-- Seconds of a run (time away between leaving and coming back left out),
+-- my value, the whole party's item value.
 function Dungeon:Totals(run)
 	run = run or self.run
 	if not run then return nil end
-	local party = 0
-	for _, m in pairs(run.party) do party = party + m.value end
-	local dur = (run.ended or time()) - run.start - (run.away or 0)
+	local party = run.mine
+	for key, m in pairs(run.party) do
+		if key ~= YOU then party = party + m.value end
+	end
+	local dur = (run.ended or run.leftTime or time()) - run.start - (run.away or 0)
 	return math.max(1, dur), run.coin + run.mine, party
 end
 
 -- Earlier finished runs of the same dungeon: count, average seconds,
 -- average value of yours.
 function Dungeon:History(name)
-	local n, secs, value, xp = 0, 0, 0, 0
+	local n, secs, value = 0, 0, 0
 	for _, r in ipairs(saved().runs) do
-		if r.name == name then
-			n, secs, value, xp = n + 1, secs + r.dur, value + r.mine, xp + (r.xp or 0)
-		end
+		if r.name == name then n, secs, value = n + 1, secs + r.dur, value + r.mine end
 	end
 	if n == 0 then return 0 end
-	return n, secs / n, value / n, xp / n
+	return n, secs / n, value / n
 end
-
-local function clock(seconds)
-	seconds = math.floor(seconds + 0.5)
-	if seconds >= 3600 then return ("%dh %02dm"):format(seconds / 3600, seconds % 3600 / 60) end
-	return ("%dm %02ds"):format(seconds / 60, seconds % 60)
-end
-Dungeon.Clock = clock
 
 -- Lines describing a run (for chat, the window and the party report).
 function Dungeon:Summary(run, short)
@@ -91,10 +153,18 @@ function Dungeon:Summary(run, short)
 	lines[#lines + 1] = ("Loot: party %s, mine %s (coin %s + items %s), XP %d"):format(Value.Money(party), Value.Money(mine),
 		Value.Money(run.coin), Value.Money(run.mine), run.xp)
 	if short then return lines end
-	lines[#lines + 1] = ("That is %s per hour"):format(Value.Money(mine / dur * 3600))
-		.. (ME.Loot and (" (open world this session: %s per hour)"):format(Value.Money(ME.Loot:PerHour())) or "")
+	local rate = ("That is %s and %d XP per hour"):format(Value.Money(mine / dur * 3600), run.xp / dur * 3600)
+	if ME.Loot then rate = rate .. (" (this session overall: %s per hour)"):format(Value.Money(ME.Loot:PerHour())) end
+	lines[#lines + 1] = rate
+	if (run.combat or 0) > 0 then
+		lines[#lines + 1] = ("Fighting %d%% of the time"):format(math.min(100, run.combat / dur * 100 + 0.5))
+	end
+	if run.repair then
+		lines[#lines + 1] = ("Repair bill %s: net %s"):format(Value.Money(run.repair), Value.Money(mine - run.repair))
+	end
 	local n, avgSecs, avgValue = self:History(run.name)
-	if n > 0 then
+	if run.saved then n = n - 1 end -- its own entry is not "earlier"
+	if n > 0 and not run.saved then
 		local dt, dv = dur - avgSecs, mine - avgValue
 		lines[#lines + 1] = ("Against your %d earlier run%s: %s %s, %s %s"):format(n, n == 1 and "" or "s",
 			clock(math.abs(dt)), dt <= 0 and "faster" or "slower", Value.Money(math.abs(dv)), dv >= 0 and "more" or "less")
@@ -107,7 +177,7 @@ local function finish()
 	if not run then return end
 	Dungeon.run = nil
 	saved().active = nil
-	run.ended = run.leftAt and run.leftTime or time()
+	run.ended = run.ended or run.leftTime or time()
 	local dur, mine, party = Dungeon:Totals(run)
 	-- A quick look inside is not a run.
 	if dur < 120 and run.kills == 0 and #run.bosses == 0 then return end
@@ -121,31 +191,48 @@ local function finish()
 	table.insert(runs, 1, { name = run.name, when = run.start, dur = dur, mine = mine, party = party, xp = run.xp,
 		bosses = #run.bosses, kills = run.kills, deaths = run.deaths })
 	for i = #runs, MAX_RUNS + 1, -1 do runs[i] = nil end
+	run.saved = true
 	Dungeon.lastRun = run
 	ME:Fire("FARM_UPDATED")
 end
 Dungeon.Finish = finish
 
-local function begin(name, map, kind)
-	local run = { name = name, map = map, kind = kind, start = time(), xp = 0, coin = 0, mine = 0, kills = 0, deaths = 0,
-		bosses = {}, party = {}, away = 0 }
+local function begin(name, map, kind, startAt)
+	wipe(lately)
+	local run = { name = name, map = map, kind = kind, start = startAt or time(), xp = 0, coin = 0, mine = 0, kills = 0, deaths = 0,
+		combat = 0, bosses = {}, party = {}, drops = {}, away = 0, services = { given = {}, portals = 0, tips = 0 } }
 	Dungeon.run = run
 	saved().active = run
-	-- Lockout awareness: when each new instance was entered.
-	local entries = saved().entries
-	table.insert(entries, 1, { name = name, t = time() })
-	for i = #entries, 31, -1 do entries[i] = nil end
-	local n = Dungeon:EnteredLastHour()
-	ME:Print(("Run started: %s. Instances entered in the last hour: %d."):format(name, n))
+	-- Dungeons count against the hourly limit (raids do not).
+	if kind == "party" then
+		local entries = saved().entries
+		table.insert(entries, 1, { name = name, entered = run.start })
+		for i = #entries, 31, -1 do entries[i] = nil end
+		run.entry = entries[1]
+	end
+	local n, wait = Dungeon:HourCount()
+	local limit = db().hourLimit or 5
+	ME:Print(("Run started: %s. Instances this hour: %d%s."):format(name, n, limit > 0 and (" of " .. limit) or ""))
+	if limit > 0 and n >= limit - 1 then
+		ME.Alerts:Show("limit", "Interface\\Icons\\INV_Misc_PocketWatch_01", ("%d OF %d INSTANCES THIS HOUR"):format(n, limit),
+			wait and ("next slot frees in " .. clock(wait)) or "one more and you wait for a slot", 1, 0.6, 0.2)
+	end
+	-- Upgrades seen here before.
+	local wanted = Dungeon:Wanted(name)
+	if #wanted > 0 then
+		local parts = {}
+		for i = 1, math.min(4, #wanted) do
+			parts[#parts + 1] = ("%s from %s (%d of %d kills)"):format(wanted[i].link, wanted[i].boss, wanted[i].seen, wanted[i].kills)
+		end
+		ME:Print("Upgrades you have seen drop here: " .. table.concat(parts, ", "))
+	end
 	ME:Fire("FARM_UPDATED")
+	return run
 end
 
-function Dungeon:EnteredLastHour()
-	local n, now = 0, time()
-	for _, e in ipairs(saved().entries) do
-		if now - e.t < 3600 then n = n + 1 end
-	end
-	return n
+local function leave(run)
+	run.leftTime = time()
+	if run.entry then run.entry.left = run.leftTime end
 end
 
 local function check()
@@ -154,22 +241,59 @@ local function check()
 	local run = Dungeon.run
 	if name then
 		if run and run.map == map then
-			-- Back inside (a corpse run, a reload): carry on.
-			if run.leftAt then
+			-- Back inside (a corpse run, a reload): carry on, unless the
+			-- instance turns out to be a fresh copy (see learnZone).
+			if run.leftTime then
 				run.away = run.away + (time() - run.leftTime)
-				run.leftAt, run.leftTime = nil, nil
+				run.lastLeft, run.reentered, run.leftTime = run.leftTime, time(), nil
+				if run.entry then run.entry.left = nil end
 			end
 			return
 		end
 		if run then finish() end
 		begin(name, map, kind)
-	elseif run and not run.leftAt then
-		run.leftAt, run.leftTime = GetTime(), time()
+	elseif run and not run.leftTime then
+		leave(run)
 	end
 end
 
+-- The instance's own id, from one of your spell casts made inside. A
+-- different id on the same map means it was reset: a new run.
+local function learnZone(castGUID)
+	local run = Dungeon.run
+	if not run or run.leftTime then return end
+	local zone = type(castGUID) == "string" and castGUID:match("^Cast%-%d+%-%d+%-%d+%-(%d+)%-")
+	if not zone then return end
+	if not run.zone then
+		run.zone = zone
+	elseif zone ~= run.zone and run.reentered then
+		local name, map, kind, reentered = run.name, run.map, run.kind, run.reentered
+		run.away = run.away - (reentered - run.lastLeft)
+		run.ended = run.lastLeft
+		if run.entry then run.entry.left = run.lastLeft end
+		finish()
+		begin(name, map, kind, reentered).zone = zone
+	end
+	run = Dungeon.run
+	if run then run.reentered = nil end
+end
+
+function Dungeon:NewRun()
+	if self.run then finish() end
+	local name, map, kind = instance()
+	if name then begin(name, map, kind) else ME:Print("Not in a dungeon: the next one you enter starts a new run.") end
+end
+
+function Dungeon:Undo()
+	local runs = saved().runs
+	if #runs == 0 then ME:Print("No saved run to remove.") return end
+	local r = table.remove(runs, 1)
+	ME:Print(("Removed the last saved run (%s, %s)."):format(r.name, clock(r.dur)))
+	ME:Fire("FARM_UPDATED")
+end
+
 ---------------------------------------------------------------------------
--- What happens during a run
+-- Loot during a run
 ---------------------------------------------------------------------------
 local function toPattern(fmt)
 	if type(fmt) ~= "string" then return nil end
@@ -199,22 +323,214 @@ function Dungeon.ParseOther(text)
 	return nil
 end
 
-local function addLoot(who, link, qty, tries)
+-- Adds an item to a member. roll = { state, roll } when it was won on a
+-- roll (state 0 / 1 are Need).
+local function addLoot(who, link, qty, roll, tries)
 	local run = Dungeon.run
 	if not run then return end
 	local info = Value:Info(link)
 	if not info and (tries or 0) < 3 then
-		C_Timer.After(0.7, function() addLoot(who, link, qty, (tries or 0) + 1) end)
+		C_Timer.After(0.7, function() addLoot(who, link, qty, roll, (tries or 0) + 1) end)
 		return
 	end
 	local value = (info and (Value:Best(link, info)) or 0) * qty
 	local m = member(run, who)
-	m.value, m.count = m.value + value, m.count + qty
-	-- Keep what matters: green or better, or anything of real value.
-	if (info and info.quality >= 2) or value >= 5000 then
-		m.items[#m.items + 1] = { link = link, qty = qty, value = value }
+	local needed = roll and (roll.state == 0 or roll.state == 1)
+	if who ~= YOU then
+		m.value, m.count = m.value + value, m.count + qty
+	end
+	if needed then m.need = m.need + value end
+	-- Your own roll win: the item is (or will be) listed by the pickup itself.
+	if who == YOU and roll then
+		for i = #m.items, 1, -1 do
+			local it = m.items[i]
+			if it.link == link and not it.state then
+				it.state, it.roll, it.boss = roll.state, roll.roll, roll.boss
+				ME:Fire("FARM_UPDATED")
+				return
+			end
+		end
+		m.wonRolls = m.wonRolls or {}
+		m.wonRolls[link] = roll
+		return
+	end
+	-- Keep what matters: green or better, anything of real value, any roll.
+	if roll or (who ~= YOU and ((info and info.quality >= 2) or value >= 5000)) then
+		m.items[#m.items + 1] = { link = link, qty = qty, value = value, state = roll and roll.state, roll = roll and roll.roll, boss = roll and roll.boss }
 	end
 	ME:Fire("FARM_UPDATED")
+end
+
+-- A pickup seen in chat (or the boss-loot event): once per item, even when
+-- the loot history reports the same one.
+local function pickup(who, link, qty)
+	local run = Dungeon.run
+	if not run then return end
+	local id = keyOf(who) .. link
+	local now = GetTime()
+	if lately[id] and now - lately[id] < 3 then return end
+	lately[id] = now
+	local m = member(run, who)
+	if (m.hist[link] or 0) > 0 then
+		m.hist[link] = m.hist[link] - 1 -- already added from the roll
+		return
+	end
+	m.chat[link] = (m.chat[link] or 0) + 1
+	addLoot(who, link, qty)
+end
+
+---------------------------------------------------------------------------
+-- Rolls, from the game's loot history
+---------------------------------------------------------------------------
+local STATE = { [0] = "Need", [1] = "Need", [2] = "Transmog", [3] = "Greed", [4] = "-", [5] = "Pass" }
+Dungeon.STATE = STATE
+
+local function learnDrop(run, boss, link)
+	local id = tonumber(link:match("item:(%d+)"))
+	if not boss or not id then return end
+	local b = bossData(run.name, boss)
+	b.items[id] = (b.items[id] or 0) + 1
+end
+
+local function readDrop(encounterID, info)
+	local run = Dungeon.run
+	if not run or type(info) ~= "table" then return end
+	local link, key = ME.Plain(info.itemHyperlink), ME.Plain(info.lootListKey)
+	if not link or not key then run.rescan = true return end -- hidden for now: read again after the fight
+	local id = tostring(encounterID) .. ":" .. tostring(key)
+	local d = run.drops[id]
+	if not d then
+		d = { link = link, at = time(), rolls = {} }
+		run.drops[id] = d
+		local LH = G("C_LootHistory")
+		local enc = LH and LH.GetInfoForEncounter and ME.Try(LH.GetInfoForEncounter, encounterID)
+		d.boss = type(enc) == "table" and ME.Plain(enc.encounterName) or nil
+		learnDrop(run, d.boss, link)
+	end
+	d.rolls = {}
+	local needBy
+	for _, r in ipairs(info.rollInfos or {}) do
+		local name, state = ME.Plain(r.playerName), ME.Plain(r.state)
+		if name and state then
+			local mine = ME.Bool(r.isSelf)
+			d.rolls[#d.rolls + 1] = { name = mine and YOU or name, state = state, roll = ME.Plain(r.roll), class = ME.Plain(r.playerClass) }
+			if not mine and (state == 0 or state == 1) then needBy = needBy or name end
+		end
+	end
+	local w = info.winner
+	if type(w) == "table" and not d.winner then
+		local name, state = ME.Plain(w.playerName), ME.Plain(w.state)
+		if name then
+			local mine = ME.Bool(w.isSelf)
+			d.winner, d.state, d.roll = mine and YOU or name, state, ME.Plain(w.roll)
+			local roll = { state = state, roll = d.roll, boss = d.boss }
+			if mine then
+				addLoot(YOU, link, 1, roll) -- value already counted when it reached your bags
+			else
+				local m = member(run, name)
+				if (m.chat[link] or 0) > 0 then
+					-- Chat reported it first: add the roll to that entry.
+					m.chat[link] = m.chat[link] - 1
+					for i = #m.items, 1, -1 do
+						local it = m.items[i]
+						if it.link == link and not it.state then
+							it.state, it.roll, it.boss = state, d.roll, d.boss
+							if state == 0 or state == 1 then m.need = m.need + it.value end
+							break
+						end
+					end
+				else
+					m.hist[link] = (m.hist[link] or 0) + 1
+					addLoot(name, link, 1, roll)
+				end
+			end
+		end
+	end
+	-- Someone needs it and you have not chosen yet: worth knowing.
+	if needBy and not d.told and ME.Plain(info.playerRollState) == 4 and not d.winner and db().rollAdvice then
+		d.told = true
+		local verdict = Dungeon:RollAdvice(link)
+		ME:Print(("%s chose Need on %s%s."):format(needBy, link, verdict == "NEED" and " (an upgrade for you too)" or ""))
+	end
+	ME:Fire("FARM_UPDATED")
+end
+
+local function onDrop(encounterID, key)
+	local LH = G("C_LootHistory")
+	if not Dungeon.run or not (LH and LH.GetSortedInfoForDrop) then return end
+	readDrop(encounterID, ME.Try(LH.GetSortedInfoForDrop, encounterID, key))
+end
+
+-- Reads the whole loot history again (after a fight, when hidden values
+-- have become readable).
+function Dungeon:Rescan()
+	local LH = G("C_LootHistory")
+	local run = self.run
+	if not run or not (LH and LH.GetAllEncounterInfos and LH.GetSortedDropsForEncounter) then return end
+	run.rescan = nil
+	for _, enc in ipairs(ME.Try(LH.GetAllEncounterInfos) or {}) do
+		local id = ME.Plain(enc.encounterID)
+		if id then
+			for _, drop in ipairs(ME.Try(LH.GetSortedDropsForEncounter, id) or {}) do readDrop(id, drop) end
+		end
+	end
+end
+
+-- Rolled drops of a run, newest first.
+function Dungeon:Drops(run)
+	run = run or self.run or self.lastRun
+	local out = {}
+	if not run then return out end
+	for _, d in pairs(run.drops or {}) do out[#out + 1] = d end
+	table.sort(out, function(a, b) return a.at > b.at end)
+	return out
+end
+
+---------------------------------------------------------------------------
+-- Bosses: split times and loot learned from your own runs
+---------------------------------------------------------------------------
+local function bossKilled(name)
+	local run = Dungeon.run
+	name = ME.Plain(name)
+	if not run or not name then return end
+	for _, b in ipairs(run.bosses) do if b.name == name then return end end
+	local at = Dungeon:Totals(run)
+	run.bosses[#run.bosses + 1] = { name = name, at = at }
+	local b = bossData(run.name, name)
+	local line = ("%s down at %s"):format(name, clock(at))
+	if b.splitN > 0 then
+		local avg = b.split / b.splitN
+		line = line .. (" (your average %s: %s %s)"):format(clock(avg), clock(math.abs(at - avg)), at <= avg and "ahead" or "behind")
+	end
+	b.kills, b.split, b.splitN = b.kills + 1, b.split + at, b.splitN + 1
+	ME:Print(line)
+end
+
+-- Upgrades for you that bosses of a dungeon have dropped before, bosses
+-- already killed this run left out: { boss, link, id, seen, kills, percent }.
+function Dungeon:Wanted(name)
+	local out = {}
+	local d = saved().dungeons[name]
+	if not d or not ME.Upgrades then return out end
+	local dead = {}
+	if self.run and self.run.name == name then
+		for _, b in ipairs(self.run.bosses) do dead[b.name] = true end
+	end
+	for _, boss in ipairs(d.order) do
+		local b = d.bosses[boss]
+		if b and not dead[boss] then
+			for id, seen in pairs(b.items) do
+				local link = "item:" .. id
+				local c = ME.Upgrades:Compare(link)
+				if ME.Upgrades:IsUpgrade(c) then
+					out[#out + 1] = { boss = boss, id = id, link = (c.info and c.info.name) or link, seen = seen, kills = math.max(b.kills, seen),
+						percent = c.percent }
+				end
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.percent > b.percent end)
+	return out
 end
 
 ---------------------------------------------------------------------------
@@ -225,7 +541,7 @@ function Dungeon:RollAdvice(link)
 	local info = Value:Info(link)
 	if not info then return nil end
 	local c = ME.Upgrades and ME.Upgrades:Compare(link)
-	local best, auction, vendor, source, dis = Value:Best(link, info)
+	local _, auction, vendor, source, dis = Value:Best(link, info)
 	if c and ME.Upgrades:IsUpgrade(c) then
 		local how = c.replaces and ("+%d%% over %s"):format(math.floor(c.percent + 0.5), c.replaces) or "empty slot"
 		return "NEED", "Upgrade for you: " .. how, 0.3, 1, 0.4
@@ -253,14 +569,69 @@ local function onRoll(rollID)
 end
 
 ---------------------------------------------------------------------------
+-- Mage services: water and food handed out, portals, tips
+---------------------------------------------------------------------------
+local trade -- { who, items = count of food / drink, tip } while a trade is open
+
+local function ledger() return (Dungeon.run and Dungeon.run.services) or Dungeon.services end
+
+local function tradeSnapshot()
+	if not trade or not G("GetTradePlayerItemLink") then return end
+	local n = 0
+	for slot = 1, 6 do
+		local link = ME.Plain(GetTradePlayerItemLink(slot))
+		if link then
+			local _, _, qty = GetTradePlayerItemInfo(slot)
+			local info = Value:Info(link)
+			-- Consumables you hand over: conjured water and food.
+			if info and info.classID == 0 then n = n + (ME.Plain(qty) or 1) end
+		end
+	end
+	trade.items = n
+	trade.tip = G("GetTargetTradeMoney") and ME.Plain(GetTargetTradeMoney()) or 0
+end
+
+local function tradeDone()
+	if not trade then return end
+	local l = ledger()
+	if (trade.items or 0) > 0 then l.given[trade.who] = (l.given[trade.who] or 0) + trade.items end
+	if (trade.tip or 0) > 0 then l.tips = l.tips + trade.tip end
+	trade = nil
+	ME:Fire("FARM_UPDATED")
+end
+
+-- Party members who use mana and have had nothing from you this run.
+function Dungeon:Thirsty()
+	local out = {}
+	local l = ledger()
+	if not ME.Bool(IsInGroup()) then return out end
+	for i = 1, 4 do
+		local unit = "party" .. i
+		if ME.Bool(UnitExists(unit)) and ME.Plain(ME.Try(UnitPowerType, unit)) == 0 then
+			local name = ME.Plain(UnitName(unit))
+			if name and not l.given[name] then out[#out + 1] = name end
+		end
+	end
+	return out
+end
+
+function Dungeon:Services() return ledger() end
+
+---------------------------------------------------------------------------
 -- Party report
 ---------------------------------------------------------------------------
--- Party members by loot value, highest first: { name, value, count, items }.
+-- Party members by loot value, highest first:
+--   { name, value, need (kept as upgrades), cash (the rest), count, items }
 function Dungeon:Shares(run)
 	run = run or self.run or self.lastRun
 	local out = {}
 	if not run then return out end
-	for name, m in pairs(run.party) do out[#out + 1] = { name = name, value = m.value, count = m.count, items = m.items } end
+	for key, m in pairs(run.party) do
+		local value = key == YOU and run.mine or m.value
+		local count = m.count
+		if key == YOU then count = run.mineCount or 0 end
+		out[#out + 1] = { name = m.name, value = value, need = m.need, cash = math.max(0, value - m.need), count = count, items = m.items }
+	end
 	table.sort(out, function(a, b) return a.value > b.value end)
 	return out
 end
@@ -293,7 +664,9 @@ function Dungeon:OnLogin()
 	local active = saved().active
 	if type(active) == "table" and time() - (active.leftTime or active.start) < 4 * 3600 then
 		Dungeon.run = active
-		active.party, active.bosses = active.party or {}, active.bosses or {}
+		active.party, active.bosses, active.drops = active.party or {}, active.bosses or {}, active.drops or {}
+		active.services = active.services or { given = {}, portals = 0, tips = 0 }
+		for _, m in pairs(active.party) do m.chat, m.hist, m.need = m.chat or {}, m.hist or {}, m.need or 0 end
 	else
 		saved().active = nil
 	end
@@ -301,42 +674,98 @@ function Dungeon:OnLogin()
 	ME:On("ZONE_CHANGED_NEW_AREA", function() C_Timer.After(1, check) end)
 	C_Timer.NewTicker(15, function()
 		local run = Dungeon.run
-		if run and run.leftAt and time() - run.leftTime > GRACE then finish() end
+		if run and run.leftTime and time() - run.leftTime > GRACE then finish() end
 	end)
+	ME:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID)
+		if unit == "player" and Dungeon.run then learnZone(ME.Plain(castGUID)) end
+	end)
+	-- "<Dungeon> has been reset." while you stand outside ends the run.
+	ME:On("CHAT_MSG_SYSTEM", function(text)
+		local run = Dungeon.run
+		local fmt = G("INSTANCE_RESET_SUCCESS")
+		if not run or not run.leftTime or type(text) ~= "string" or ME.issecret(text) or type(fmt) ~= "string" then return end
+		local p = toPattern(fmt)
+		if p and text:match(p) then finish() end
+	end)
+
 	ME:Listen("LOOTED_ITEM", function(link, qty, info, total)
 		local run = Dungeon.run
 		if not run then return end
 		run.mine = run.mine + total
-		local m = member(run, "You")
-		m.value, m.count = m.value + total, m.count + qty
-		if info.quality >= 2 or total >= 5000 then m.items[#m.items + 1] = { link = link, qty = qty, value = total } end
+		run.mineCount = (run.mineCount or 0) + qty
+		local m = member(run, YOU)
+		local roll = m.wonRolls and m.wonRolls[link]
+		if roll then m.wonRolls[link] = nil end
+		if roll or info.quality >= 2 or total >= 5000 then
+			m.items[#m.items + 1] = { link = link, qty = qty, value = total, state = roll and roll.state, roll = roll and roll.roll, boss = roll and roll.boss }
+		end
 	end)
 	ME:On("CHAT_MSG_LOOT", function(text)
 		if not Dungeon.run or ME.Loot.ParseItem(text) then return end -- your own loot comes through LOOTED_ITEM
 		local who, link, qty = Dungeon.ParseOther(text)
-		if who then addLoot(who, link, qty) end
+		if who then pickup(who, link, qty) end
+	end)
+	ME:On("ENCOUNTER_LOOT_RECEIVED", function(_, _, link, qty, who)
+		link, who = ME.Plain(link), ME.Plain(who)
+		if not Dungeon.run or not link or not who then return end
+		if keyOf(who) == keyOf(ME.Plain(UnitName("player")) or "") then return end
+		pickup(who, link, ME.Plain(qty) or 1)
+	end)
+	ME:On("LOOT_HISTORY_UPDATE_DROP", onDrop)
+	ME:On("PLAYER_REGEN_ENABLED", function()
+		if Dungeon.run and Dungeon.run.rescan then C_Timer.After(1, function() Dungeon:Rescan() end) end
 	end)
 	ME:On("CHAT_MSG_MONEY", function(text)
 		if Dungeon.run then Dungeon.run.coin = Dungeon.run.coin + ME.Loot.ParseMoney(text) end
 	end)
-	ME:Listen("XP_FEED", function(amount, kind)
-		local run = Dungeon.run
-		if not run then return end
-		run.xp = run.xp + (tonumber(amount) or 0)
-		if kind == "kill" then run.kills = run.kills + 1 end
+	ME:Listen("XP_FEED", function(amount)
+		if Dungeon.run then Dungeon.run.xp = Dungeon.run.xp + (tonumber(amount) or 0) end
 	end)
+	ME:Listen("FARM_KILL", function() if Dungeon.run then Dungeon.run.kills = Dungeon.run.kills + 1 end end)
+	ME:Listen("FARM_PULL", function(p) if Dungeon.run then Dungeon.run.combat = (Dungeon.run.combat or 0) + p.dur end end)
 	ME:On("PLAYER_DEAD", function() if Dungeon.run then Dungeon.run.deaths = Dungeon.run.deaths + 1 end end)
-	local function boss(_, name)
-		local run = Dungeon.run
-		name = ME.Plain(name)
-		if not run or not name then return end
-		for _, b in ipairs(run.bosses) do if b == name then return end end
-		run.bosses[#run.bosses + 1] = name
-	end
-	ME:On("BOSS_KILL", boss)
-	ME:On("ENCOUNTER_END", function(id, name, _, _, success)
-		if ME.Plain(success) == 1 then boss(id, name) end
+	ME:On("BOSS_KILL", function(_, name) bossKilled(name) end)
+	ME:On("ENCOUNTER_END", function(_, name, _, _, success)
+		if ME.Plain(success) == 1 then bossKilled(name) end
 	end)
 	ME:On("START_LOOT_ROLL", onRoll)
+
+	-- Services.
+	ME:On("TRADE_SHOW", function()
+		if not db().services then return end
+		trade = { who = ME.Plain(UnitName("NPC")) or "Someone", items = 0, tip = 0 }
+	end)
+	ME:On("TRADE_ACCEPT_UPDATE", tradeSnapshot)
+	ME:On("TRADE_PLAYER_ITEM_CHANGED", tradeSnapshot)
+	ME:On("TRADE_MONEY_CHANGED", tradeSnapshot)
+	ME:On("TRADE_REQUEST_CANCEL", function() trade = nil end)
+	ME:On("UI_INFO_MESSAGE", function(_, text)
+		if trade and ME.Plain(text) == G("ERR_TRADE_COMPLETE") then tradeDone() end
+	end)
+	ME:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+		if unit ~= "player" or not db().services then return end
+		local name = C_Spell and C_Spell.GetSpellName and ME.Plain(ME.Try(C_Spell.GetSpellName, ME.Plain(spellID)))
+		if type(name) == "string" and name:find("^Portal") then
+			local l = ledger()
+			l.portals = l.portals + 1
+		end
+	end)
+
+	-- The repair bill after a run, for a net figure.
+	local function repair(cost)
+		local run = Dungeon.lastRun
+		if not run or run.repair or not cost or cost <= 0 or time() - (run.ended or 0) > 3600 then return end
+		run.repair = cost
+		local r = saved().runs[1]
+		if r and r.when == run.start then r.repair = cost end
+		local _, mine = Dungeon:Totals(run)
+		ME:Print(("Repair bill after %s: %s. Net for the run: %s."):format(run.name, Value.Money(cost), Value.Money(mine - cost)))
+	end
+	ME:Listen("REPAIRED", repair)
+	ME:On("MERCHANT_SHOW", function()
+		C_Timer.After(0.2, function()
+			if G("GetRepairAllCost") and ME.Bool(G("CanMerchantRepair") and CanMerchantRepair()) then repair(ME.Plain((GetRepairAllCost()))) end
+		end)
+	end)
 	C_Timer.After(2, check)
 end

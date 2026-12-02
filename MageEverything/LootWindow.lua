@@ -7,12 +7,13 @@ local Win = ME:NewModule("LootWindow")
 local FX = ME.FX
 local Value = ME.Value
 
-local ROWS, ROW_H, W = 18, 16, 460
+local ROWS, ROW_H, W = 20, 16, 520
 local TABS = { "Session", "Last kills", "Mobs", "Dungeon", "Party" }
 
 local frame, rows, tabButtons = nil, {}, {}
 local current, offset, list = 1, 0, {}
 local zoneOnly = true
+local sortBy = 1
 
 local function money(v) return Value.Money(v) end
 local function zone() return (rawget(_G, "GetZoneText") and GetZoneText()) or nil end
@@ -25,18 +26,50 @@ local build = {}
 build[1] = function(out)
 	local L, F = ME.Loot, ME.Farm
 	local s = L.session
+	local elapsed = L:Elapsed()
 	out[#out + 1] = { "Coin looted", money(s.coin) }
 	out[#out + 1] = { ("Items looted (%d)"):format(s.count), money(s.items) }
 	out[#out + 1] = { "Total", money(s.coin + s.items), 1, 0.82, 0 }
-	out[#out + 1] = { "Per hour", money(L:PerHour()), 1, 0.82, 0 }
-	out[#out + 1] = { "Session length", ME.Dungeon.Clock(L:Elapsed()) }
-	out[#out + 1] = { "Kills this session", tostring(s.kills) }
+	out[#out + 1] = { "Per hour (session)", elapsed < 120 and "warming up" or money(L:PerHour()), 1, 0.82, 0 }
+	local pace = L:Pace(900)
+	if pace then out[#out + 1] = { "Per hour (last 15 minutes)", money(pace), 1, 0.82, 0 } end
+	local goal = L:GoalLine()
+	if goal then out[#out + 1] = { goal, "", 0.6, 1, 0.6 } end
+	out[#out + 1] = { "Session length (breaks over 5 minutes not counted)", ME.Dungeon.Clock(elapsed) }
+	if (s.combat or 0) > 0 and elapsed > 0 then
+		local share = math.min(1, s.combat / elapsed)
+		out[#out + 1] = { "Time spent fighting", ("%d%%"):format(share * 100 + 0.5) }
+		if share > 0 then out[#out + 1] = { "Per hour while fighting", money((s.coin + s.items) / s.combat * 3600) } end
+	end
+	out[#out + 1] = { "Kills", tostring(s.kills) }
 	if s.kills > 0 then
 		out[#out + 1] = { "Value per kill", money((s.coin + s.items) / s.kills) }
 		out[#out + 1] = { "Kills since a green or better dropped", tostring(s.sinceGreen) }
 	end
-	local free = ME.Chores and ME.Chores.FreeSlots and ME.Chores.FreeSlots()
-	if free then out[#out + 1] = { "Free bag slots", tostring(free), free <= 2 and 1 or 1, free <= 2 and 0.4 or 1, free <= 2 and 0.3 or 1 } end
+	if (s.left or 0) > 0 then
+		out[#out + 1] = { ("Left on the ground: %d corpse%s with loot never opened"):format(s.left, s.left == 1 and "" or "s"),
+			"about " .. money(s.leftValue or 0), 1, 0.5, 0.3 }
+	end
+	local minutes, free = F:BagsFullIn()
+	if free then
+		local r, g, b = 1, 1, 1
+		if free <= 2 or (minutes and minutes < 5) then r, g, b = 1, 0.4, 0.3 end
+		out[#out + 1] = { "Free bag slots", minutes and ("%d  (full in about %d min)"):format(free, minutes + 0.5) or tostring(free), r, g, b }
+	end
+	local sizes = F:PullSizes()
+	if #sizes > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Pulls by size", "per hour of fighting", 1, 0.82, 0 }
+		local best
+		for _, b in ipairs(sizes) do if b.pulls >= 3 and b.perHour and (not best or b.perHour > best.perHour) then best = b end end
+		for _, b in ipairs(sizes) do
+			local right = (b.perHour and money(b.perHour) or "-") .. (b.xpPerHour and ("  %dk XP"):format(b.xpPerHour / 1000 + 0.5) or "")
+			local left = ("  %s: %d pull%s, %ds each%s"):format(b.label, b.pulls, b.pulls == 1 and "" or "s", b.seconds / b.pulls + 0.5,
+				b.deaths > 0 and (", %d death%s"):format(b.deaths, b.deaths == 1 and "" or "s") or "")
+			if b == best and #sizes > 1 then out[#out + 1] = { left .. "  |cff4dff66pays best|r", right, 0.6, 1, 0.6 }
+			else out[#out + 1] = { left, right } end
+		end
+	end
 	out[#out + 1] = { " " }
 	out[#out + 1] = { "Best drops", "", 1, 0.82, 0 }
 	if #s.drops == 0 then out[#out + 1] = { "  nothing yet", "", 0.6, 0.6, 0.6 } end
@@ -61,16 +94,23 @@ build[2] = function(out)
 	end
 end
 
+local SORTS = { { "gold", "gold per hour of fighting" }, { "xp", "XP per hour of fighting" }, { "kill", "value per kill" } }
+
 build[3] = function(out)
 	local F = ME.Farm
 	local z = zoneOnly and zone() or nil
-	local ranking = F:Ranking(z, 1)
-	out[#out + 1] = { z and ("Mobs in " .. z .. ", best gold per hour of fighting first") or "All mobs, best gold per hour of fighting first", "", 0.6, 0.6, 0.6 }
+	local sort = SORTS[sortBy]
+	local ranking = F:Ranking(z, 1, sort[1])
+	out[#out + 1] = { (z and ("Mobs in " .. z) or "All mobs") .. ", best " .. sort[2] .. " first. Hover one for its drops.", "", 0.6, 0.6, 0.6 }
 	if #ranking == 0 then out[#out + 1] = { "No kills recorded" .. (z and " in this zone" or "") .. " yet.", "", 0.6, 0.6, 0.6 } end
 	for i, s in ipairs(ranking) do
 		local right = money(s.perKill) .. " / kill"
 		if s.secPerKill then right = right .. ("  %ds"):format(s.secPerKill + 0.5) end
-		if s.perHour then right = right .. "  |cffffd100" .. money(s.perHour) .. " / h|r" end
+		if sort[1] == "xp" then
+			if s.xpPerHour then right = right .. ("  |cffb48cff%.1fk XP / h|r"):format(s.xpPerHour / 1000) end
+		elseif s.perHour then
+			right = right .. "  |cffffd100" .. money(s.perHour) .. " / h|r"
+		end
 		local _, r, g, b = F:Verdict(s.name)
 		out[#out + 1] = { ("%d. %s  |cff888888x%d|r"):format(i, s.name, s.kills), right, r or 1, g or 1, b or 1, mob = s.name }
 	end
@@ -82,37 +122,97 @@ build[4] = function(out)
 	if run then
 		out[#out + 1] = { D.run and "Run in progress" or "Last run", "", 1, 0.82, 0 }
 		for _, l in ipairs(D:Summary(run)) do out[#out + 1] = { "  " .. l, "" } end
-		if #run.bosses > 0 then out[#out + 1] = { "  Bosses: " .. table.concat(run.bosses, ", "), "", 0.8, 0.8, 0.8 } end
+		for _, b in ipairs(run.bosses) do
+			out[#out + 1] = { "    " .. b.name, "at " .. D.Clock(b.at), 0.8, 0.8, 0.8 }
+		end
 	else
 		out[#out + 1] = { "Enter a dungeon and the run is tracked here: time, XP, bosses, your loot and the party's.", "", 0.6, 0.6, 0.6 }
 	end
-	out[#out + 1] = { ("Instances entered in the last hour: %d"):format(D:EnteredLastHour()), "", 0.8, 0.8, 0.8 }
+	local n, wait = D:HourCount()
+	local limit = ME.db.loot.hourLimit or 5
+	out[#out + 1] = { ("Instances this hour: %d%s"):format(n, limit > 0 and (" of " .. limit) or ""),
+		wait and ("next slot frees in " .. D.Clock(wait)) or "", wait and 1 or 0.8, wait and 0.5 or 0.8, wait and 0.3 or 0.8 }
+	if run then
+		local wanted = D:Wanted(run.name)
+		if #wanted > 0 then
+			out[#out + 1] = { " " }
+			out[#out + 1] = { "Upgrades still ahead (from drops you have seen here)", "", 1, 0.82, 0 }
+			for i = 1, math.min(8, #wanted) do
+				local w = wanted[i]
+				out[#out + 1] = { ("  %s: %s  |cff4dff66+%d%%|r"):format(w.boss, w.link, w.percent + 0.5),
+					("seen %d in %d kill%s"):format(w.seen, w.kills, w.kills == 1 and "" or "s"), link = "item:" .. w.id }
+			end
+		end
+	end
 	out[#out + 1] = { " " }
 	out[#out + 1] = { "Earlier runs", "time    mine    XP", 1, 0.82, 0 }
 	local runs = ME.Farm.Data().runs or {}
 	if #runs == 0 then out[#out + 1] = { "  none yet", "", 0.6, 0.6, 0.6 } end
 	for _, r in ipairs(runs) do
 		out[#out + 1] = { ("  %s  |cff888888%s|r"):format(r.name, rawget(_G, "date") and date("%d %b", r.when) or ""),
-			("%s    %s    %d"):format(D.Clock(r.dur), money(r.mine), r.xp or 0) }
+			("%s    %s    %d"):format(D.Clock(r.dur), money(r.mine - (r.repair or 0)), r.xp or 0) }
 	end
 end
 
 build[5] = function(out)
 	local D = ME.Dungeon
+	local run = D.run or D.lastRun
 	local shares = D:Shares()
 	if #shares == 0 then
-		out[#out + 1] = { "In a dungeon, everything each party member loots is listed here with its value.", "", 0.6, 0.6, 0.6 }
-		return
-	end
-	local total = 0
-	for _, s in ipairs(shares) do total = total + s.value end
-	out[#out + 1] = { "Loot value by player (" .. ((D.run or D.lastRun).name or "run") .. ")", money(total), 1, 0.82, 0 }
-	for _, s in ipairs(shares) do
-		local pct = total > 0 and (" |cff888888%d%%|r"):format(s.value / total * 100 + 0.5) or ""
-		out[#out + 1] = { ("%s  |cff888888%d items|r"):format(s.name, s.count), money(s.value) .. pct, 0.41, 0.8, 0.94 }
-		for _, it in ipairs(s.items) do
-			out[#out + 1] = { ("    %s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link), money(it.value), link = it.link }
+		out[#out + 1] = { "In a dungeon, everything each party member gets is listed here with its value and roll.", "", 0.6, 0.6, 0.6 }
+	else
+		local total = 0
+		for _, s in ipairs(shares) do total = total + s.value end
+		out[#out + 1] = { "Loot value by player (" .. (run.name or "run") .. ")", money(total), 1, 0.82, 0 }
+		out[#out + 1] = { "  needed = won on Need (kept as an upgrade); cash = everything else", "", 0.6, 0.6, 0.6 }
+		for _, s in ipairs(shares) do
+			local pct = total > 0 and (" |cff888888%d%%|r"):format(s.value / total * 100 + 0.5) or ""
+			out[#out + 1] = { ("%s  |cff888888%d items, needed %s, cash %s|r"):format(s.name, s.count, money(s.need), money(s.cash)),
+				money(s.value) .. pct, 0.41, 0.8, 0.94 }
+			for _, it in ipairs(s.items) do
+				local how = it.state and ("  |cff888888%s%s|r"):format(D.STATE[it.state] or "", it.roll and (" " .. it.roll) or "") or ""
+				out[#out + 1] = { ("    %s%s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link, how), money(it.value), link = it.link }
+			end
 		end
+		-- An even split of the cash, against what each actually got.
+		if #shares > 1 then
+			local cash = 0
+			for _, s in ipairs(shares) do cash = cash + s.cash end
+			local even = cash / #shares
+			out[#out + 1] = { " " }
+			out[#out + 1] = { "Cash against an even split of " .. money(even) .. " each", "", 1, 0.82, 0 }
+			for _, s in ipairs(shares) do
+				local diff = s.cash - even
+				out[#out + 1] = { "  " .. s.name, (diff >= 0 and "+" or "-") .. money(math.abs(diff)), diff >= 0 and 0.5 or 1, diff >= 0 and 1 or 0.6, 0.5 }
+			end
+		end
+	end
+	local drops = D:Drops()
+	if #drops > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Rolls", "", 1, 0.82, 0 }
+		for _, d in ipairs(drops) do
+			out[#out + 1] = { ("  %s%s"):format(d.link, d.boss and ("  |cff888888" .. d.boss .. "|r") or ""),
+				d.winner and (d.winner .. " won") or "rolling", link = d.link }
+			local parts = {}
+			for _, r in ipairs(d.rolls) do
+				if r.state ~= 4 then parts[#parts + 1] = ("%s %s%s"):format(r.name, D.STATE[r.state] or "?", r.roll and (" " .. r.roll) or "") end
+			end
+			if #parts > 0 then out[#out + 1] = { "      " .. table.concat(parts, ", "), "", 0.7, 0.7, 0.7 } end
+		end
+	end
+	-- Mage services.
+	local sv = D:Services()
+	local givenTo = {}
+	for name, n in pairs(sv.given) do givenTo[#givenTo + 1] = ("%s %d"):format(name, n) end
+	local thirsty = D:Thirsty()
+	if #givenTo > 0 or sv.portals > 0 or sv.tips > 0 or #thirsty > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Mage services", "", 1, 0.82, 0 }
+		if #givenTo > 0 then out[#out + 1] = { "  Water and food handed out: " .. table.concat(givenTo, ", "), "" } end
+		if #thirsty > 0 then out[#out + 1] = { "  Mana users with nothing from you yet: " .. table.concat(thirsty, ", "), "", 1, 0.7, 0.3 } end
+		if sv.portals > 0 then out[#out + 1] = { "  Portals cast", tostring(sv.portals) } end
+		if sv.tips > 0 then out[#out + 1] = { "  Tips received", money(sv.tips) } end
 	end
 end
 
@@ -125,11 +225,15 @@ local function mobTip(self, name)
 	if not st then return end
 	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 	GameTooltip:AddLine(name, 1, 0.82, 0)
-	GameTooltip:AddDoubleLine("Kills / looted", ("%d / %d"):format(m.k, m.l), 1, 1, 1, 1, 1, 1)
+	GameTooltip:AddDoubleLine("Kills / looted / empty", ("%d / %d / %d"):format(st.kills, m.l, m.e or 0), 1, 1, 1, 1, 1, 1)
 	GameTooltip:AddDoubleLine("Coin / items", ("%s / %s"):format(money(st.coin), money(st.items)), 1, 1, 1, 1, 1, 1)
 	GameTooltip:AddDoubleLine("Per kill", money(st.perKill), 1, 1, 1, 1, 1, 1)
 	if st.secPerKill then GameTooltip:AddDoubleLine("Time per kill", ("%.0f s"):format(st.secPerKill), 1, 1, 1, 1, 1, 1) end
 	if st.perHour then GameTooltip:AddDoubleLine("Gold per hour of fighting", money(st.perHour), 1, 1, 1, 1, 0.82, 0) end
+	if st.xpPerKill then
+		GameTooltip:AddDoubleLine("XP per kill" .. (st.xpPerHour and " / per hour of fighting" or ""),
+			st.xpPerHour and ("%d / %.1fk"):format(st.xpPerKill + 0.5, st.xpPerHour / 1000) or ("%d"):format(st.xpPerKill + 0.5), 1, 1, 1, 0.7, 0.55, 1)
+	end
 	local verdict, r, g, b = F:Verdict(name)
 	if verdict then GameTooltip:AddDoubleLine("Against your other mobs", verdict, 1, 1, 1, r, g, b) end
 	local drops = F:Drops(name)
@@ -138,7 +242,12 @@ local function mobTip(self, name)
 		for i = 1, math.min(12, #drops) do
 			local d = drops[i]
 			local info = Value:Info(d.id)
-			GameTooltip:AddDoubleLine("  " .. (info and info.name or ("item " .. d.id)), ("%d%%  x%.1f"):format(d.rate * 100 + 0.5, d.avg), 1, 1, 1, 0.8, 0.8, 0.8)
+			GameTooltip:AddDoubleLine("  " .. (info and info.name or ("item " .. d.id)),
+				("%d%% |cff888888+-%d|r  x%.1f"):format(d.rate * 100 + 0.5, d.margin * 100 + 0.5, d.avg), 1, 1, 1, 0.8, 0.8, 0.8)
+			-- A long wait for something that is not a sure drop: how unlucky is it?
+			if d.odds and d.dry >= 5 and d.rate < 0.5 then
+				GameTooltip:AddDoubleLine("", ("none in the last %d (a run that long: %d%% of the time)"):format(d.dry, d.odds * 100 + 0.5), 1, 1, 1, 1, 0.6, 0.3)
+			end
 		end
 	end
 	GameTooltip:Show()
@@ -191,6 +300,8 @@ function Win:Refresh()
 	for i, b in ipairs(tabButtons) do b:SetSelected(i == current) end
 	frame.zoneBtn:SetShown(current == 3)
 	frame.zoneBtn.text:SetText(zoneOnly and "Showing: this zone" or "Showing: everywhere")
+	frame.sortBtn:SetShown(current == 3)
+	frame.sortBtn.text:SetText("Sort: " .. ({ "gold / h", "XP / h", "per kill" })[sortBy])
 	frame.resetBtn:SetShown(current == 3)
 	frame.reportBtn:SetShown(current == 4 or current == 5)
 	draw()
@@ -239,14 +350,14 @@ local function create()
 		local row = CreateFrame("Button", nil, frame)
 		row:SetSize(W - 20, ROW_H)
 		row:SetPoint("TOPLEFT", 10, -54 - (i - 1) * ROW_H)
-		row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		row.left:SetPoint("LEFT")
-		row.left:SetPoint("RIGHT", row, "RIGHT", -150, 0)
-		row.left:SetJustifyH("LEFT")
-		row.left:SetWordWrap(false)
 		row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		row.right:SetPoint("RIGHT")
 		row.right:SetJustifyH("RIGHT")
+		row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		row.left:SetPoint("LEFT")
+		row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+		row.left:SetJustifyH("LEFT")
+		row.left:SetWordWrap(false)
 		local hl = row:CreateTexture(nil, "HIGHLIGHT")
 		hl:SetAllPoints()
 		hl:SetColorTexture(1, 1, 1, 0.06)
@@ -291,6 +402,12 @@ local function create()
 		Win:Refresh()
 	end)
 	frame.zoneBtn:SetPoint("RIGHT", frame.resetBtn, "LEFT", -6, 0)
+	frame.sortBtn = footer("", 96, function()
+		sortBy = sortBy % 3 + 1
+		offset = 0
+		Win:Refresh()
+	end)
+	frame.sortBtn:SetPoint("RIGHT", frame.zoneBtn, "LEFT", -6, 0)
 	frame:Hide()
 end
 
