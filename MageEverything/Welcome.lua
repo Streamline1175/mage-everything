@@ -10,6 +10,14 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.19.0"] = {
+		"Bags tab (/mage bags): what everything you carry is worth, with a verdict for each item: Auction, Vendor, Disenchant, Equip, Old gear, No price or Keep. At a vendor, one button sells the vendor pile.",
+		"Gold tab (/mage gold): real gold in and out by source (loot, quests, vendor sales, repairs, mail and auctions, training, flights), and net worth per character. History now shows what your loot actually sold for, and gold and XP per hour by zone.",
+		"Goals: Alt-click any item (or /mage goal [item] 20) to track it, with progress in the loot feed and time to go. Right-click an item to ignore it in totals; /mage price [item] 2g sets your own price.",
+		"Wishlist: /mage wish [item], or right-click an upgrade in the Dungeon tab. You are told when it drops, reminded at the boss, and roll advice says Need.",
+		"Optional auto-greed rule (off by default): rolls Greed on lesser items that are neither an upgrade nor on your wishlist. It never rolls Need.",
+		"/mage export gives a copyable text of days, ledger, mobs, zones, runs and characters.",
+	},
 	["1.18.0"] = {
 		"Minimap button: click for a quick menu with an icon for every part of the addon, right-click for options, Shift-click for loot and gold. /mage menu opens the same menu.",
 		"Key bindings for the quick menu, options, loot window, nameplate editor, portals, herb tracker and unlocking frames (Key Bindings > AddOns > Mage Everything).",

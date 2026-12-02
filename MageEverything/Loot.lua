@@ -93,6 +93,7 @@ local function addEvent(value)
 	if value <= 0 then return end
 	local day = today()
 	day.v = day.v + value
+	ME:Fire("LOOT_VALUE", value)
 	local ev = s.events
 	ev[#ev + 1] = { time(), value }
 	local cutoff = time() - 3600
@@ -202,6 +203,16 @@ Loot.QualityColor = qualityColor
 
 local function record(link, qty, info, best, auction, vendor, source, dis)
 	local s = Loot.session
+	local id = tonumber(link:match("item:(%d+)"))
+	-- Ignored items stay out of the totals and raise no alert.
+	if id and db().ignore and db().ignore[id] then
+		Loot:Feed(info.icon, ("%s%s |cff888888ignored|r"):format(qty > 1 and (qty .. "x ") or "", link), 0)
+		ME:Fire("LOOTED_ITEM", link, qty, info, 0)
+		return
+	end
+	local have, want
+	if id and ME.Bags then have, want = ME.Bags:Looted(id, qty) end
+	local wished = id and db().wish and db().wish[id]
 	local total = best * qty
 	s.items = s.items + total
 	s.count = s.count + qty
@@ -222,6 +233,10 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 	local worth = total >= (d.minValue or 1) * 10000
 	-- BoE gear nobody has priced yet could be worth far more than vendor.
 	local unpriced = d.boe and boe and not auction
+	if wished then
+		ME.Alerts:Show("wish" .. link, info.icon, "WISHLIST ITEM!", info.name, 1, 0.5, 1, (rawget(_G, "SOUNDKIT") or {}).UI_EPICLOOT_TOAST or 31578)
+		db().wish[id] = nil -- you have it now
+	end
 	if d.alerts and (big or worth or unpriced) then
 		local r, g, b = qualityColor(info.quality)
 		local title = (qty > 1 and (qty .. "x ") or "") .. info.name
@@ -243,7 +258,7 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 		pcall(ME.SessionLog, "LOOT", ("%dx %s worth %s (%s)%s"):format(qty, info.name, Value.Money(total), from, boe and ", BoE" or ""))
 	end
 	Loot.lastIcon = info.icon
-	Loot:Feed(info.icon, ("%s%s"):format(qty > 1 and (qty .. "x ") or "", link), total)
+	Loot:Feed(info.icon, ("%s%s%s"):format(qty > 1 and (qty .. "x ") or "", link, want and (" |cff4dff66%d/%d|r"):format(have, want) or ""), total)
 	ME:Fire("LOOTED_ITEM", link, qty, info, total)
 	Loot:Refresh()
 end

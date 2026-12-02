@@ -9,7 +9,7 @@ local Win = ME:NewModule("LootWindow")
 local FX = ME.FX
 local Value = ME.Value
 
-local ROWS, ROW_H, W = 20, 17, 560
+local ROWS, ROW_H, W = 20, 17, 680
 local TABS = {
 	{ "Session", "Interface\\Icons\\INV_Misc_Coin_01" },
 	{ "Last kills", "Interface\\Icons\\Ability_Rogue_FeignDeath" },
@@ -17,6 +17,8 @@ local TABS = {
 	{ "Dungeon", "Interface\\Icons\\INV_Misc_Key_03" },
 	{ "Party", "Interface\\Icons\\INV_Misc_GroupLooking" },
 	{ "History", "Interface\\Icons\\INV_Misc_Book_09" },
+	{ "Bags", "Interface\\Icons\\INV_Misc_Bag_08" },
+	{ "Gold", "Interface\\Icons\\INV_Misc_Coin_17" },
 }
 local ICON = {
 	coin = "Interface\\Icons\\INV_Misc_Coin_02",
@@ -39,6 +41,13 @@ local function rollIcon(state)
 	return ROLL_ICON[state] and ("|T%s:14:14|t "):format(ROLL_ICON[state]) or ""
 end
 local expanded = {}  -- mob name -> its drop table is open
+local period = 1     -- Gold tab: 1 today, 2 seven days, 3 everything saved
+local PERIODS = { { 1, "today" }, { 7, "last 7 days" }, { 60, "last 60 days" } }
+local VERDICT_COLOR = { Equip = { 0.3, 1, 0.4 }, Auction = { 1, 0.82, 0 }, Disenchant = { 0.7, 0.5, 1 }, Vendor = { 0.8, 0.8, 0.8 },
+	["Old gear"] = { 0.7, 0.7, 0.7 }, ["No price"] = { 1, 0.6, 0.3 }, Keep = { 0.55, 0.55, 0.55 } }
+local VERDICT_NOTE = { Equip = "upgrades waiting in your bags", Auction = "worth listing", Disenchant = "worth more as materials",
+	Vendor = "the vendor pile", ["Old gear"] = "soulbound gear you do not wear", ["No price"] = "sellable, but never seen on the auction house",
+	Keep = "things you use, quest items, your ignore list" }
 
 local frame, rows, tabButtons = nil, {}, {}
 local current, offset, list = 1, 0, {}
@@ -108,6 +117,17 @@ build[1] = function(out)
 		local r, g, b = 1, 1, 1
 		if free <= 2 or (minutes and minutes < 5) then r, g, b = 1, 0.4, 0.3 end
 		out[#out + 1] = { "Free bag slots", minutes and ("%d  (full in about %d min)"):format(free, minutes + 0.5) or tostring(free), r, g, b, icon = ICON.bag }
+	end
+	local goals = ME.Bags:Goals()
+	if #goals > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Goals", "Alt-click an item anywhere to set one", 1, 0.82, 0 }
+		for _, gl in ipairs(goals) do
+			local right = ("%d / %d"):format(gl.have, gl.want)
+			if gl.have >= gl.want then right = right .. "  |cff4dff66done|r"
+			elseif gl.minutes then right = right .. ("  |cff888888about %s to go|r"):format(ME.Dungeon.Clock(gl.minutes * 60)) end
+			out[#out + 1] = { ("  %s%s"):format(gl.name, gl.source and ("  |cff888888" .. gl.source .. "|r") or ""), right, link = "item:" .. gl.id, icon = gl.icon, id = gl.id }
+		end
 	end
 	local sizes = F:PullSizes()
 	if #sizes > 0 then
@@ -191,11 +211,11 @@ build[4] = function(out)
 		local wanted = D:Wanted(run.name)
 		if #wanted > 0 then
 			out[#out + 1] = { " " }
-			out[#out + 1] = { "Upgrades still ahead (from drops you have seen here)", "", 1, 0.82, 0 }
+			out[#out + 1] = { "Upgrades still ahead (from drops you have seen here)", "right-click: wishlist", 1, 0.82, 0 }
 			for i = 1, math.min(8, #wanted) do
 				local w = wanted[i]
-				out[#out + 1] = { ("  %s: %s  |cff4dff66+%d%%|r"):format(w.boss, w.link, w.percent + 0.5),
-					("seen %d in %d kill%s"):format(w.seen, w.kills, w.kills == 1 and "" or "s"), link = "item:" .. w.id }
+				out[#out + 1] = { ("  %s: %s  |cff4dff66+%d%%|r%s"):format(w.boss, w.link, w.percent + 0.5, ME.db.loot.wish[w.id] and "  |cffff80ffwishlist|r" or ""),
+					("seen %d in %d kill%s"):format(w.seen, w.kills, w.kills == 1 and "" or "s"), link = "item:" .. w.id, id = w.id, wish = true }
 			end
 		end
 	end
@@ -288,6 +308,68 @@ build[6] = function(out)
 		out[#out + 1] = { " " }
 		out[#out + 1] = { "Last 7 days played", ("%s      %s      %d"):format(money(wv), ws >= 300 and money(wv / ws * 3600) or "-", wk), 1, 0.82, 0, icon = ICON.coin }
 	end
+	-- What the loot actually turned into.
+	local vendor, mail = ME.Ledger:Sold(7)
+	if vendor > 0 or mail > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Sold in the last 7 days (real gold received)", money(vendor + mail), 1, 0.82, 0 }
+		out[#out + 1] = { "  At vendors", money(vendor), icon = ICON.coin }
+		out[#out + 1] = { "  From the mailbox (auction sales)", money(mail), icon = ICON.coin }
+		out[#out + 1] = { "  Against loot valued at", money(wv), 0.7, 0.7, 0.7 }
+	end
+	local zones = ME.Ledger:Zones()
+	if #zones > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Zones (this character)", "per hour      XP / h      kills", 1, 0.82, 0 }
+		for i, z in ipairs(zones) do
+			out[#out + 1] = { ("  %d. %s  |cff888888%s|r"):format(i, z.name, ME.Dungeon.Clock(z.seconds)),
+				("%s      %.1fk      %d"):format(money(z.perHour), z.xpPerHour / 1000, z.kills), i == 1 and 0.6 or 1, 1, i == 1 and 0.6 or 1 }
+		end
+	end
+end
+
+build[7] = function(out)
+	local B = ME.Bags
+	local groups, total = B:Groups()
+	out[#out + 1] = { "Everything in your bags", money(total), 1, 0.82, 0, icon = ICON.bag }
+	out[#out + 1] = { "Right-click an item to ignore it; Alt-click to set a goal; /mage price [item] 2g sets your own price.", "", 0.6, 0.6, 0.6 }
+	if #groups == 0 then out[#out + 1] = { "  Nothing to show.", "", 0.6, 0.6, 0.6 } end
+	for _, g in ipairs(groups) do
+		local c = VERDICT_COLOR[g.verdict] or { 1, 1, 1 }
+		out[#out + 1] = { " " }
+		out[#out + 1] = { ("%s  |cff888888%s|r"):format(g.verdict, VERDICT_NOTE[g.verdict] or ""), money(g.total), c[1], c[2], c[3] }
+		for _, it in ipairs(g.items) do
+			local right = money(it.value)
+			if g.verdict == "Auction" and it.vendor > 0 then right = right .. ("  |cff888888vendor %s|r"):format(money(it.vendor * it.count))
+			elseif it.why then right = ("|cff888888%s|r  "):format(it.why) .. right end
+			out[#out + 1] = { ("    %s%s"):format(it.count > 1 and (it.count .. "x ") or "", it.link), right, link = it.link, id = it.id }
+		end
+	end
+end
+
+build[8] = function(out)
+	local Lg = ME.Ledger
+	local p = PERIODS[period]
+	local list, income, spent = Lg:Totals(p[1])
+	out[#out + 1] = { "Gold in and out, " .. p[2], "in            out", 1, 0.82, 0, icon = ICON.coin }
+	if #list == 0 then out[#out + 1] = { "  No gold has changed hands yet.", "", 0.6, 0.6, 0.6 } end
+	for _, e in ipairs(list) do
+		out[#out + 1] = { "  " .. e.category, ("%s            %s"):format(e.income > 0 and ("|cff4dff66" .. money(e.income) .. "|r") or "-",
+			e.spent > 0 and ("|cffff6655" .. money(e.spent) .. "|r") or "-") }
+	end
+	if #list > 0 then
+		local net = income - spent
+		out[#out + 1] = { "  Net", (net >= 0 and "|cff4dff66+" or "|cffff6655-") .. money(math.abs(net)) .. "|r", 1, 0.82, 0 }
+	end
+	out[#out + 1] = { " " }
+	local chars, grand = Lg:Characters()
+	out[#out + 1] = { "Net worth", "gold      bags      bank      total", 1, 0.82, 0 }
+	for _, c in ipairs(chars) do
+		out[#out + 1] = { "  " .. classed(c.name, c.class) .. (c.me and "  |cff888888(this character)|r" or ""),
+			("%s      %s      %s      %s"):format(money(c.gold), money(c.bags), c.bank and money(c.bank) or "|cff888888open the bank|r", money(c.total)),
+			atlas = c.class and ("classicon-" .. tostring(c.class):lower()) or nil }
+	end
+	if #chars > 1 then out[#out + 1] = { "  All characters", money(grand), 1, 0.82, 0 } end
 end
 
 ---------------------------------------------------------------------------
@@ -415,6 +497,11 @@ function Win:Refresh()
 	frame.sortBtn.text:SetText("Sort: " .. ({ "gold / h", "XP / h", "per kill" })[sortBy])
 	frame.resetBtn:SetShown(current == 3)
 	frame.reportBtn:SetShown(current == 4 or current == 5)
+	frame.sellBtn:SetShown(current == 7)
+	frame.sellBtn.text:SetText(ME.Bags:AtVendor() and "Sell the vendor pile" or "Vendor pile: open a vendor")
+	frame.periodBtn:SetShown(current == 8)
+	frame.periodBtn.text:SetText("Showing: " .. PERIODS[period][2])
+	frame.exportBtn:SetShown(current == 6 or current == 8)
 	draw()
 end
 
@@ -453,7 +540,7 @@ local function create()
 	title:SetText("Loot and gold")
 	local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
-	hint:SetText("Shift-click an item to link it, Ctrl-click to try it on")
+	hint:SetText("Item rows: Shift-click links, Ctrl-click tries on, Alt-click sets a goal, right-click ignores")
 	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", 2, 2)
 
@@ -495,10 +582,24 @@ local function create()
 			end
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		row:RegisterForClicks("LeftButtonUp")
-		row:SetScript("OnClick", function(self)
+		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		row:SetScript("OnClick", function(self, which)
 			local item = self.item
 			if not item then return end
+			local id = item.id or (item.link and ME.Bags.ItemID(item.link))
+			if id and which == "RightButton" then
+				if item.wish then
+					ME.db.loot.wish[id] = (not ME.db.loot.wish[id]) or nil
+				else
+					ME.Bags:ToggleIgnore(id)
+				end
+				Win:Refresh()
+				return
+			elseif id and IsAltKeyDown and IsAltKeyDown() then
+				ME.Bags:CycleGoal(id)
+				Win:Refresh()
+				return
+			end
 			if item.link and item.link:find("|H") then
 				if IsShiftKeyDown and IsShiftKeyDown() then
 					local insert = rawget(_G, "ChatEdit_InsertLink") or (rawget(_G, "ChatFrameUtil") and ChatFrameUtil.InsertLink)
@@ -546,6 +647,18 @@ local function create()
 		Win:Refresh()
 	end)
 	frame.sortBtn:SetPoint("RIGHT", frame.zoneBtn, "LEFT", -6, 0)
+	frame.sellBtn = footer("", 190, function()
+		ME.Bags:SellPile()
+		C_Timer.After(0.5, function() Win:Refresh() end)
+	end)
+	frame.sellBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+	frame.exportBtn = footer("Export", 80, function() ME.Options:ShowCopy(ME.Ledger:Export()) end)
+	frame.exportBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+	frame.periodBtn = footer("", 150, function()
+		period = period % #PERIODS + 1
+		Win:Refresh()
+	end)
+	frame.periodBtn:SetPoint("RIGHT", frame.exportBtn, "LEFT", -6, 0)
 	frame:Hide()
 end
 

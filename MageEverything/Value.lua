@@ -83,6 +83,10 @@ end
 function Value:Auction(link, info)
 	info = info or self:Info(link)
 	if info and (info.bind == 1 or info.bind == 4) then return nil end
+	-- Your own price for the item wins over any addon's.
+	local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or (type(link) == "number" and link)
+	local mine = id and ME.db and ME.db.loot and ME.db.loot.prices and ME.db.loot.prices[id]
+	if mine then return mine, "your price" end
 	local v, similar = tsmPrice(link)
 	if v then Value.lastSource = "TSM" return v, similar and "TSM, similar item" or "TSM" end
 	v = auctionatorPrice(link)

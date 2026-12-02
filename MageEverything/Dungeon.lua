@@ -406,6 +406,12 @@ local function readDrop(encounterID, info)
 		local enc = LH and LH.GetInfoForEncounter and ME.Try(LH.GetInfoForEncounter, encounterID)
 		d.boss = type(enc) == "table" and ME.Plain(enc.encounterName) or nil
 		learnDrop(run, d.boss, link)
+		local wid = tonumber(link:match("item:(%d+)"))
+		if wid and db().wish[wid] then
+			local winfo = Value:Info(link)
+			ME.Alerts:Show("wishdrop" .. id, winfo and winfo.icon, "WISHLIST ITEM DROPPED", (winfo and winfo.name or "item") .. (d.boss and ("  from " .. d.boss) or ""),
+				1, 0.5, 1, (G("SOUNDKIT") or {}).RAID_WARNING or 8959)
+		end
 	end
 	d.rolls = {}
 	local needBy
@@ -544,6 +550,8 @@ function Dungeon:RollAdvice(link)
 	if not info then return nil end
 	local c = ME.Upgrades and ME.Upgrades:Compare(link)
 	local _, auction, vendor, source, dis = Value:Best(link, info)
+	local id = tonumber(link:match("item:(%d+)"))
+	if id and db().wish and db().wish[id] then return "NEED", "On your wishlist", 1, 0.5, 1 end
 	if c and ME.Upgrades:IsUpgrade(c) then
 		local how = c.replaces and ("+%d%% over %s"):format(math.floor(c.percent + 0.5), c.replaces) or "empty slot"
 		return "NEED", "Upgrade for you: " .. how, 0.3, 1, 0.4
@@ -568,6 +576,24 @@ local function onRoll(rollID)
 	ME.Alerts:Show("roll" .. tostring(rollID), info and info.icon, verdict .. ":  " .. (info and info.name or "item"), why, r, g, b,
 		verdict == "NEED" and ((G("SOUNDKIT") or {}).RAID_WARNING or 8959) or nil)
 	ME:Print(("Roll advice for %s: %s. %s"):format(link, verdict, why))
+	-- Optional rule (off by default): Greed by itself on lesser items that
+	-- are neither an upgrade nor on the wishlist. Need is always yours to
+	-- choose. Holding Shift as the roll appears skips it.
+	local d = db()
+	if d.autoGreed and verdict == "GREED" and info and info.quality <= (d.autoGreedMax or 2)
+		and not (rawget(_G, "IsShiftKeyDown") and IsShiftKeyDown()) and G("RollOnLoot") then
+		local canGreed = true
+		if G("GetLootRollItemInfo") then
+			local r = { pcall(GetLootRollItemInfo, rollID) }
+			if r[1] and r[8] ~= nil then canGreed = ME.Bool(r[8], true) end
+		end
+		if canGreed then
+			Dungeon.autoRolled = Dungeon.autoRolled or {}
+			Dungeon.autoRolled[rollID] = true
+			pcall(RollOnLoot, rollID, 2)
+			ME:Print(("Rolled Greed on %s for you (your auto-greed rule)."):format(link))
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -742,6 +768,33 @@ function Dungeon:OnLogin()
 		if ME.Plain(success) == 1 then bossKilled(name) end
 	end)
 	ME:On("START_LOOT_ROLL", onRoll)
+	-- A bind-on-pickup item asks "are you sure": answer for our own Greed only.
+	ME:On("CONFIRM_LOOT_ROLL", function(rollID, rollType)
+		if Dungeon.autoRolled and Dungeon.autoRolled[rollID] and ME.Plain(rollType) == 2 and G("ConfirmLootRoll") then
+			pcall(ConfirmLootRoll, rollID, rollType)
+			if G("StaticPopup_Hide") then pcall(StaticPopup_Hide, "CONFIRM_LOOT_ROLL") end
+		end
+	end)
+	-- Targeting a boss that can drop something on your wishlist.
+	local told = {}
+	ME:On("PLAYER_TARGET_CHANGED", function()
+		local run = Dungeon.run
+		local name = run and ME.Plain(UnitName("target"))
+		local d = run and saved().dungeons[run.name]
+		local b = d and name and d.bosses[name]
+		if not b or told[name .. run.start] then return end
+		local parts = {}
+		for id in pairs(b.items) do
+			if db().wish[id] then
+				local info = Value:Info(id)
+				parts[#parts + 1] = info and info.name or ("item " .. id)
+			end
+		end
+		if #parts > 0 then
+			told[name .. run.start] = true
+			ME.Alerts:Show("wishboss", "Interface\\Icons\\INV_Misc_Head_Dragon_01", name:upper(), "can drop: " .. table.concat(parts, ", "), 1, 0.5, 1)
+		end
+	end)
 
 	-- Services.
 	ME:On("TRADE_SHOW", function()

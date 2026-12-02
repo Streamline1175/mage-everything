@@ -576,6 +576,7 @@ local function itemTip(tip, tipData)
 	if tip ~= GameTooltip and tip ~= G("ItemRefTooltip") then return end
 	local id = type(tipData) == "table" and ME.Plain(tipData.id)
 	if type(id) ~= "number" then return end
+	for _, line in ipairs(ME.Bags and ME.Bags:TipLines(id) or {}) do tip:AddLine("|cff69ccf0" .. line .. "|r") end
 	local src = Farm:Sources(id)
 	for i = 1, math.min(3, #src) do
 		local s = src[i]

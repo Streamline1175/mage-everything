@@ -202,6 +202,11 @@ local function define()
 	check(db.loot, "services", "Track water, food, portals and tips", "What you hand out to each player, and who has had nothing yet.")
 	check(db.loot, "tooltips", "Farm lines on tooltips", "On a mob: your kills, value per kill and a verdict. On an item: which mobs have dropped it for you and how often.")
 	slider(db.loot, "goal", "Gold goal (0 = none)", "Shows how far off it is and how long at your current pace.", 0, 1000, 5, "%dg")
+	check(db.loot, "autoGreed", "Roll Greed for me on lesser items that are not upgrades",
+		"Off by default. Only Greed, never Need; never on a wishlist item or an upgrade. Hold Shift as the roll appears to skip it.")
+	dropdown(db.loot, "autoGreedMax", "Auto-greed up to this quality", { "Common", "Uncommon (green)", "Rare (blue)" })
+	check(db.loot, "sellOldGear", "Vendor pile includes soulbound gear I do not wear",
+		"Off by default: such gear is listed as Old gear in the Bags tab and left alone.")
 	check(db.loot, "rollAdvice", "Advice when a need / greed roll starts", "Need if the item is an upgrade for you, otherwise what it sells or disenchants for. It never rolls for you.")
 	button("Open the loot window", "Session, last kills, mobs ranked by gold per hour, dungeon runs and party loot (/mage loot).",
 		function() ME.LootWindow:Toggle(1) end)
@@ -1039,6 +1044,9 @@ local function help()
 	print("  /mage loot report - send the dungeon run summary to your party")
 	print("  /mage loot goal 50 - set a gold goal (no number clears it); /mage loot reset - start the session over")
 	print("  /mage run new | undo - start a new dungeon run now / remove the last saved run")
+	print("  /mage bags - what your bags are worth and what to do with each item; /mage sell - sell the vendor pile (at a vendor)")
+	print("  /mage gold - gold in and out by source, and net worth per character; /mage export - copyable data")
+	print("  /mage goal [item] 20 | price [item] 2g50s | ignore [item] | wish [item] - Shift-click the item into the chat box")
 	print("  /mage nodes - saved herb spots (/mage nodes clear to forget them)")
 	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
@@ -1091,8 +1099,18 @@ local function slash(msg)
 		ME.Session:Show()
 	elseif msg == "menu" then
 		ME.Hub:Menu()
-	elseif msg == "loot" or msg == "gold" then
+	elseif msg == "loot" then
 		ME.LootWindow:Toggle()
+	elseif cmd == "goal" or cmd == "price" or cmd == "ignore" or cmd == "wish" then
+		ME.Bags:Command(cmd, arg)
+	elseif msg == "sell" then
+		ME.Bags:SellPile()
+	elseif msg == "loot export" or msg == "export" then
+		Options:ShowCopy(ME.Ledger:Export())
+	elseif msg == "bags" then
+		ME.LootWindow:Toggle(7)
+	elseif msg == "gold" then
+		ME.LootWindow:Toggle(8)
 	elseif msg:match("^loot goal") then
 		local g = tonumber(msg:match("^loot goal%s+(%d+)"))
 		ME.db.loot.goal = g or 0
