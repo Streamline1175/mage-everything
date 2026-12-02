@@ -191,6 +191,8 @@ local function define()
 	check(db.loot, "boe", "Loot: alert on bind-on-equip gear with no auction price yet",
 		"Green or better gear you can sell that the price addon has no data for. It may be worth far more than its vendor price.")
 	check(db.loot, "chat", "Loot: also print valuable drops in chat", nil)
+	check(db.loot, "feed", "Loot: feed of pickups above the gold bar", "Each item or coin you loot, with its icon and value, fading after a few seconds.")
+	check(db.loot, "coinIcons", "Loot window: coin icons for money", "Gold, silver and copper icons in place of g / s / c.")
 	check(db.loot, "bar", "Loot: session gold bar", "Session loot value and gold per hour. Hover for the best drops; click to print them; drag to move.")
 	slider(db.loot, "barScale", "Loot bar scale", nil, 0.6, 2, 0.05, "%.2f")
 	check(db.loot, "keepJunk", "Loot: keep grey items the auction house values", "With Sell junk on, grey items an auction addon prices well above vendor value are not sold.")
@@ -1016,7 +1018,9 @@ SlashCmdList.MAGEEVERYTHING = slash
 -- Addon compartment (minimap dropdown): left-click options, right-click portals.
 function MageEverything_OnCompartmentClick(_, button)
 	if not ME.active then return end
-	if button == "RightButton" then ME.Portals:Toggle() else Options:Open() end
+	if button == "RightButton" then ME.Portals:Toggle()
+	elseif button == "MiddleButton" or (IsShiftKeyDown and IsShiftKeyDown()) then ME.LootWindow:Toggle()
+	else Options:Open() end
 end
 
 function Options:OnLogin()

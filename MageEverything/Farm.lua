@@ -195,6 +195,7 @@ local function count(e)
 	local ses = session()
 	ses.kills, ses.sinceGreen = ses.kills + 1, ses.sinceGreen + 1
 	ME.Loot:Activity()
+	ME.Loot:CountKill()
 	if pull then
 		pull.kills = pull.kills + 1
 		e.pull = pull
@@ -227,14 +228,27 @@ local function lootCheck(guid)
 	if not ok then return end
 	hasLoot = ME.Plain(hasLoot)
 	if hasLoot == true then
-		if not k.lootable then Farm.seen.lootable = Farm.seen.lootable + 1 end
-		k.lootable = true
+		if not k.lootable then
+			Farm.seen.lootable = Farm.seen.lootable + 1
+			k.lootable = true
+			ME:Fire("FARM_UPDATED")
+		end
 	elseif hasLoot == false and not k.lootable and k.name and not k.empty then
 		k.empty = true
 		Farm.seen.empty = Farm.seen.empty + 1
 		local m = mob(k.name)
 		m.e = m.e + 1
 	end
+end
+
+-- Corpses with loot for you that are still waiting (killed in the last
+-- three minutes and not opened).
+function Farm:Unlooted()
+	local n, now = 0, GetTime()
+	for _, k in pairs(kills) do
+		if k.lootable and not k.opened and now - k.at < 180 then n = n + 1 end
+	end
+	return n
 end
 
 -- Corpses that had loot for you and were never opened: left on the ground.

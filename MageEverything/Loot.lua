@@ -42,10 +42,57 @@ function Loot:Activity()
 	s.lastAct = now
 end
 
+---------------------------------------------------------------------------
+-- Daily totals (saved per character): value, kills and seconds played
+---------------------------------------------------------------------------
+local function dayKey(offset)
+	local d = rawget(_G, "date")
+	return d and d("%Y-%m-%d", time() - (offset or 0) * 86400) or "today"
+end
+
+local function today()
+	ME.root.lootDays = ME.root.lootDays or {}
+	local key = ME.charKey or "?"
+	ME.root.lootDays[key] = ME.root.lootDays[key] or {}
+	local days = ME.root.lootDays[key]
+	local k = dayKey()
+	if not days[k] then
+		days[k] = { v = 0, k = 0, s = 0 }
+		-- Keep about two months.
+		local keys = {}
+		for name in pairs(days) do keys[#keys + 1] = name end
+		table.sort(keys)
+		for i = 1, #keys - 60 do days[keys[i]] = nil end
+	end
+	return days[k], days
+end
+
+-- Days played, newest first: { label, v, k, s }.
+function Loot:Days()
+	local _, days = today()
+	local keys = {}
+	for name in pairs(days) do keys[#keys + 1] = name end
+	table.sort(keys, function(a, b) return a > b end)
+	local out = {}
+	for i, name in ipairs(keys) do
+		local d = days[name]
+		local label = name == dayKey() and "Today" or (name == dayKey(1) and "Yesterday" or name)
+		out[i] = { label = label, v = d.v, k = d.k, s = d.s }
+	end
+	return out
+end
+
+function Loot:CountKill()
+	local d = today()
+	d.k = d.k + 1
+end
+
 local function addEvent(value)
 	local s = Loot.session
 	Loot:Activity()
 	if value <= 0 then return end
+	local day = today()
+	day.v = day.v + value
 	local ev = s.events
 	ev[#ev + 1] = { time(), value }
 	local cutoff = time() - 3600
@@ -195,6 +242,8 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 	if ME.SessionLog and (big or worth or unpriced) then
 		pcall(ME.SessionLog, "LOOT", ("%dx %s worth %s (%s)%s"):format(qty, info.name, Value.Money(total), from, boe and ", BoE" or ""))
 	end
+	Loot.lastIcon = info.icon
+	Loot:Feed(info.icon, ("%s%s"):format(qty > 1 and (qty .. "x ") or "", link), total)
 	ME:Fire("LOOTED_ITEM", link, qty, info, total)
 	Loot:Refresh()
 end
@@ -221,6 +270,7 @@ local function onMoney(text)
 	local coin = Loot.ParseMoney(text)
 	Loot.session.coin = Loot.session.coin + coin
 	addEvent(coin)
+	if coin > 0 then Loot:Feed("Interface\\Icons\\INV_Misc_Coin_02", "Coin", coin, true) end
 	Loot:Refresh()
 end
 
@@ -242,15 +292,17 @@ local function build()
 	bar:SetClampedToScreen(true)
 	ME:MakeMovable(bar, "lootbar", "Loot value", "TOPRIGHT", -220, -266)
 	bar:RegisterForDrag("LeftButton")
-	bar:RegisterForClicks("LeftButtonUp")
+	bar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	bar:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	bar:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		local p, _, rp, x, y = self:GetPoint(1)
 		if p then ME.db.pos.lootbar = { p, rp, x, y } end
 	end)
-	bar:SetScript("OnClick", function()
-		if IsShiftKeyDown and IsShiftKeyDown() then Loot:Print() elseif ME.LootWindow then ME.LootWindow:Toggle() end
+	bar:SetScript("OnClick", function(self, button)
+		if button == "RightButton" then Loot:Menu(self)
+		elseif IsShiftKeyDown and IsShiftKeyDown() then Loot:Print()
+		elseif ME.LootWindow then ME.LootWindow:Toggle() end
 	end)
 	local bg = bar:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
@@ -266,6 +318,11 @@ local function build()
 	bar.text:SetPoint("RIGHT", -4, 0)
 	bar.text:SetJustifyH("LEFT")
 	bar.text:SetWordWrap(false)
+	-- Corpses with loot you have not opened.
+	bar.warn = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	bar.warn:SetPoint("TOPRIGHT", -4, -4)
+	bar.warn:SetTextColor(1, 0.55, 0.2)
+	bar.warn.pulse = FX.Pulse(bar.warn, 1, 0.35, 0.6)
 	-- Second line: the last kill, or the dungeon run in progress.
 	bar.sub = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	bar.sub:SetPoint("BOTTOMLEFT", 4, 3)
@@ -307,7 +364,7 @@ local function build()
 			if verdict then GameTooltip:AddDoubleLine("  Against your other mobs", verdict, 0.7, 0.7, 0.7, r, g, b) end
 		end
 		GameTooltip:AddLine(Value:Describe(), 0.6, 0.6, 0.6, true)
-		GameTooltip:AddLine("Drag to move. Click for the loot window; Shift-click prints the list.", 0.6, 0.6, 0.6)
+		GameTooltip:AddLine("Drag to move. Click: loot window. Right-click: menu. Shift-click: print the list.", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -335,8 +392,131 @@ function Loot:Refresh()
 			bar.sub:SetText((ME.Farm and ME.Farm:LastLine()) or "|cff888888No kill looted yet|r")
 		end
 	end
+	bar.icon:SetTexture(self.lastIcon or "Interface\\Icons\\INV_Misc_Coin_01")
+	local unlooted = (not ME.demo and ME.Farm and ME.Farm.Unlooted) and ME.Farm:Unlooted() or 0
+	if unlooted > 0 then
+		bar.warn:SetText(("%d unlooted"):format(unlooted))
+		if not bar.warn.pulse:IsPlaying() then bar.warn.pulse:Play() end
+	else
+		bar.warn:SetText("")
+		bar.warn.pulse:Stop()
+	end
 	bar:SetScale(d.barScale or 1)
 	bar:Show()
+	-- Seconds played today, for the daily totals.
+	local elapsed = self:Elapsed()
+	local delta = elapsed - (self.lastElapsed or elapsed)
+	self.lastElapsed = elapsed
+	if delta > 0 and delta < 120 then
+		local day = today()
+		day.s = day.s + delta
+	end
+end
+
+---------------------------------------------------------------------------
+-- Loot feed: the last few pickups above the bar, each with its icon and
+-- value, fading after a few seconds.
+---------------------------------------------------------------------------
+local feed, feedLines = nil, {}
+local FEED_LINES, FEED_TIME = 6, 9
+
+local function feedDraw()
+	if not feed then return end
+	local now = GetTime()
+	local any = false
+	for i = 1, FEED_LINES do
+		local e, fs = feedLines[i], feed.lines[i]
+		if e and now - e.at < FEED_TIME then
+			local age = now - e.at
+			fs:SetText(("|T%s:14:14:0:0:64:64:5:59:5:59|t %s  |cffffd100%s|r"):format(tostring(e.icon), e.text, Value.Money(e.value)))
+			fs:SetAlpha(age > FEED_TIME - 2 and (FEED_TIME - age) / 2 or 1)
+			fs:Show()
+			any = true
+		else
+			fs:Hide()
+		end
+	end
+	feed:SetShown(any)
+end
+
+-- merge: add to the newest line when it is the same kind (coin).
+function Loot:Feed(icon, text, value, merge)
+	local d = db()
+	if not d.feed or not bar then return end
+	if not feed then
+		feed = CreateFrame("Frame", nil, bar)
+		feed:SetSize(260, FEED_LINES * 16)
+		feed:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4)
+		feed.lines = {}
+		for i = 1, FEED_LINES do
+			local fs = feed:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			fs:SetPoint("BOTTOMLEFT", feed, "BOTTOMLEFT", 2, (i - 1) * 16)
+			fs:SetShadowOffset(1, -1)
+			fs:SetJustifyH("LEFT")
+			feed.lines[i] = fs
+		end
+		C_Timer.NewTicker(0.5, feedDraw)
+	end
+	local newest = feedLines[1]
+	if merge and newest and newest.merge and GetTime() - newest.at < 6 then
+		newest.value, newest.at = newest.value + value, GetTime()
+	else
+		table.insert(feedLines, 1, { icon = icon or "Interface\\Icons\\INV_Misc_QuestionMark", text = text, value = value, at = GetTime(), merge = merge })
+		feedLines[FEED_LINES + 1] = nil
+	end
+	feedDraw()
+end
+
+---------------------------------------------------------------------------
+-- Right-click menu on the bar
+---------------------------------------------------------------------------
+local menu
+function Loot:Menu(anchor)
+	if menu and menu:IsShown() then menu:Hide() return end
+	local items = {
+		{ "Open the loot window", function() ME.LootWindow:Toggle(1) end },
+		{ "Mobs: what is worth farming", function() ME.LootWindow:Toggle(3) end },
+		{ "Report the dungeon run to the party", function() ME.Dungeon:Report() end },
+		{ "Print the best drops to chat", function() Loot:Print() end },
+		{ function() return "Loot feed: " .. (db().feed and "on" or "off") end, function() db().feed = not db().feed end },
+		{ function() return "Alerts for valuable drops: " .. (db().alerts and "on" or "off") end, function() db().alerts = not db().alerts end },
+		{ "Start a new session", function() Loot:NewSession() end },
+	}
+	if not menu then
+		menu = CreateFrame("Frame", "MageEverythingLootMenu", UIParent)
+		menu:SetFrameStrata("DIALOG")
+		menu:EnableMouse(true)
+		local bg = menu:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
+		FX.Border(menu, 1, 0.75, 0.6, 0.2, 1)
+		menu.buttons = {}
+		if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingLootMenu") end
+	end
+	for i, item in ipairs(items) do
+		local b = menu.buttons[i]
+		if not b then
+			b = CreateFrame("Button", nil, menu)
+			b:SetSize(230, 18)
+			b:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 19)
+			b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			b.text:SetPoint("LEFT", 4, 0)
+			local hl = b:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.1)
+			menu.buttons[i] = b
+		end
+		b.text:SetText(type(item[1]) == "function" and item[1]() or item[1])
+		b:SetScript("OnClick", function()
+			menu:Hide()
+			item[2]()
+			Loot:Refresh()
+		end)
+	end
+	menu:SetSize(238, #items * 19 + 8)
+	menu:ClearAllPoints()
+	menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+	menu:Show()
 end
 
 function Loot:Print()

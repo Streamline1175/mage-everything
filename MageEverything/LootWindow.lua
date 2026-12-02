@@ -1,21 +1,74 @@
 -- MageEverything: the loot window (/mage loot, or click the gold bar).
--- Tabs: Session, Last kills, Mobs, Dungeon, Party. Each tab is a list of
--- rows (text left, value right); the mouse wheel scrolls; hovering a row
--- with an item or a mob shows its tooltip.
+-- Tabs: Session, Last kills, Mobs, Dungeon, Party, History. Each tab is a
+-- list of rows (icon and text left, value right). The mouse wheel scrolls;
+-- hovering a row with an item or a mob shows its tooltip; clicking a mob
+-- opens its drop table in place; Shift-click an item to link it in chat,
+-- Ctrl-click to try it on.
 local _, ME = ...
 local Win = ME:NewModule("LootWindow")
 local FX = ME.FX
 local Value = ME.Value
 
-local ROWS, ROW_H, W = 20, 16, 520
-local TABS = { "Session", "Last kills", "Mobs", "Dungeon", "Party" }
+local ROWS, ROW_H, W = 20, 17, 560
+local TABS = {
+	{ "Session", "Interface\\Icons\\INV_Misc_Coin_01" },
+	{ "Last kills", "Interface\\Icons\\Ability_Rogue_FeignDeath" },
+	{ "Mobs", "Interface\\Icons\\INV_Misc_Head_Dragon_01" },
+	{ "Dungeon", "Interface\\Icons\\INV_Misc_Key_03" },
+	{ "Party", "Interface\\Icons\\INV_Misc_GroupLooking" },
+	{ "History", "Interface\\Icons\\INV_Misc_Book_09" },
+}
+local ICON = {
+	coin = "Interface\\Icons\\INV_Misc_Coin_02",
+	mob = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull",
+	object = "Interface\\Icons\\INV_Misc_Flower_02",
+	boss = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
+	bag = "Interface\\Icons\\INV_Misc_Bag_08",
+	clock = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+	xp = "Interface\\Icons\\Spell_Holy_MagicalSentry",
+	warn = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew",
+	water = "Interface\\Icons\\INV_Drink_07",
+	goal = "Interface\\Icons\\INV_Misc_Coin_17",
+}
+-- Need / Greed / Pass, as the game's own roll buttons.
+local ROLL_ICON = {
+	[0] = "Interface\\Buttons\\UI-GroupLoot-Dice-Up", [1] = "Interface\\Buttons\\UI-GroupLoot-Dice-Up",
+	[3] = "Interface\\Buttons\\UI-GroupLoot-Coin-Up", [5] = "Interface\\Buttons\\UI-GroupLoot-Pass-Up",
+}
+local function rollIcon(state)
+	return ROLL_ICON[state] and ("|T%s:14:14|t "):format(ROLL_ICON[state]) or ""
+end
+local expanded = {}  -- mob name -> its drop table is open
 
 local frame, rows, tabButtons = nil, {}, {}
 local current, offset, list = 1, 0, {}
 local zoneOnly = true
 local sortBy = 1
 
-local function money(v) return Value.Money(v) end
+local function money(v) return Value.Money(v, ME.db.loot.coinIcons ~= false) end
+
+-- Class-coloured player name.
+local function classed(name, class)
+	local t = rawget(_G, "RAID_CLASS_COLORS")
+	local c = class and type(t) == "table" and t[class]
+	if not c then return name end
+	return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name)
+end
+
+-- A mob's drop table as rows under it.
+local function dropRows(out, name)
+	local drops = ME.Farm:Drops(name)
+	if #drops == 0 then out[#out + 1] = { "        nothing looted from it yet", "", 0.6, 0.6, 0.6 } end
+	for i = 1, math.min(12, #drops) do
+		local d = drops[i]
+		local info = Value:Info(d.id)
+		local right = ("%d%% |cff888888+-%d|r  x%.1f"):format(d.rate * 100 + 0.5, d.margin * 100 + 0.5, d.avg)
+		if d.odds and d.dry >= 5 and d.rate < 0.5 then
+			right = ("|cffff9a4dnone in %d (%d%% luck)|r  "):format(d.dry, d.odds * 100 + 0.5) .. right
+		end
+		out[#out + 1] = { "        " .. (info and info.name or ("item " .. d.id)), right, 0.9, 0.9, 0.9, link = "item:" .. d.id, icon = info and info.icon }
+	end
+end
 local function zone() return (rawget(_G, "GetZoneText") and GetZoneText()) or nil end
 
 ---------------------------------------------------------------------------
@@ -27,34 +80,34 @@ build[1] = function(out)
 	local L, F = ME.Loot, ME.Farm
 	local s = L.session
 	local elapsed = L:Elapsed()
-	out[#out + 1] = { "Coin looted", money(s.coin) }
+	out[#out + 1] = { "Coin looted", money(s.coin), icon = ICON.coin }
 	out[#out + 1] = { ("Items looted (%d)"):format(s.count), money(s.items) }
 	out[#out + 1] = { "Total", money(s.coin + s.items), 1, 0.82, 0 }
 	out[#out + 1] = { "Per hour (session)", elapsed < 120 and "warming up" or money(L:PerHour()), 1, 0.82, 0 }
 	local pace = L:Pace(900)
 	if pace then out[#out + 1] = { "Per hour (last 15 minutes)", money(pace), 1, 0.82, 0 } end
 	local goal = L:GoalLine()
-	if goal then out[#out + 1] = { goal, "", 0.6, 1, 0.6 } end
-	out[#out + 1] = { "Session length (breaks over 5 minutes not counted)", ME.Dungeon.Clock(elapsed) }
+	if goal then out[#out + 1] = { goal, "", 0.6, 1, 0.6, icon = ICON.goal } end
+	out[#out + 1] = { "Session length (breaks over 5 minutes not counted)", ME.Dungeon.Clock(elapsed), icon = ICON.clock }
 	if (s.combat or 0) > 0 and elapsed > 0 then
 		local share = math.min(1, s.combat / elapsed)
 		out[#out + 1] = { "Time spent fighting", ("%d%%"):format(share * 100 + 0.5) }
 		if share > 0 then out[#out + 1] = { "Per hour while fighting", money((s.coin + s.items) / s.combat * 3600) } end
 	end
-	out[#out + 1] = { "Kills", tostring(s.kills) }
+	out[#out + 1] = { "Kills", tostring(s.kills), icon = ICON.mob }
 	if s.kills > 0 then
 		out[#out + 1] = { "Value per kill", money((s.coin + s.items) / s.kills) }
 		out[#out + 1] = { "Kills since a green or better dropped", tostring(s.sinceGreen) }
 	end
 	if (s.left or 0) > 0 then
 		out[#out + 1] = { ("Left on the ground: %d corpse%s with loot never opened"):format(s.left, s.left == 1 and "" or "s"),
-			"about " .. money(s.leftValue or 0), 1, 0.5, 0.3 }
+			"about " .. money(s.leftValue or 0), 1, 0.5, 0.3, icon = ICON.warn }
 	end
 	local minutes, free = F:BagsFullIn()
 	if free then
 		local r, g, b = 1, 1, 1
 		if free <= 2 or (minutes and minutes < 5) then r, g, b = 1, 0.4, 0.3 end
-		out[#out + 1] = { "Free bag slots", minutes and ("%d  (full in about %d min)"):format(free, minutes + 0.5) or tostring(free), r, g, b }
+		out[#out + 1] = { "Free bag slots", minutes and ("%d  (full in about %d min)"):format(free, minutes + 0.5) or tostring(free), r, g, b, icon = ICON.bag }
 	end
 	local sizes = F:PullSizes()
 	if #sizes > 0 then
@@ -86,8 +139,8 @@ build[2] = function(out)
 	for _, c in ipairs(F.recent) do
 		local st = F:Stats(c.name)
 		local avg = (st and st.kills >= 2) and ("  |cff888888avg %s|r"):format(money(st.perKill)) or ""
-		out[#out + 1] = { c.name, money(c.coin + c.value) .. avg, 1, 0.82, 0, mob = c.name }
-		if c.coin > 0 then out[#out + 1] = { "    coin", money(c.coin), 0.8, 0.8, 0.8 } end
+		out[#out + 1] = { c.name, money(c.coin + c.value) .. avg, 1, 0.82, 0, mob = c.name, icon = st and st.object and ICON.object or ICON.mob }
+		if c.coin > 0 then out[#out + 1] = { "    coin", money(c.coin), 0.8, 0.8, 0.8, icon = ICON.coin } end
 		for _, it in ipairs(c.items) do
 			out[#out + 1] = { ("    %s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link), money(it.value), link = it.link }
 		end
@@ -101,7 +154,7 @@ build[3] = function(out)
 	local z = zoneOnly and zone() or nil
 	local sort = SORTS[sortBy]
 	local ranking = F:Ranking(z, 1, sort[1])
-	out[#out + 1] = { (z and ("Mobs in " .. z) or "All mobs") .. ", best " .. sort[2] .. " first. Hover one for its drops.", "", 0.6, 0.6, 0.6 }
+	out[#out + 1] = { (z and ("Mobs in " .. z) or "All mobs") .. ", best " .. sort[2] .. " first. Click one for its drops.", "", 0.6, 0.6, 0.6 }
 	if #ranking == 0 then out[#out + 1] = { "No kills recorded" .. (z and " in this zone" or "") .. " yet.", "", 0.6, 0.6, 0.6 } end
 	for i, s in ipairs(ranking) do
 		local right = money(s.perKill) .. " / kill"
@@ -112,7 +165,9 @@ build[3] = function(out)
 			right = right .. "  |cffffd100" .. money(s.perHour) .. " / h|r"
 		end
 		local _, r, g, b = F:Verdict(s.name)
-		out[#out + 1] = { ("%d. %s  |cff888888x%d|r"):format(i, s.name, s.kills), right, r or 1, g or 1, b or 1, mob = s.name }
+		out[#out + 1] = { ("%d. %s  |cff888888x%d|r %s"):format(i, s.name, s.kills, expanded[s.name] and "|cff888888[-]|r" or "|cff888888[+]|r"),
+			right, r or 1, g or 1, b or 1, mob = s.name, icon = ICON.mob, expand = true }
+		if expanded[s.name] then dropRows(out, s.name) end
 	end
 end
 
@@ -123,7 +178,7 @@ build[4] = function(out)
 		out[#out + 1] = { D.run and "Run in progress" or "Last run", "", 1, 0.82, 0 }
 		for _, l in ipairs(D:Summary(run)) do out[#out + 1] = { "  " .. l, "" } end
 		for _, b in ipairs(run.bosses) do
-			out[#out + 1] = { "    " .. b.name, "at " .. D.Clock(b.at), 0.8, 0.8, 0.8 }
+			out[#out + 1] = { "    " .. b.name, "at " .. D.Clock(b.at), 0.8, 0.8, 0.8, icon = ICON.boss }
 		end
 	else
 		out[#out + 1] = { "Enter a dungeon and the run is tracked here: time, XP, bosses, your loot and the party's.", "", 0.6, 0.6, 0.6 }
@@ -131,7 +186,7 @@ build[4] = function(out)
 	local n, wait = D:HourCount()
 	local limit = ME.db.loot.hourLimit or 5
 	out[#out + 1] = { ("Instances this hour: %d%s"):format(n, limit > 0 and (" of " .. limit) or ""),
-		wait and ("next slot frees in " .. D.Clock(wait)) or "", wait and 1 or 0.8, wait and 0.5 or 0.8, wait and 0.3 or 0.8 }
+		wait and ("next slot frees in " .. D.Clock(wait)) or "", wait and 1 or 0.8, wait and 0.5 or 0.8, wait and 0.3 or 0.8, icon = ICON.clock }
 	if run then
 		local wanted = D:Wanted(run.name)
 		if #wanted > 0 then
@@ -167,10 +222,10 @@ build[5] = function(out)
 		out[#out + 1] = { "  needed = won on Need (kept as an upgrade); cash = everything else", "", 0.6, 0.6, 0.6 }
 		for _, s in ipairs(shares) do
 			local pct = total > 0 and (" |cff888888%d%%|r"):format(s.value / total * 100 + 0.5) or ""
-			out[#out + 1] = { ("%s  |cff888888%d items, needed %s, cash %s|r"):format(s.name, s.count, money(s.need), money(s.cash)),
-				money(s.value) .. pct, 0.41, 0.8, 0.94 }
+			out[#out + 1] = { ("%s  |cff888888%d items, needed %s, cash %s|r"):format(classed(s.name, s.class), s.count, money(s.need), money(s.cash)),
+				money(s.value) .. pct, 0.41, 0.8, 0.94, atlas = s.class and ("classicon-" .. s.class:lower()) or nil }
 			for _, it in ipairs(s.items) do
-				local how = it.state and ("  |cff888888%s%s|r"):format(D.STATE[it.state] or "", it.roll and (" " .. it.roll) or "") or ""
+				local how = it.state and ("  %s|cff888888%s%s|r"):format(rollIcon(it.state), D.STATE[it.state] or "", it.roll and (" " .. it.roll) or "") or ""
 				out[#out + 1] = { ("    %s%s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link, how), money(it.value), link = it.link }
 			end
 		end
@@ -196,7 +251,9 @@ build[5] = function(out)
 				d.winner and (d.winner .. " won") or "rolling", link = d.link }
 			local parts = {}
 			for _, r in ipairs(d.rolls) do
-				if r.state ~= 4 then parts[#parts + 1] = ("%s %s%s"):format(r.name, D.STATE[r.state] or "?", r.roll and (" " .. r.roll) or "") end
+				if r.state ~= 4 then
+					parts[#parts + 1] = ("%s%s %s"):format(rollIcon(r.state), classed(r.name, r.class), r.roll and tostring(r.roll) or (D.STATE[r.state] or "?"))
+				end
 			end
 			if #parts > 0 then out[#out + 1] = { "      " .. table.concat(parts, ", "), "", 0.7, 0.7, 0.7 } end
 		end
@@ -209,10 +266,27 @@ build[5] = function(out)
 	if #givenTo > 0 or sv.portals > 0 or sv.tips > 0 or #thirsty > 0 then
 		out[#out + 1] = { " " }
 		out[#out + 1] = { "Mage services", "", 1, 0.82, 0 }
-		if #givenTo > 0 then out[#out + 1] = { "  Water and food handed out: " .. table.concat(givenTo, ", "), "" } end
+		if #givenTo > 0 then out[#out + 1] = { "  Water and food handed out: " .. table.concat(givenTo, ", "), "", icon = ICON.water } end
 		if #thirsty > 0 then out[#out + 1] = { "  Mana users with nothing from you yet: " .. table.concat(thirsty, ", "), "", 1, 0.7, 0.3 } end
 		if sv.portals > 0 then out[#out + 1] = { "  Portals cast", tostring(sv.portals) } end
 		if sv.tips > 0 then out[#out + 1] = { "  Tips received", money(sv.tips) } end
+	end
+end
+
+build[6] = function(out)
+	local L = ME.Loot
+	local days = L:Days()
+	out[#out + 1] = { "Day", "value      per hour      kills", 1, 0.82, 0 }
+	if #days == 0 then out[#out + 1] = { "  Your daily totals build up here as you play.", "", 0.6, 0.6, 0.6 } end
+	local wv, wk, ws = 0, 0, 0
+	for i, d in ipairs(days) do
+		if i <= 7 then wv, wk, ws = wv + d.v, wk + d.k, ws + d.s end
+		out[#out + 1] = { "  " .. d.label, ("%s      %s      %d"):format(money(d.v), d.s >= 300 and money(d.v / d.s * 3600) or "-", d.k),
+			i == 1 and 1 or 0.85, i == 1 and 1 or 0.85, i == 1 and 1 or 0.85, icon = ICON.clock }
+	end
+	if #days > 1 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Last 7 days played", ("%s      %s      %d"):format(money(wv), ws >= 300 and money(wv / ws * 3600) or "-", wk), 1, 0.82, 0, icon = ICON.coin }
 	end
 end
 
@@ -253,14 +327,25 @@ local function mobTip(self, name)
 	GameTooltip:Show()
 end
 
-local function tabButton(parent, text, width)
+local function tabButton(parent, text, width, icon)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(width, 20)
 	b.bg = b:CreateTexture(nil, "BACKGROUND")
 	b.bg:SetAllPoints()
 	b.border = FX.Border(b, 1, 0.3, 0.3, 0.4, 1)
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	b.text:SetPoint("CENTER")
+	if icon then
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(14, 14)
+		b.icon:SetPoint("LEFT", 4, 0)
+		b.icon:SetTexture(icon)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.text:SetPoint("LEFT", b.icon, "RIGHT", 3, 0)
+		b.text:SetPoint("RIGHT", -2, 0)
+		b.text:SetWordWrap(false)
+	else
+		b.text:SetPoint("CENTER")
+	end
 	b.text:SetText(text)
 	function b:SetSelected(on)
 		local t = FX.Theme()
@@ -282,7 +367,33 @@ local function draw()
 		local row, item = rows[i], list[i + offset]
 		row.item = item
 		if item then
-			row.left:SetText(item[1] or "")
+			-- Leading spaces indent the row; an icon sits before the text.
+			local text = item[1] or ""
+			local spaces = #(text:match("^ *"))
+			local indent = spaces * 4
+			local icon = item.icon
+			if not icon and not item.atlas and item.link then
+				local info = Value:Info(item.link)
+				icon = info and info.icon
+			end
+			row.icon:ClearAllPoints()
+			row.icon:SetPoint("LEFT", row, "LEFT", indent, 0)
+			if item.atlas and FX.HasAtlas(item.atlas) then
+				row.icon:SetTexCoord(0, 1, 0, 1)
+				row.icon:SetAtlas(item.atlas)
+				row.icon:Show()
+			elseif icon then
+				row.icon:SetTexture(icon)
+				if type(icon) == "string" and icon:find("Interface\\Icons") or type(icon) == "number" then row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+				else row.icon:SetTexCoord(0, 1, 0, 1) end
+				row.icon:Show()
+			else
+				row.icon:Hide()
+			end
+			row.left:ClearAllPoints()
+			row.left:SetPoint("LEFT", row, "LEFT", indent + (row.icon:IsShown() and 17 or 0), 0)
+			row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+			row.left:SetText(text:sub(spaces + 1))
 			row.right:SetText(item[2] or "")
 			row.left:SetTextColor(item[3] or 1, item[4] or 1, item[5] or 1)
 			row:Show()
@@ -332,15 +443,23 @@ local function create()
 	bg:SetAllPoints()
 	bg:SetColorTexture(0.035, 0.04, 0.085, 0.96)
 	FX.Border(frame, 1, 0.75, 0.6, 0.2, 1)
+	local logo = frame:CreateTexture(nil, "ARTWORK")
+	logo:SetSize(16, 16)
+	logo:SetPoint("TOPLEFT", 9, -6)
+	logo:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
+	logo:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	title:SetPoint("TOPLEFT", 10, -8)
+	title:SetPoint("LEFT", logo, "RIGHT", 5, 0)
 	title:SetText("Loot and gold")
+	local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
+	hint:SetText("Shift-click an item to link it, Ctrl-click to try it on")
 	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", 2, 2)
 
 	local tw = math.floor((W - 20 - (#TABS - 1) * 4) / #TABS)
-	for i, name in ipairs(TABS) do
-		local b = tabButton(frame, name, tw)
+	for i, tab in ipairs(TABS) do
+		local b = tabButton(frame, tab[1], tw, tab[2])
 		b:SetPoint("TOPLEFT", 10 + (i - 1) * (tw + 4), -28)
 		b:SetScript("OnClick", function() Win:Select(i) end)
 		tabButtons[i] = b
@@ -353,6 +472,9 @@ local function create()
 		row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		row.right:SetPoint("RIGHT")
 		row.right:SetJustifyH("RIGHT")
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(14, 14)
+		row.icon:Hide()
 		row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		row.left:SetPoint("LEFT")
 		row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
@@ -373,6 +495,22 @@ local function create()
 			end
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		row:RegisterForClicks("LeftButtonUp")
+		row:SetScript("OnClick", function(self)
+			local item = self.item
+			if not item then return end
+			if item.link and item.link:find("|H") then
+				if IsShiftKeyDown and IsShiftKeyDown() then
+					local insert = rawget(_G, "ChatEdit_InsertLink") or (rawget(_G, "ChatFrameUtil") and ChatFrameUtil.InsertLink)
+					if insert then pcall(insert, item.link) end
+				elseif IsControlKeyDown and IsControlKeyDown() and rawget(_G, "DressUpItemLink") then
+					pcall(DressUpItemLink, item.link)
+				end
+			elseif item.mob and item.expand then
+				expanded[item.mob] = not expanded[item.mob] or nil
+				Win:Refresh()
+			end
+		end)
 		rows[i] = row
 	end
 	frame:EnableMouseWheel(true)

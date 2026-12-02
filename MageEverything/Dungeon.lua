@@ -413,7 +413,9 @@ local function readDrop(encounterID, info)
 		local name, state = ME.Plain(r.playerName), ME.Plain(r.state)
 		if name and state then
 			local mine = ME.Bool(r.isSelf)
-			d.rolls[#d.rolls + 1] = { name = mine and YOU or name, state = state, roll = ME.Plain(r.roll), class = ME.Plain(r.playerClass) }
+			local class = ME.Plain(r.playerClass)
+			d.rolls[#d.rolls + 1] = { name = mine and YOU or name, state = state, roll = ME.Plain(r.roll), class = class }
+			if class then member(run, mine and YOU or name).class = class end
 			if not mine and (state == 0 or state == 1) then needBy = needBy or name end
 		end
 	end
@@ -630,7 +632,18 @@ function Dungeon:Shares(run)
 		local value = key == YOU and run.mine or m.value
 		local count = m.count
 		if key == YOU then count = run.mineCount or 0 end
-		out[#out + 1] = { name = m.name, value = value, need = m.need, cash = math.max(0, value - m.need), count = count, items = m.items }
+		local class = m.class
+		if key == YOU then class = select(2, UnitClass("player")) end
+		if not class then
+			-- Not rolled on anything yet: find them in the party by name.
+			for i = 1, 4 do
+				local n = ME.Plain(G("GetUnitName") and GetUnitName("party" .. i, true) or UnitName("party" .. i))
+				if n and keyOf(n) == key then class = ME.Plain(select(2, UnitClass("party" .. i))) break end
+			end
+			m.class = class
+		end
+		out[#out + 1] = { name = m.name, class = ME.Plain(class), value = value, need = m.need, cash = math.max(0, value - m.need), count = count,
+			items = m.items }
 	end
 	table.sort(out, function(a, b) return a.value > b.value end)
 	return out

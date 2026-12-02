@@ -10,6 +10,13 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.17.0"] = {
+		"Loot window: icons on every row (items, coin, mobs, bosses, class icons and colours for party members, the game's Need / Greed / Pass icons on rolls), icons on the tabs, and coin icons for money.",
+		"Click a mob in the Mobs tab to open its drop table in place. Shift-click any item to link it in chat; Ctrl-click to try it on.",
+		"New History tab: value, gold per hour and kills for each day you played, and the last 7 days together.",
+		"Loot feed above the gold bar: each pickup with its icon and value, fading after a few seconds. The bar's icon is your last drop.",
+		"The gold bar warns when corpses with loot are waiting (\"2 unlooted\"), and right-click opens a menu: loot window, mobs, party report, feed and alerts on / off, new session.",
+	},
 	["1.16.0"] = {
 		"Loot: the gold bar now shows your last kill (what it dropped, its value, and its average). Click it for the new loot window: Session, Last kills, Mobs, Dungeon, Party.",
 		"Every mob you farm is tracked: kills, value per kill, time per kill, gold and XP per hour of fighting, drop rates from your own loots (with how sure they are and how unlucky a dry streak is), and a good / average / poor farm verdict. Mob and item tooltips show it too.",
