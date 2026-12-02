@@ -44,6 +44,7 @@ Nodes.GameShowsObjectIcons = gameShowsObjectIcons
 
 local function enabled()
 	local db = ME.db.qol
+	if ME.Providers and ME.Providers:Yield("nodeIcons") then return false end -- OneForAll draws its own glow
 	return db.nodeFX and (db.nodeIcons or gameShowsObjectIcons())
 end
 

@@ -65,6 +65,64 @@ function P:Describe()
 end
 
 ---------------------------------------------------------------------------
+-- Stepping aside: conveniences other addons also offer
+---------------------------------------------------------------------------
+-- When OneForAll or Leatrix Plus has its own version of one of these
+-- switched on, Mage Everything's leaves the job to it, so nothing happens
+-- twice (two loot passes, two junk sales, two loot feeds, doubled sparkles,
+-- messages shown again after the other addon hid them...).
+P.FEATURES = {
+	fastLoot   = { "faster auto-loot", ofa = { "quickLoot" }, leatrix = { "FasterLooting" } },
+	autoQuest  = { "quest accept / hand-in", ofa = { "autoAccept", "autoTurnIn" }, leatrix = { "AutomateQuests" } },
+	sellJunk   = { "selling junk", ofa = { "sellJunk" }, leatrix = { "SellJunk" } },
+	autoRepair = { "repairing", ofa = { "autoRepair" }, leatrix = { "AutoRepairGear" } },
+	lootFeed   = { "the loot feed", ofa = { "lootFeed" } },
+	nodeIcons  = { "herb / ore sparkles", ofa = { "nodeGlow" } },
+	hideErrors = { "hiding error messages", ofa = { "hideErrors" }, leatrix = { "HideErrorMessages" } },
+	gossip     = { "skipping NPC chatter", ofa = { "gossipVendor", "gossipBank", "gossipTrainer", "gossipTabard", "flightMapNow" }, leatrix = { "AutomateGossip" } },
+	flight     = { "the flight timer", ofa = { "flightTimes" }, leatrix = { "ShowFlightTimes" } },
+	durability = { "the durability warning", ofa = { "durability" } },
+	bagsFull   = { "the bags-full helper", ofa = { "bagsFull" } },
+}
+
+-- The addon doing this job already, or nil.
+function P:Other(feature)
+	local f = P.FEATURES[feature]
+	if not f then return nil end
+	local ofa = G("OneForAll")
+	local qol = type(ofa) == "table" and type(ofa.QoL) == "table" and ofa.QoL
+	if qol and type(qol.Get) == "function" then
+		for _, key in ipairs(f.ofa or {}) do
+			local ok, on = pcall(qol.Get, key)
+			if ok and on then return "OneForAll" end
+		end
+	end
+	local lp = G("LeaPlusDB")
+	if type(lp) == "table" and (loaded("Leatrix_Plus") or G("LeaPlusLC")) then
+		for _, key in ipairs(f.leatrix or {}) do
+			if lp[key] == "On" then return "Leatrix Plus" end
+		end
+	end
+	return nil
+end
+
+-- True when Mage Everything's version should leave the job to another addon.
+function P:Yield(feature)
+	if ME.db and ME.db.chores and ME.db.chores.stepAside == false then return false end
+	return self:Other(feature) ~= nil
+end
+
+function P:Yielded()
+	local out = {}
+	for key, f in pairs(P.FEATURES) do
+		local other = self:Other(key)
+		if other then out[#out + 1] = ("%s (%s)"):format(f[1], other) end
+	end
+	table.sort(out)
+	return out
+end
+
+---------------------------------------------------------------------------
 -- QuestieDB: drops and vendors
 ---------------------------------------------------------------------------
 local areaNames = {}

@@ -457,7 +457,7 @@ end
 -- merge: add to the newest line when it is the same kind (coin).
 function Loot:Feed(icon, text, value, merge)
 	local d = db()
-	if not d.feed or not bar then return end
+	if not d.feed or not bar or ME.Providers:Yield("lootFeed") then return end
 	if not feed then
 		feed = CreateFrame("Frame", nil, bar)
 		feed:SetSize(260, FEED_LINES * 16)

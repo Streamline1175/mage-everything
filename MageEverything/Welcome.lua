@@ -10,6 +10,14 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.20.0"] = {
+		"Fixed: fast loot stopped working with the Auto Loot key set to None, and could retry endlessly with full bags; auto hand-in could read the reward count too early; auto-accept took repeatable and grey quests; HUD keybinds could miss higher ranks.",
+		"Reads your other addons: Questie (where items drop, who sells them), Dungeon Quest Atlas (dungeon quests and bosses), Pawn (upgrade %), Syndicator (items on all characters), What's Training? (costs), DBM (boss kills), auxForever (prices), GatherMate2 data, TomTom / Polestar (arrows). /mage diag lists what it found.",
+		"Quest marks on nameplates (sword or bag with 3/10) and a check for action buttons on old spell ranks. Both stay off while Questie, OneForAll or Nova already do the job.",
+		"Game-drawn proc icons: Fingers of Frost, Heating Up, Missile Barrage, Clearcasting and Winter's Chill with exact stacks, even in combat.",
+		"New: flight timer, durability warning, bags-full helper, skip NPC chatter, hide red error spam, arrow to the nearest useful herb or a reagent vendor. Gear scoring counts Frost damage and changes with your level.",
+		"Anything OneForAll or Leatrix Plus already does (fast loot, quests, junk, repair, loot feed, node glow, error hiding...) is left to it, so nothing happens twice.",
+	},
 	["1.19.0"] = {
 		"Bags tab (/mage bags): what everything you carry is worth, with a verdict for each item: Auction, Vendor, Disenchant, Equip, Old gear, No price or Keep. At a vendor, one button sells the vendor pile.",
 		"Gold tab (/mage gold): real gold in and out by source (loot, quests, vendor sales, repairs, mail and auctions, training, flights), and net worth per character. History now shows what your loot actually sold for, and gold and XP per hour by zone.",

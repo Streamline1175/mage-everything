@@ -13,7 +13,7 @@ end
 function QoL:OnLogin()
 	ME:On("MERCHANT_SHOW", function()
 		local db = ME.db.qol
-		if db.sellJunk and C_MerchantFrame and C_MerchantFrame.SellAllJunkItems then
+		if db.sellJunk and not ME.Providers:Yield("sellJunk") and C_MerchantFrame and C_MerchantFrame.SellAllJunkItems then
 			-- Grey items an auction addon prices well are kept back.
 			local keep = (ME.db.loot.keepJunk and ME.Loot) and ME.Loot:ValuableJunk() or {}
 			local C_Container = rawget(_G, "C_Container")
@@ -41,7 +41,7 @@ function QoL:OnLogin()
 				end
 			end
 		end
-		if db.autoRepair and CanMerchantRepair and ME.Bool(CanMerchantRepair()) then
+		if db.autoRepair and not ME.Providers:Yield("autoRepair") and CanMerchantRepair and ME.Bool(CanMerchantRepair()) then
 			local cost, canRepair = GetRepairAllCost()
 			if canRepair and cost and cost > 0 and cost <= (GetMoney() or 0) then
 				RepairAllItems()
@@ -76,6 +76,9 @@ function QoL:ApplyNodeIcons()
 		ME:AfterCombat(function() QoL:ApplyNodeIcons() end)
 		return
 	end
+	-- OneForAll's node glow manages the same game settings and its own
+	-- sparkles: leave both to it while it is on.
+	if db.nodeIcons and ME.Providers:Yield("nodeIcons") then return end
 	if db.nodeIcons then
 		if not db.savedNodeCVars then
 			db.savedNodeCVars = {}

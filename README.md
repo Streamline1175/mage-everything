@@ -45,7 +45,10 @@ Restart the game (or `/reload`). The addon only activates on a Mage.
 | **Bags and selling** | `/mage bags`: every stack you carry with its value and a verdict. **Auction** (beats its vendor price by a margin), **Vendor** (junk, and things the auction house pays no better for), **Disenchant** (materials worth more), **Equip** (an upgrade sitting in your bags), **Old gear** (soulbound gear you do not wear), **No price** (sellable but never seen on the auction house) or **Keep** (things you use, quest items, your goals and ignore list). At a vendor, "Sell the vendor pile" sells exactly the Vendor group (Old gear too, if you turn that on). Right-click an item to ignore it (left out of loot totals, never sold for you); `/mage price [item] 2g50s` sets your own price when the auction data is wrong. **Goals**: Alt-click an item or `/mage goal [item] 20`; progress shows in the loot feed, the Session tab gives time to go at the rate you are finding it and the mob it drops from most. |
 | **Gold ledger** | `/mage gold`: every change in your gold filed by what you were doing: loot, quests, vendor sales, vendor purchases, repairs, mail and auctions, auction house fees and purchases, training, flights, trades. Today, 7 days or 60 days. History shows what your loot actually sold for (vendor sales plus gold taken from the mailbox) beside its estimated value, and gold and XP per hour for each zone. **Net worth** per character: gold, bags and bank (the bank is counted when you open it). `/mage export` gives a copyable text of all of it. |
 | **Dungeons and groups** | A run is tracked from the moment you enter: time, share of it spent fighting, XP, kills, deaths, bosses with split times against your average, your coin and loot value, and what each party member got. A reset starts a new run (noticed from the instance's id or the game's reset message); running back in after a wipe continues the same one. At the end: a summary, a comparison with your earlier runs of that dungeon and with your open-world rate, and the repair bill taken off at the next vendor. **Rolls** come from the game's loot history: who chose Need or Greed, the numbers, the winner and the boss. Loot value per player is split into "needed" (won on Need) and "cash", shown against an even split. **Roll advice** when a roll starts (Need for an upgrade, otherwise what it sells or disenchants for; it never rolls for you). **Boss loot is learned from your own runs**: the window lists upgrades still ahead and how often you have seen them drop. The **instances-per-hour limit** is counted from when you leave each one, with a warning one short of the limit and when the next slot frees. **Wishlist**: `/mage wish [item]` or right-click an upgrade in the Dungeon tab; you are told when it drops, reminded when you target its boss, and roll advice says Need. An optional rule (off by default) rolls Greed for you on lesser items that are neither an upgrade nor on the wishlist; it never rolls Need. **Mage services**: water and food handed out per player, portals, tips, and which mana users have had nothing yet. `/mage loot report` posts the run summary to your party; `/mage run new` and `/mage run undo` correct the run list. |
-| **Gear upgrades** | Scores gear a mage can wear (cloth, cloaks, jewellery, off-hands, staves, wands, daggers, one-handed swords) from its stats with weights for your spec, and compares it with what is equipped: a banner when you loot an upgrade, the best pick named among quest reward choices, and a line on item tooltips. "Use:" and "Equip:" effects are not in an item's stats, so trinkets and proc items are not judged. |
+| **Quest marks and ranks** | A sword (kill) or bag (loot) with your progress ("3/10") on the nameplates of mobs you need, read from the game's own unit tooltip (Questie's data as a second source); off in dungeons, where the game hides it. After training, a small window lists action buttons still on an old spell rank with "Update all"; "Keep" remembers a rank you use on purpose. Both have Auto / Always / Off. `/mage ranks` checks now. |
+| **Procs drawn by the game** | Fingers of Frost, Heating Up, Missile Barrage, Clearcasting and Winter's Chill (with stacks) shown by the game's own aura display next to the HUD, so they are exact in combat while the game hides buffs from addons. |
+| **Conveniences** | Flight timer (learns each route, then counts down), durability warning, bags-full helper (offers to destroy your cheapest junk item and loot again, only on your click), skip NPC chatter at service NPCs, hide red error spam (bag-full, money and quest-log messages still show), arrows to the nearest herb that still gives skill-ups or to a reagent vendor. |
+| **Gear upgrades** | Scores gear a mage can wear (cloth, cloaks, jewellery, off-hands, staves, wands, daggers, one-handed swords) from its stats with weights for your spec that shift from Intellect and Stamina early on to spell power by 60, counting school damage (+Frost damage) for your spec, or uses Pawn's verdict when Pawn is installed, and compares it with what is equipped: a banner when you loot an upgrade, the best pick named among quest reward choices, and a line on item tooltips. "Use:" and "Equip:" effects are not in an item's stats, so trinkets and proc items are not judged. |
 | **Rare mobs** | A banner and sound when a rare, rare-elite or world boss shows up on a nameplate, as your target or under the mouse, and for the game's minimap finds where the client has them. Each is announced once every five minutes at most. |
 | **Herb spots** | Every place you pick a herb is saved (account-wide) and shown as the herb's icon on the world map and, when near, on the minimap, edged in its skill-up colour for you now. GatherMate2's herb data is shown too when that addon is installed. `/mage nodes` counts them; `/mage nodes clear` forgets them. |
 | **Group helper** | Out of combat the reminder row gains a button per party member without Arcane Intellect (mana users, or everyone) or with a curse. Once you know Remove Curse, a decurse bar in groups: one row per member, debuffs you can remove shown beside the name by the game itself (so in combat too), click a row to cast. A banner when someone in your group or a whisper asks for water, food or a portal. |
@@ -71,6 +74,25 @@ when you respec or swap dual spec. `/mage spec fire` forces one.
 
 "AoE" starts at 3 enemies in combat by default (changeable in options).
 
+### Other addons it reads
+
+Mage Everything keeps no databases of its own; when these are installed it reads them (`/mage diag` lists what it found):
+
+| Addon | What it adds |
+|---|---|
+| TradeSkillMaster, Auctionator, auxForever | Auction prices (auxForever also says how old the price is) |
+| Questie + QuestieDB | Where an item drops and who sells it (item tooltips, goals), vendor arrows, quest-mark data |
+| Dungeon Quest Atlas | Dungeon quests (in your log, not picked up, blocked) and bosses on the Dungeon tab; boss drop chances |
+| Pawn | Upgrade percentages with your Pawn scale (loot banners, quest rewards, roll advice) |
+| Syndicator | How many of a goal item you have in the bank, mail and on other characters |
+| What's Training? | What the spells at the trainer cost against your gold |
+| Deadly Boss Mods | The exact moment and name of each boss kill for dungeon splits |
+| GatherMate2 + GatherMate2_Data | Herb nodes for the nearest-herb arrow (GatherMate2 draws its own pins, so Mage Everything's stay off) |
+| TomTom or Polestar | The arrow for `/mage way herb` and `/mage way vendor` (the game's map pin otherwise) |
+| Any LibDataBroker display | A "Mage Everything" feed with your loot per hour |
+
+**No doubles.** Where another addon already does the same job, Mage Everything's version stands aside: quest marks (Questie, OneForAll), the rank check (OneForAll, Nova Spell Rank Checker), herb pins (GatherMate2), item tooltip lines (Pawn, Syndicator), and fast loot, quest automation, junk selling, repairing, the loot feed, node glow, error hiding, chatter skip, flight timer, durability and bags-full warnings when OneForAll or Leatrix Plus has its own switched on. `/mage diag` lists what was left to whom; one option turns this off.
+
 ### Getting around
 
 - **Minimap button**: click for a quick menu with an icon for every part of the addon; right-click for options; Shift-click for the loot window; drag it around the minimap. `/mage menu` opens the same menu at the mouse.
@@ -84,6 +106,8 @@ when you respec or swap dual spec. `/mage spec fire` forces one.
 /mage                 options (tabs: HUD, Reactions, Nameplates, XP, Alerts, Reminders,
                       Loot & gear, Gathering, Group, Chores)
 /mage menu            quick menu of every part (also the minimap button)
+/mage way herb | vendor   arrow to the nearest useful herb / a reagent vendor
+/mage ranks           action buttons on an old spell rank (/mage ranks reset)
 /mage unlock | lock   move the frames (drag the blue boxes; wheel resizes, right-click resets one)
                       - opening the game's Edit Mode shows the same blue boxes
                       - Shift-drag the XP bar to move it at any time

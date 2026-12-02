@@ -1,0 +1,97 @@
+-- MageEverything: proc stacks drawn by the game itself.
+--
+-- In combat the game hides your buffs from addons, so the HUD estimates
+-- Fingers of Frost, Winter's Chill and the rest. Blizzard's aura container
+-- can still show them: the addon asks for an aura by spell ID and the game
+-- draws its icon, stack count and timer, without the addon reading any
+-- hidden value. This small strip does that, next to the HUD:
+--   your buffs:   Fingers of Frost, Heating Up, Missile Barrage, Clearcasting
+--   your target:  Winter's Chill (with its stack count)
+-- Each icon only appears while the aura is up. Off with the option.
+local _, ME = ...
+local Procs = ME:NewModule("Procs")
+
+local function db() return ME.db.hud end
+
+local PLAYER = {
+	{ "fof", 400669 },   -- Fingers of Frost
+	{ "heat", 400625 },  -- Heating Up
+	{ "mb", 400589 },    -- Missile Barrage
+	{ "cc", 12536 },     -- Clearcasting
+}
+local TARGET = {
+	{ "wc", 12579 },     -- Winter's Chill
+}
+local SIZE = 30
+
+local root, containers = nil, {}
+
+local function initButton(button)
+	button:SetSize(SIZE, SIZE)
+	if button.SetMouseClickEnabled then pcall(button.SetMouseClickEnabled, button, false) end
+	local bg = button:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", -1, 1)
+	bg:SetPoint("BOTTOMRIGHT", 1, -1)
+	bg:SetColorTexture(0.41, 0.8, 0.94, 1)
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints()
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	button:SetIcon(icon)
+	local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	cd:SetAllPoints()
+	cd:SetDrawEdge(false)
+	cd:SetReverse(true)
+	button:SetDurationCooldown(cd)
+	local count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+	count:SetPoint("BOTTOMRIGHT", 2, -2)
+	button:SetApplicationCount(count)
+end
+
+-- One container per unit; one slot per spell, placed left to right.
+local function make(unit, list, filter, x0)
+	local ok, c = pcall(CreateFrame, "AuraContainer", nil, root, "CustomAuraContainerTemplate")
+	if not ok or not c then return nil end
+	local made = 0
+	for i, e in ipairs(list) do
+		local okSlot, frame = pcall(c.AddAuraSlot, c, e[1], filter, {
+			candidateFilters = { includeSpellIDs = { [e[2]] = true } },
+			initializeFrame = initButton,
+		})
+		if okSlot and frame then
+			made = made + 1
+			pcall(frame.ClearAllPoints, frame)
+			pcall(frame.SetPoint, frame, "LEFT", root, "LEFT", x0 + (i - 1) * (SIZE + 4), 0)
+		end
+	end
+	if made == 0 then return nil end
+	pcall(c.SetUnit, c, unit)
+	if c.DenyTaintedAccessWhenAurasAreSecret then pcall(c.DenyTaintedAccessWhenAurasAreSecret, c) end
+	return c
+end
+
+local function build()
+	root = CreateFrame("Frame", "MageEverythingProcs", UIParent)
+	root:SetSize(#PLAYER * (SIZE + 4) + 12 + #TARGET * (SIZE + 4), SIZE)
+	ME:MakeMovable(root, "procs", "Procs drawn by the game", "CENTER", 0, -105)
+	containers.player = make("player", PLAYER, "HELPFUL", 0)
+	containers.target = make("target", TARGET, "HARMFUL|PLAYER", #PLAYER * (SIZE + 4) + 12)
+	Procs.available = containers.player ~= nil or containers.target ~= nil
+end
+
+function Procs:ApplySettings()
+	if not root then return end
+	root:SetShown(db().gameProcs ~= false and Procs.available)
+	root:SetScale(db().scale or 1)
+end
+
+function Procs:Describe()
+	if db().gameProcs == false then return "off" end
+	return Procs.available and "on (the game draws Fingers of Frost, Heating Up, Missile Barrage, Clearcasting, Winter's Chill)"
+		or "not available on this client"
+end
+
+function Procs:OnLogin()
+	local ok, err = pcall(build)
+	if not ok then ME:Error("procs", err) Procs.available = false end
+	self:ApplySettings()
+end

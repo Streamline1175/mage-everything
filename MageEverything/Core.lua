@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.19.0"
+ME.version = "1.20.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -44,7 +44,7 @@ ME.defaults = {
 	enabled = true,
 	locked = true,
 	specOverride = "AUTO", -- AUTO / ARCANE / FIRE / FROST
-	hud = {
+	hud = { gameProcs = true,
 		enabled = true, scale = 1.0, alphaOOC = 0.55, showQueue = true, showReason = true,
 		showKeybind = true, showBars = true, showRing = true, onlyWithTarget = true,
 		aoeThreshold = 3, useBlizzardAssist = false, useWand = true, fireballFiller = false,
@@ -81,7 +81,8 @@ ME.defaults = {
 	upgrades = { enabled = true, loot = true, quest = true, tooltip = true, margin = 5, pawn = true },
 	rares = { enabled = true, sound = true, chat = true, vignettes = true, repeatAfter = 300 },
 	group = { enabled = true, intellect = true, intellectAll = false, curse = true, decurseBar = true, barScale = 1.0, requests = true },
-	chores = { fastLoot = true, bagWarn = true, bagWarnAt = 2, autoAccept = false, autoTurnIn = false },
+	chores = { fastLoot = true, bagWarn = true, bagWarnAt = 2, autoAccept = false, autoTurnIn = false, stepAside = true,
+		hideErrors = false, gossip = false, flightTimer = true, durability = true, durabilityAt = 0.2, bagsFull = true },
 	hub = { minimap = true, angle = 215 },
 	lowrank = { mode = 1, keep = {} },
 	pos = {},

@@ -48,6 +48,8 @@ local function define()
 	check(db.hud, "onlyWithTarget", "Only with an enemy targeted", "Hide suggestions when nothing hostile is targeted.")
 	slider(db.hud, "scale", "HUD scale", nil, 0.6, 2, 0.05, "%.2f")
 	slider(db.hud, "alphaOOC", "HUD opacity out of combat", nil, 0, 1, 0.05, "%.2f")
+	check(db.hud, "gameProcs", "Procs drawn by the game (exact stacks in combat)",
+		"Fingers of Frost, Heating Up, Missile Barrage, Clearcasting and Winter's Chill, drawn by the game's own aura display, so they are exact even while the game hides buffs from addons.")
 	head("Rotation")
 	check(db.hud, "useWand", "Suggest the wand when out of mana", "Falls back to Shoot when the filler is unaffordable.")
 	check(db.hud, "frostInstant", "Frost: use Fire Blast / Ice Lance between Frost Novas",
@@ -266,8 +268,19 @@ local function define()
 	check(db.chores, "bagWarn", "Warn when bags are nearly full", nil)
 	slider(db.chores, "bagWarnAt", "Bag warning at this many free slots", nil, 0, 10, 1, "%d")
 	head("Quests")
-	check(db.chores, "autoAccept", "Accept quests automatically", "Hold Shift while talking to an NPC to skip it.")
+	check(db.chores, "autoAccept", "Accept quests automatically", "Hold Shift while talking to an NPC to skip it. Skips repeatable, daily and grey quests.")
 	check(db.chores, "autoTurnIn", "Hand in finished quests automatically", "Never picks between several rewards for you. Hold Shift to skip.")
+	head("Getting around")
+	check(db.chores, "gossip", "Skip NPC chatter at service NPCs", "A vendor, banker, trainer, flight master or innkeeper with only that to offer opens it at once. Hold Shift to talk normally.")
+	check(db.chores, "flightTimer", "Flight timer", "Times each flight route; the next time, a countdown bar shows while you fly.")
+	head("Warnings and screen")
+	check(db.chores, "durability", "Durability warning", nil)
+	slider(db.chores, "durabilityAt", "Warn when the worst item is below", nil, 0.05, 0.5, 0.05, "%.2f")
+	check(db.chores, "bagsFull", "Bags-full helper", "When loot will not fit, offers to destroy your cheapest junk item (named, with its value). Nothing is destroyed without your click.")
+	check(db.chores, "hideErrors", "Hide red error messages", "\"Spell is not ready yet\", \"Not enough mana\" and the like. Bags-full, money and quest-log messages still show.")
+	head("Other addons")
+	check(db.chores, "stepAside", "Step aside when another addon does the same job",
+		"When OneForAll or Leatrix Plus has its own fast loot, quest automation, junk selling, repair, loot feed, node glow, error hiding, chatter skip, flight timer, durability or bags-full helper switched on, Mage Everything's leaves that job to it.")
 
 	-- Shortcuts on the tabs they belong to.
 	local function at(name) for _, t in ipairs(tabs) do if t.name == name then cur = t end end end
@@ -893,6 +906,12 @@ function Options:Diagnose(quiet)
 		if ME.Providers then p("  other addons:", ME.Providers:Describe()) end
 		if ME.QuestMarks then p("  quest marks:", ME.QuestMarks:Describe()) end
 		if ME.LowRank then p("  rank check:", ME.LowRank:Describe()) end
+		if ME.Procs then p("  game-drawn procs:", ME.Procs:Describe()) end
+		if ME.Extras then p("  extras:", ME.Extras:Describe()) end
+		if ME.Providers then
+			local y = ME.Providers:Yielded()
+			p("  left to other addons:", #y > 0 and table.concat(y, ", ") or "nothing")
+		end
 		if ME.Farm and ME.Farm.Describe then p("  farm:", ME.Farm:Describe()) end
 		if ME.Dungeon then
 			local n, wait = ME.Dungeon:HourCount()
