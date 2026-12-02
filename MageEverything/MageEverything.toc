@@ -11,6 +11,7 @@
 Core.lua
 FX.lua
 Spells.lua
+Providers.lua
 Spec.lua
 State.lua
 Range.lua
@@ -41,6 +42,8 @@ Chores.lua
 Bags.lua
 Ledger.lua
 Dungeon.lua
+QuestMarks.lua
+LowRank.lua
 LootWindow.lua
 Hub.lua
 Welcome.lua

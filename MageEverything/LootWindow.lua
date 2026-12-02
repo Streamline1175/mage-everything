@@ -126,7 +126,8 @@ build[1] = function(out)
 			local right = ("%d / %d"):format(gl.have, gl.want)
 			if gl.have >= gl.want then right = right .. "  |cff4dff66done|r"
 			elseif gl.minutes then right = right .. ("  |cff888888about %s to go|r"):format(ME.Dungeon.Clock(gl.minutes * 60)) end
-			out[#out + 1] = { ("  %s%s"):format(gl.name, gl.source and ("  |cff888888" .. gl.source .. "|r") or ""), right, link = "item:" .. gl.id, icon = gl.icon, id = gl.id }
+			out[#out + 1] = { ("  %s%s%s"):format(gl.name, gl.source and ("  |cff888888" .. gl.source .. "|r") or "",
+				gl.elsewhere and ("  |cff69ccf0" .. gl.elsewhere .. "|r") or ""), right, link = "item:" .. gl.id, icon = gl.icon, id = gl.id }
 		end
 	end
 	local sizes = F:PullSizes()
@@ -202,6 +203,28 @@ build[4] = function(out)
 		end
 	else
 		out[#out + 1] = { "Enter a dungeon and the run is tracked here: time, XP, bosses, your loot and the party's.", "", 0.6, 0.6, 0.6 }
+	end
+	-- Quests and bosses of the dungeon you are in (Dungeon Quest Atlas).
+	if run and ME.Providers then
+		local quests = ME.Providers:DungeonQuests(run.name)
+		if quests and #quests > 0 then
+			out[#out + 1] = { " " }
+			out[#out + 1] = { "Quests for this dungeon", "Dungeon Quest Atlas", 1, 0.82, 0 }
+			local COLOR = { AVAILABLE = { 1, 0.82, 0 }, IN_LOG = { 0.6, 0.8, 1 }, READY = { 0.3, 1, 0.4 }, COMPLETED = { 0.5, 0.5, 0.5 }, BLOCKED = { 1, 0.45, 0.35 } }
+			local LABEL = { AVAILABLE = "not picked up", IN_LOG = "in your log", READY = "ready to hand in", COMPLETED = "done", BLOCKED = "not available yet" }
+			for _, q in ipairs(quests) do
+				local c = COLOR[q.status] or { 1, 1, 1 }
+				out[#out + 1] = { "  " .. tostring(q.title), (LABEL[q.status] or tostring(q.status)) .. (q.reason and (" (" .. q.reason .. ")") or ""), c[1], c[2], c[3] }
+			end
+		end
+		local bosses = ME.Providers:DungeonBosses(run.name)
+		if bosses and #bosses > 0 then
+			local dead = {}
+			for _, b in ipairs(run.bosses) do dead[b.name] = true end
+			local parts = {}
+			for _, b in ipairs(bosses) do parts[#parts + 1] = (dead[b.name] and "|cff666666" or "") .. b.name .. (dead[b.name] and "|r" or "") end
+			out[#out + 1] = { "  Bosses: " .. table.concat(parts, ", "), "", 0.85, 0.85, 0.85, icon = ICON.boss }
+		end
 	end
 	local n, wait = D:HourCount()
 	local limit = ME.db.loot.hourLimit or 5

@@ -73,6 +73,9 @@ local function define()
 		"A badge on the HUD for the targeted enemy: Dampen against casters, Amplify only in a group with a healer against enemies that do not cast, 'No ward' otherwise. Also prompted before a pull, and in combat against casters.")
 	check(db.reaction, "forsaken", "Reaction: Will of the Forsaken (Undead)",
 		"When you are feared, charmed or asleep and it is ready. It also leads the low-health alert then.")
+	dropdown(db.lowrank, "mode", "Old spell ranks on action bars", { "Auto (off while another rank checker is on)", "Always", "Off" },
+		"After training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
+	button("Check action bars for old ranks now", "Lists buttons on an old rank (/mage ranks).", function() ME.LowRank:Check() end)
 	head("Polymorph and wand")
 	check(db.hud, "markSheep", "Mark the remembered sheep with a moon",
 		"The 'Polymorph target and remember it' keybind also puts a moon marker on it.")
@@ -116,6 +119,8 @@ local function define()
 	check(db.plates, "range", "Nameplates: distance to each enemy",
 		"A yard band like 20-25 with the icon of the shortest-range spell you can cast from there. Orange: close (Frost Nova / cone range). Yellow: Fire Blast range. Green: casting range. Red: out of range.")
 	check(db.plates, "rangeTargetOnly", "Nameplates: distance on your target only", nil)
+	dropdown(db.plates, "questMarks", "Quest marks on nameplates", { "Auto (off while Questie / OneForAll draw them)", "Always", "Off" },
+		"A sword (kill) or bag (loot) with your progress on mobs you need for a quest. Auto stays off while Questie's nameplate icons or OneForAll's quest marks are on, so nothing is drawn twice.")
 	dropdown(db.plates, "rangeMode", "Nameplate distance shown as", { "Estimate (~23)", "Band (20-25)" },
 		"The game only tells addons which range band an enemy is in. Estimate turns that into a moving number from when it crosses each edge and how fast.")
 	head("Look  (the quick editor, /mage plates, is faster)")
@@ -200,6 +205,7 @@ local function define()
 	check(db.loot, "runs", "Track dungeon runs", "Time, XP, bosses, your loot and each party member's, with a summary at the end and a comparison with your earlier runs.")
 	slider(db.loot, "hourLimit", "Instances per hour before a warning (0 = never warn)", "Dungeons count for an hour from when you leave them. The warning comes one short of the limit.", 0, 10, 1, "%d")
 	check(db.loot, "services", "Track water, food, portals and tips", "What you hand out to each player, and who has had nothing yet.")
+	check(db.loot, "sourceTips", "Item tooltips: where it drops and who sells it", "From Questie's database and Dungeon Quest Atlas, for items you have not looted yet.")
 	check(db.loot, "tooltips", "Farm lines on tooltips", "On a mob: your kills, value per kill and a verdict. On an item: which mobs have dropped it for you and how often.")
 	slider(db.loot, "goal", "Gold goal (0 = none)", "Shows how far off it is and how long at your current pace.", 0, 1000, 5, "%dg")
 	check(db.loot, "autoGreed", "Roll Greed for me on lesser items that are not upgrades",
@@ -214,7 +220,8 @@ local function define()
 	check(db.upgrades, "enabled", "Gear upgrade alerts", "Scores cloth, jewellery, off-hands, staves, wands, daggers and swords for your spec and compares with what you wear.")
 	check(db.upgrades, "loot", "Upgrades: banner when you loot one", nil)
 	check(db.upgrades, "quest", "Upgrades: point out the best quest reward", nil)
-	check(db.upgrades, "tooltip", "Upgrades: line on item tooltips", nil)
+	check(db.upgrades, "tooltip", "Upgrades: line on item tooltips", "Left out when Pawn is installed: it writes its own.")
+	check(db.upgrades, "pawn", "Upgrades: use Pawn's verdict when installed", "Pawn's percentage with your Pawn scale replaces the addon's own score.")
 	slider(db.upgrades, "margin", "Upgrades: ignore gains under (percent)", nil, 0, 25, 1, "%d%%")
 
 	tab("Gathering")
@@ -225,6 +232,10 @@ local function define()
 	check(db.herbs, "pins", "Herb spots on the world map", "Every spot you have picked a herb at, coloured by its skill-up chance for you now.")
 	check(db.herbs, "minimapPins", "Herb spots on the minimap", nil)
 	check(db.herbs, "gatherMate", "Herb spots: include GatherMate2's data when installed", nil)
+	check(db.herbs, "pinsWithGatherMate", "Herb spots: draw mine even when GatherMate2 draws its own",
+		"Off by default: GatherMate2 already puts herb pins on both maps, so mine stay off to avoid doubles.")
+	button("Arrow to the nearest useful herb", "Nearest known herb that still gives you skill-ups (/mage way herb). Uses TomTom or Polestar when installed, the game's map pin otherwise.",
+		function() ME.HerbMap:WaypointNearest() end)
 	head("Icon over the herb or ore in front of you")
 	check(db.qol, "nodeIcons", "Show an icon over herbs and ore in front of you",
 		"Uses the game's Interact Key system (it also enables the Interact Key). Turning this off restores your previous settings.")
@@ -879,6 +890,9 @@ function Options:Diagnose(quiet)
 		p("  enemy nameplates on (needed to count enemies for AoE):", yn(off == nil and nil or not off))
 		if ME.Plates and ME.Plates.Describe then p("  nameplates:", ME.Plates:Describe()) end
 		if ME.Value then p("  prices:", ME.Value:Describe()) end
+		if ME.Providers then p("  other addons:", ME.Providers:Describe()) end
+		if ME.QuestMarks then p("  quest marks:", ME.QuestMarks:Describe()) end
+		if ME.LowRank then p("  rank check:", ME.LowRank:Describe()) end
 		if ME.Farm and ME.Farm.Describe then p("  farm:", ME.Farm:Describe()) end
 		if ME.Dungeon then
 			local n, wait = ME.Dungeon:HourCount()
@@ -1039,6 +1053,8 @@ local function help()
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
+	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
+	print("  /mage ranks - action buttons on an old spell rank (/mage ranks reset forgets the ones you kept)")
 	print("  /mage plates - quick nameplate editor with sample plates")
 	print("  /mage loot - loot window: session, last kills, mobs, dungeon runs, party loot")
 	print("  /mage loot report - send the dungeon run summary to your party")
@@ -1097,6 +1113,15 @@ local function slash(msg)
 		ME:Print("Game combat text for buffs is on: you will see '+Fingers of Frost' (and other procs) when they happen.")
 	elseif msg == "session" or msg == "log" then
 		ME.Session:Show()
+	elseif msg == "way herb" or msg == "way" then
+		ME.HerbMap:WaypointNearest()
+	elseif msg == "way vendor" then
+		ME.Providers:WaypointVendor({ 17020, 17031, 17032 }, "reagents")
+	elseif msg == "ranks" then
+		ME.LowRank:Check()
+	elseif msg == "ranks reset" then
+		ME.db.lowrank.keep = {}
+		ME:Print("Kept ranks forgotten: every old rank will be offered again.")
 	elseif msg == "menu" then
 		ME.Hub:Menu()
 	elseif msg == "loot" then

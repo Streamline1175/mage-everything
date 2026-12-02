@@ -229,7 +229,16 @@ function Bags:Goals()
 			if e.have < e.want then e.minutes = (e.want - e.have) / e.perHour * 60 end
 		end
 		local src = ME.Farm:Sources(id)
-		if src[1] then e.source = ("%s %d%%"):format(src[1].name, src[1].rate * 100 + 0.5) end
+		if src[1] then
+			e.source = ("%s %d%%"):format(src[1].name, src[1].rate * 100 + 0.5)
+		elseif ME.Providers then
+			local d = ME.Providers:Drops(id, 1)[1]
+			if d then e.source = d.name .. (d.chance and (" %d%%"):format(d.chance + 0.5) or "") end
+		end
+		-- On other characters and in the bank (Syndicator).
+		local total, where
+		if ME.Providers then total, where = ME.Providers:Owned(id) end
+		if total and total > e.have and where ~= "" then e.elsewhere = ("+%d: %s"):format(total - e.have, where) end
 		out[#out + 1] = e
 	end
 	table.sort(out, function(a, b) return a.name < b.name end)

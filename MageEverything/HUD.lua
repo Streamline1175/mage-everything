@@ -36,6 +36,13 @@ local function rebuildBinds()
 			local kind, id = ME.Try(GetActionInfo, slot)
 			local name
 			if kind == "spell" and id then
+				-- Since the late-November client builds GetActionInfo can name a
+				-- spell's first rank (Ice Armor read as Frost Armor rank 1); the
+				-- action's tooltip still carries the real spell.
+				local TI = rawget(_G, "C_TooltipInfo")
+				local tip = TI and TI.GetAction and ME.Try(TI.GetAction, slot)
+				local real = type(tip) == "table" and ME.Plain(tip.id)
+				if type(real) == "number" and real > 0 then id = real end
 				name = ME.Spells.SpellName(id)
 			elseif kind == "macro" and id and GetMacroSpell then
 				local spellID = ME.Try(GetMacroSpell, id)

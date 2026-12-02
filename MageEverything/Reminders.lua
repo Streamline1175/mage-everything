@@ -143,6 +143,18 @@ local function evaluate()
 				tip[#tip + 1] = (missing[i].isNew and "|cff55ff55New:|r " or "") .. ME.Training:Describe(missing[i])
 			end
 			if #missing > 12 then tip[#tip + 1] = ("...and %d more"):format(#missing - 12) end
+			-- What it costs, from What's Training? when installed.
+			local wt = ME.Providers and ME.Providers:Training()
+			if wt then
+				local gold = GetMoney() or 0
+				if wt.nowCost > 0 then
+					tip[#tip + 1] = ("Cost now: %s (you have %s)%s"):format(ME.Value.Money(wt.nowCost), ME.Value.Money(gold),
+						gold < wt.nowCost and "  |cffff6655short|r" or "")
+				end
+				if #wt.next > 0 then
+					tip[#tip + 1] = ("Next level: %d more, %s"):format(#wt.next, ME.Value.Money(wt.nextCost))
+				end
+			end
 			list[#list + 1] = { key = "Polymorph", label = ("Trainer (%d)"):format(#missing), info = true,
 				icon = "Interface\\Icons\\INV_Misc_Book_09", tip = tip }
 		end

@@ -65,6 +65,7 @@ function Value:Sources()
 	if type(G("TSM_API")) == "table" then list[#list + 1] = "TSM" end
 	local a = G("Auctionator")
 	if type(a) == "table" and type(a.API) == "table" then list[#list + 1] = "Auctionator" end
+	if type(G("AuxForeverAPI")) == "table" then list[#list + 1] = "auxForever" end
 	return list
 end
 
@@ -91,6 +92,12 @@ function Value:Auction(link, info)
 	if v then Value.lastSource = "TSM" return v, similar and "TSM, similar item" or "TSM" end
 	v = auctionatorPrice(link)
 	if v then Value.lastSource = "Auctionator" return v, "Auctionator" end
+	local age
+	if ME.Providers then v, age = ME.Providers:AuxPrice(link) end
+	if v then
+		Value.lastSource = "auxForever"
+		return v, (age and age > 0) and ("aux, %d day%s old"):format(age, age == 1 and "" or "s") or "aux"
+	end
 	return nil
 end
 

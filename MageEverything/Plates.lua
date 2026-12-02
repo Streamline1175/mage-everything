@@ -390,7 +390,7 @@ local function create()
 	o.casting, o.castDur, o.flashUntil, o.channel, o.look, o.isTarget = false, false, false, false, false, false
 	o.plate, o.unit, o.st = false, false, false
 	o.trailValue, o.trailPending, o.trailSnap = false, false, false
-	o.rangeState = false
+	o.rangeState, o.questMark = false, false
 
 	-- Target markers behind the bar.
 	o.glow = o:CreateTexture(nil, "BACKGROUND", nil, -2)
@@ -1524,6 +1524,7 @@ local function release(unit)
 	local o = overlays[unit]
 	if not o then return end
 	overlays[unit] = nil
+	if ME.QuestMarks then ME.QuestMarks:Hide(o) end
 	if o.plate then
 		hideDefault(o.plate, false)
 		byPlate[o.plate] = nil
@@ -1568,12 +1569,18 @@ local function attach(unit)
 	setAuras(o, unit)
 	setStates(o, unit)
 	setRange(o, unit)
+	if ME.QuestMarks then ME.QuestMarks:Paint(o, unit) end
 	-- "Is it casting?" without testing a hidden value: hidden counts as yes.
 	local function has(v) return ME.issecret(v) or v ~= nil end
 	if has(UnitCastingInfo(unit)) then castStart(o, unit, false)
 	elseif has((UnitChannelInfo or function() end)(unit)) then castStart(o, unit, true)
 	else o.cast:Hide(); o.casting = false end
 	o:Show()
+end
+
+-- Calls fn(overlay, unit) for every enemy plate shown now.
+function Plates:Each(fn)
+	for unit, o in pairs(overlays) do pcall(fn, o, unit) end
 end
 
 function Plates:RefreshAll()
@@ -1692,7 +1699,7 @@ local SAMPLES = {
 		cast = { "Shield Bash", "Interface\\Icons\\Ability_Warrior_ShieldBash", true, target = "Garrick" },
 		debuffs = { { "Interface\\Icons\\Spell_Frost_Glacier", 4, 8 } } },
 	{ name = "Defias Conjurer", level = 25, health = 1, caster = true, sheep = 23, threat = 0, focus = true, raid = 3,
-		range = { 45 },
+		range = { 45 }, quest = { "kill", "3/10" },
 		states = "|cff66ddffLOCKED 6|r" },
 	{ name = "Riverpaw Mongrel", level = 22, health = 0.12, trail = 0.3, threat = 2, finish = true, neutral = true,
 		range = { 10, 20, "FireBlast" },
@@ -1717,6 +1724,13 @@ local function fillSample(o, s, i)
 	o.frost:SetShown(s.states and s.states:find("FROZEN") and true or false)
 	o.frost:SetAlpha(0.35)
 	o.state:SetText(s.states or "")
+	if ME.QuestMarks then
+		if s.quest and ME.QuestMarks:Active() then
+			ME.QuestMarks:PaintSample(o, s.quest[1], s.quest[2])
+		else
+			ME.QuestMarks:Hide(o)
+		end
+	end
 	if d.range and s.range and not (d.rangeTargetOnly and not s.target) then
 		local key = s.range[3]
 		if key and not ME.Known(key) then key = nil end

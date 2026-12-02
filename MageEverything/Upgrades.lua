@@ -24,6 +24,10 @@ local STAT = {
 	ITEM_MOD_HIT_RATING_SHORT = "hit", ITEM_MOD_HIT_SPELL_RATING_SHORT = "hit",
 	ITEM_MOD_HASTE_RATING_SHORT = "haste", ITEM_MOD_HASTE_SPELL_RATING_SHORT = "haste",
 	ITEM_MOD_POWER_REGEN0_SHORT = "mp5", ITEM_MOD_MANA_REGENERATION_SHORT = "mp5",
+	-- Spell damage of one school: full value for the spec that casts it.
+	ITEM_MOD_FROST_DAMAGE_SHORT = "frost", ITEM_MOD_FROST_DAMAGE_DONE_SHORT = "frost", ITEM_MOD_SPELL_DAMAGE_FROST_SHORT = "frost",
+	ITEM_MOD_FIRE_DAMAGE_SHORT = "fire", ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = "fire", ITEM_MOD_SPELL_DAMAGE_FIRE_SHORT = "fire",
+	ITEM_MOD_ARCANE_DAMAGE_SHORT = "arcane", ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = "arcane", ITEM_MOD_SPELL_DAMAGE_ARCANE_SHORT = "arcane",
 	ITEM_MOD_SPELL_PENETRATION_SHORT = "pen",
 	ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "dps", RESISTANCE0_NAME = "armor",
 }
@@ -36,6 +40,26 @@ local WEIGHTS = {
 	ARCANE = { sp = 1, int = 0.65, stam = 0.35, spi = 0.3, crit = 0.55, hit = 0.8, haste = 0.5, mp5 = 0.8, pen = 0.1, armor = 0.01 },
 	NONE   = { sp = 1, int = 0.6, stam = 0.45, spi = 0.3, crit = 0.5, hit = 0.6, haste = 0.4, mp5 = 0.8, pen = 0, armor = 0.02 },
 }
+-- School damage counts as spell power for the spec that uses that school
+-- and a little for the others (a Frost mage still casts Fire Blast).
+local SCHOOL = { FROST = "frost", FIRE = "fire", ARCANE = "arcane" }
+local OFF_SCHOOL = 0.25
+
+-- Early on, Intellect, Stamina and Spirit carry a leveling mage (more mana,
+-- fewer deaths, less drinking); spell power and ratings take over towards
+-- level 60. The spec weights above are the level-60 end; below that they
+-- are blended with these.
+local LOW = { sp = 0.8, int = 0.85, stam = 0.6, spi = 0.45, crit = 0.4, hit = 0.4, haste = 0.3, mp5 = 0.9, pen = 0, armor = 0.02 }
+
+local function weights()
+	local high = WEIGHTS[ME.spec or "NONE"] or WEIGHTS.NONE
+	local t = math.max(0, math.min(1, ((UnitLevel("player") or 1) - 10) / 50))
+	local w = {}
+	for k, v in pairs(high) do w[k] = (LOW[k] or v) + (v - (LOW[k] or v)) * t end
+	return w
+end
+Up.Weights = weights
+
 -- A wand's damage matters while leveling; other weapons are stat sticks.
 local WAND_DPS = 0.6
 
@@ -63,13 +87,16 @@ function Up:Score(link, info)
 	if not (C_Item and C_Item.GetItemStats) then return 0 end
 	local ok, stats = pcall(C_Item.GetItemStats, link)
 	if not ok or type(stats) ~= "table" then return 0 end
-	local w = WEIGHTS[ME.spec or "NONE"] or WEIGHTS.NONE
+	local w = weights()
+	local mySchool = SCHOOL[ME.spec or ""]
 	local score = 0
 	for key, amount in pairs(stats) do
 		local s = STAT[key]
 		if s and type(amount) == "number" then
 			if s == "dps" then
 				if info and info.classID == 2 and info.subclassID == 19 then score = score + amount * WAND_DPS end
+			elseif s == "frost" or s == "fire" or s == "arcane" then
+				score = score + amount * (w.sp or 1) * (s == mySchool and 1 or OFF_SCHOOL)
 			else
 				score = score + amount * (w[s] or 0)
 			end
@@ -107,17 +134,33 @@ function Up:Compare(link)
 	if replaces and replaces == link then return nil end
 	local gain = score - worst
 	local level = (info.minLevel or 0) > (UnitLevel("player") or 1) and info.minLevel or nil
-	return { gain = gain, percent = worst > 0 and (gain / worst * 100) or 100, replaces = replaces, level = level,
+	local c = { gain = gain, percent = worst > 0 and (gain / worst * 100) or 100, replaces = replaces, level = level,
 		score = score, info = info }
+	-- With Pawn installed and a scale set up, its answer is used instead.
+	if db().pawn ~= false and ME.Providers then
+		local pct, scale, existing = ME.Providers:Pawn(link)
+		if pct == false then
+			c.pawn = false
+		elseif type(pct) == "number" then
+			c.pawn, c.pawnScale = pct, scale
+			c.percent = pct
+			if existing then c.replaces = existing end
+		end
+	end
+	return c
 end
 
 -- A real upgrade: better by a margin, so near-ties do not nag.
 function Up:IsUpgrade(c)
-	return c ~= nil and c.gain > 0 and (c.percent >= (db().margin or 5) or not c.replaces)
+	if c == nil then return false end
+	if c.pawn == false then return false end
+	if c.pawn then return c.percent >= (db().margin or 5) or not c.replaces end
+	return c.gain > 0 and (c.percent >= (db().margin or 5) or not c.replaces)
 end
 
 local function describe(c)
 	local s = c.replaces and ("+%d%% over %s"):format(math.floor(c.percent + 0.5), c.replaces) or "empty slot"
+	if c.pawn then s = s .. (" (Pawn: %s)"):format(c.pawnScale or "scale") end
 	if c.level then s = s .. ("  (needs level %d)"):format(c.level) end
 	return s
 end
@@ -179,6 +222,8 @@ local function tooltip(tip, data)
 	if type(link) ~= "string" or ME.issecret(link) then return end
 	local c = Up:Compare(link)
 	if not c then return end
+	-- Pawn writes its own upgrade line on item tooltips: no second one.
+	if c.pawn ~= nil then return end
 	if Up:IsUpgrade(c) then
 		tip:AddLine(("|cff4dff66Mage upgrade: %s|r"):format(describe(c)))
 	elseif c.replaces then

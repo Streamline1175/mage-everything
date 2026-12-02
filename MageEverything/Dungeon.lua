@@ -217,6 +217,15 @@ local function begin(name, map, kind, startAt)
 		ME.Alerts:Show("limit", "Interface\\Icons\\INV_Misc_PocketWatch_01", ("%d OF %d INSTANCES THIS HOUR"):format(n, limit),
 			wait and ("next slot frees in " .. clock(wait)) or "one more and you wait for a slot", 1, 0.6, 0.2)
 	end
+	-- Dungeon quests (Dungeon Quest Atlas, when installed).
+	local quests, counts
+	if ME.Providers then quests, counts = ME.Providers:DungeonQuests(name) end
+	if quests and #quests > 0 then
+		local open = (counts.AVAILABLE or 0)
+		local carry = (counts.IN_LOG or 0) + (counts.READY or 0)
+		ME:Print(("Quests here: %d in your log, %d you could have picked up first%s."):format(carry, open,
+			(counts.BLOCKED or 0) > 0 and (", %d not available yet"):format(counts.BLOCKED) or ""))
+	end
 	-- Upgrades seen here before.
 	local wanted = Dungeon:Wanted(name)
 	if #wanted > 0 then
@@ -764,6 +773,8 @@ function Dungeon:OnLogin()
 	ME:Listen("FARM_PULL", function(p) if Dungeon.run then Dungeon.run.combat = (Dungeon.run.combat or 0) + p.dur end end)
 	ME:On("PLAYER_DEAD", function() if Dungeon.run then Dungeon.run.deaths = Dungeon.run.deaths + 1 end end)
 	ME:On("BOSS_KILL", function(_, name) bossKilled(name) end)
+	-- Deadly Boss Mods knows the exact moment a boss dies (and its name).
+	ME:Listen("BOSS_KILLED", function(name) if name then bossKilled(name) end end)
 	ME:On("ENCOUNTER_END", function(_, name, _, _, success)
 		if ME.Plain(success) == 1 then bossKilled(name) end
 	end)

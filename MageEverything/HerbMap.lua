@@ -91,11 +91,30 @@ local function mainHerb(n)
 end
 
 -- Every known node on a map: your own, then GatherMate2's (marked .gm).
+-- GatherMate2 draws its own herb pins. While it is loaded, the addon's
+-- pins stay off (unless you ask for both), so nothing is drawn twice; its
+-- data is still used for the nearest-herb arrow.
+function HerbMap:GatherMateDraws()
+	return G("GatherMate2") ~= nil and type(G("GatherMate2HerbDB")) == "table"
+end
+
+local function pinsWanted(key)
+	local d = db()
+	if not d[key] then return false end
+	if HerbMap:GatherMateDraws() and not d.pinsWithGatherMate then return false end
+	return true
+end
+
 function HerbMap:NodesOn(map)
 	local out = {}
 	for _, n in ipairs(nodes()[map] or {}) do out[#out + 1] = n end
-	local gm = db().gatherMate ~= false and G("GatherMate2HerbDB")
-	local zone = type(gm) == "table" and gm[map]
+	if db().gatherMate == false then return out end
+	-- GatherMate2's own table first, then its bundled Forever data set.
+	local zone
+	for _, tname in ipairs({ "GatherMate2HerbDB", "GatherMateData2HerbDB" }) do
+		local t = G(tname)
+		if type(t) == "table" and type(t[map]) == "table" and next(t[map]) then zone = t[map] break end
+	end
 	if type(zone) == "table" then
 		local w, h = mapSize(map)
 		local addon = G("GatherMate2")
@@ -191,7 +210,7 @@ end
 function HerbMap:RefreshWorld()
 	local canvas, wm = worldCanvas()
 	for _, p in ipairs(worldPins) do p:Hide() end
-	if not canvas or not db().pins or not wm:IsShown() then return end
+	if not canvas or not pinsWanted("pins") or not wm:IsShown() then return end
 	local ok, map = pcall(wm.GetMapID, wm)
 	if not ok or not map then return end
 	local list = self:NodesOn(map)
@@ -218,7 +237,7 @@ end
 function HerbMap:RefreshMinimap()
 	for _, p in ipairs(miniPins) do p:Hide() end
 	local mm = G("Minimap")
-	if type(mm) ~= "table" or not db().minimapPins or not mm:IsVisible() then return end
+	if type(mm) ~= "table" or not pinsWanted("minimapPins") or not mm:IsVisible() then return end
 	local map, px, py = here()
 	if not map then return end
 	local list = self.cache and self.cacheMap == map and self.cache or self:NodesOn(map)
@@ -269,10 +288,58 @@ function HerbMap:Clear()
 	self:Refresh()
 end
 
+-- The nearest herb node that still gives you skill-ups (or the nearest of
+-- any kind when none does): node, its name, distance in yards.
+function HerbMap:Nearest(anyKind)
+	local map, px, py = here()
+	if not map then return nil end
+	local w, h = mapSize(map)
+	local best, bestD, bestName
+	for _, n in ipairs(self:NodesOn(map)) do
+		local id = n.id or mainHerb(n)
+		local name, _, _, r, g, b = ME.Herbs.NodeInfo(id or 0)
+		local useful = name and not (r and r < 0.6 and g < 0.6 and b < 0.7) -- grey and locked give nothing
+		if anyKind or useful then
+			local dx, dy = (n.x - px) * w, (n.y - py) * h
+			local d = math.sqrt(dx * dx + dy * dy)
+			if d > 15 and (not bestD or d < bestD) then best, bestD, bestName = n, d, name or n.name end
+		end
+	end
+	return best, bestName, bestD, map
+end
+
+-- Points the arrow (TomTom, Polestar or the game's map pin) at it.
+function HerbMap:WaypointNearest()
+	local n, name, d, map = self:Nearest()
+	if not n then n, name, d, map = self:Nearest(true) end
+	if not n then ME:Print("No herb spot known in this zone yet.") return false end
+	local ok, how = ME.Providers:Waypoint(map, n.x, n.y, name or "Herb")
+	if ok then
+		local secs = ME.Providers:TravelTime(map, n.x, n.y)
+		ME:Print(("Arrow set to %s, %d yards away%s (%s)."):format(name or "the nearest herb", d + 0.5,
+			secs and (", about %d min"):format(secs / 60 + 0.5) or "", how))
+	else
+		ME:Print("Could not set a waypoint here.")
+	end
+	return ok
+end
+
+-- GatherMate2's bundled Forever herb data loads on demand: load it once if
+-- GatherMate2 itself has not imported it yet, so the arrow has data.
+function HerbMap:LoadGatherMateData()
+	if db().gatherMate == false or InCombatLockdown() then return end
+	if type(G("GatherMateData2HerbDB")) == "table" then return end
+	local A = G("C_AddOns")
+	local load = (A and A.LoadAddOn) or G("LoadAddOn")
+	local exists = (A and A.GetAddOnInfo) and pcall(A.GetAddOnInfo, "GatherMate2_Data")
+	if load and exists then pcall(load, "GatherMate2_Data") end
+end
+
 function HerbMap:Describe()
 	local total, zones = self:Count()
 	local gm = type(G("GatherMate2HerbDB")) == "table"
-	return ("%d herb spots saved in %d zones; GatherMate2 data: %s"):format(total, zones, gm and "found" or "not installed")
+	return ("%d herb spots saved in %d zones; GatherMate2: %s%s"):format(total, zones, gm and "found" or "not installed",
+		self:GatherMateDraws() and (db().pinsWithGatherMate and ", both draw pins" or ", it draws the pins (mine stay off)") or "")
 end
 
 function HerbMap:OnLogin()
@@ -289,6 +356,7 @@ function HerbMap:OnLogin()
 		end)
 	end
 	C_Timer.NewTicker(0.25, function() HerbMap:RefreshMinimap() end)
+	C_Timer.After(15, function() HerbMap:LoadGatherMateData() end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function() HerbMap.cache = nil end)
 	ME:On("SKILL_LINES_CHANGED", function() HerbMap.cache = nil end)
 end

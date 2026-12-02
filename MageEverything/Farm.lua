@@ -583,6 +583,19 @@ local function itemTip(tip, tipData)
 		tip:AddDoubleLine((i == 1 and "|cff69ccf0Dropped for you by|r " or "    ") .. s.name,
 			("%d%%  (%d of %d)"):format(s.rate * 100 + 0.5, s.drops, s.opened), 0.85, 0.85, 0.85, 0.85, 0.85, 0.85)
 	end
+	-- Not dropped for you yet: where it drops and who sells it, from
+	-- Questie's database and Dungeon Quest Atlas (when installed).
+	if #src == 0 and ME.Providers and db().sourceTips ~= false then
+		local drops = ME.Providers:Drops(id, 2)
+		for i, d in ipairs(drops) do
+			tip:AddDoubleLine((i == 1 and "|cff69ccf0Drops from|r " or "    ") .. d.name,
+				(d.chance and ("%d%%  "):format(d.chance + 0.5) or "") .. (d.where or ""), 0.85, 0.85, 0.85, 0.7, 0.7, 0.7)
+		end
+		local vendors = ME.Providers:Vendors(id, 1)
+		if vendors[1] then
+			tip:AddDoubleLine("|cff69ccf0Sold by|r " .. vendors[1].name, vendors[1].where or "", 0.85, 0.85, 0.85, 0.7, 0.7, 0.7)
+		end
+	end
 end
 
 function Farm:OnLogin()
