@@ -1,0 +1,214 @@
+-- MageEverything: one place to reach everything.
+--   * A minimap button: left-click opens a quick menu with an icon for each
+--     part of the addon, right-click opens the options, Shift-click the
+--     loot window. Drag it around the minimap.
+--   * /mage menu opens the same menu at the mouse.
+--   * Key bindings (Key Bindings > AddOns > Mage Everything) for the menu
+--     and the main windows.
+local ADDON, ME = ...
+local Hub = ME:NewModule("Hub")
+local FX = ME.FX
+
+local function db() return ME.db.hub end
+local function G(name) return rawget(_G, name) end
+
+ME.ICON = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Icon"
+
+-- Everything the menu offers: { icon, label, what it does, hint }.
+local function entries()
+	return {
+		{ ME.ICON, "Options", function() ME.Options:Open() end, "Every setting, in tabs" },
+		{ "Interface\\Icons\\INV_Misc_Coin_01", "Loot and gold", function() ME.LootWindow:Toggle() end, "Session, last kills, mobs, dungeons, party, history" },
+		{ "Interface\\Icons\\Spell_Frost_FrostArmor02", "Nameplate editor", function() ME.PlateEditor:Toggle() end, "Styles, colours and sizes with sample plates" },
+		{ "Interface\\Icons\\Spell_Arcane_PortalDalaran", "Portals and teleports", function() ME.Portals:Toggle() end, "Left-click teleports, right-click opens a portal" },
+		{ "Interface\\Icons\\INV_Misc_Flower_02", "Herbalism tracker", function() ME.Herbs:Toggle() end, "Skill, next herb and every node" },
+		{ "Interface\\Icons\\INV_Misc_Note_01", "Session log", function() ME.Session:Show() end, "Everything since login, ready to copy" },
+		{ "Interface\\Icons\\INV_Misc_Gear_01", function() return ME.db.locked and "Unlock the frames" or "Lock the frames" end,
+			function() ME:SetLocked(not ME.db.locked) end, "Drag the blue boxes; mouse wheel resizes; right-click resets one" },
+		{ "Interface\\Icons\\INV_Misc_Spyglass_03", "Demo mode", function() ME.Demo:Toggle() end, "Sample content in every part" },
+		{ "Interface\\Icons\\INV_Misc_Book_09", "Setup guide", function() ME.Welcome:Toggle() end, "What each part does, and what changed" },
+		{ "Interface\\Icons\\INV_Misc_EngGizmos_17", "Diagnostics", function() ME.Options:Diagnose() end, "What the game lets the addon read" },
+	}
+end
+
+---------------------------------------------------------------------------
+-- Quick menu
+---------------------------------------------------------------------------
+local menu
+
+function Hub:Menu(anchor)
+	if menu and menu:IsShown() then menu:Hide() return end
+	local list = entries()
+	if not menu then
+		menu = CreateFrame("Frame", "MageEverythingMenu", UIParent)
+		menu:SetFrameStrata("DIALOG")
+		menu:SetClampedToScreen(true)
+		menu:EnableMouse(true)
+		local bg = menu:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
+		FX.Border(menu, 1, 0.41, 0.8, 0.94, 1)
+		local title = menu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		title:SetPoint("TOPLEFT", 8, -7)
+		title:SetText("|cff69ccf0Mage|r Everything")
+		menu.version = menu:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		menu.version:SetPoint("TOPRIGHT", -8, -9)
+		menu.buttons = {}
+		if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingMenu") end
+	end
+	menu.version:SetText(tostring(ME.version))
+	for i, e in ipairs(list) do
+		local b = menu.buttons[i]
+		if not b then
+			b = CreateFrame("Button", nil, menu)
+			b:SetSize(200, 22)
+			b:SetPoint("TOPLEFT", 5, -26 - (i - 1) * 23)
+			b.icon = b:CreateTexture(nil, "ARTWORK")
+			b.icon:SetSize(18, 18)
+			b.icon:SetPoint("LEFT", 2, 0)
+			b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+			local hl = b:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.1)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			menu.buttons[i] = b
+		end
+		local label = type(e[2]) == "function" and e[2]() or e[2]
+		b.icon:SetTexture(e[1])
+		b.text:SetText(label)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(label, 1, 1, 1)
+			GameTooltip:AddLine(e[4], nil, nil, nil, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnClick", function()
+			menu:Hide()
+			if InCombatLockdown() and i == 1 then ME:Print("Options can't be opened in combat.") return end
+			local ok, err = pcall(e[3])
+			if not ok then ME:Error("menu", err) end
+		end)
+	end
+	menu:SetSize(210, 32 + #list * 23)
+	menu:ClearAllPoints()
+	if anchor then
+		menu:SetPoint("TOPRIGHT", anchor, "BOTTOMLEFT", 4, 4)
+	else
+		-- At the mouse.
+		local x, y = 0, 0
+		if G("GetCursorPosition") then
+			x, y = GetCursorPosition()
+			local scale = UIParent:GetEffectiveScale() or 1
+			x, y = x / scale, y / scale
+		end
+		menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+	end
+	menu:Show()
+end
+
+---------------------------------------------------------------------------
+-- Minimap button
+---------------------------------------------------------------------------
+local button
+
+local function place()
+	if not button then return end
+	local mm = G("Minimap")
+	if type(mm) ~= "table" then return end
+	local angle = math.rad(db().angle or 215)
+	local radius = ((mm:GetWidth() or 140) / 2) + 6
+	button:ClearAllPoints()
+	button:SetPoint("CENTER", mm, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+end
+
+local function build()
+	local mm = G("Minimap")
+	if button or type(mm) ~= "table" then return end
+	button = CreateFrame("Button", "MageEverythingMinimapButton", mm)
+	button:SetSize(31, 31)
+	button:SetFrameStrata("MEDIUM")
+	button:SetFrameLevel((mm:GetFrameLevel() or 1) + 8)
+	button:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+	button:RegisterForDrag("LeftButton")
+	local icon = button:CreateTexture(nil, "BACKGROUND")
+	icon:SetSize(20, 20)
+	icon:SetPoint("CENTER", 0, 0)
+	icon:SetTexture(ME.ICON)
+	local ring = button:CreateTexture(nil, "OVERLAY")
+	ring:SetSize(53, 53)
+	ring:SetPoint("TOPLEFT")
+	ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+	local hl = button:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetSize(24, 24)
+	hl:SetPoint("CENTER")
+	hl:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+	hl:SetBlendMode("ADD")
+	button:SetScript("OnClick", function(self, which)
+		if which == "RightButton" then ME.Options:Open()
+		elseif which == "MiddleButton" or (IsShiftKeyDown and IsShiftKeyDown()) then ME.LootWindow:Toggle()
+		else Hub:Menu(self) end
+	end)
+	-- Dragging moves it around the minimap's edge.
+	button:SetScript("OnDragStart", function(self)
+		self:SetScript("OnUpdate", function()
+			local cx, cy = mm:GetCenter()
+			local x, y = GetCursorPosition()
+			local scale = mm:GetEffectiveScale() or 1
+			if cx and x then
+				db().angle = math.deg(math.atan2(y / scale - cy, x / scale - cx))
+				place()
+			end
+		end)
+	end)
+	button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+	button:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:SetText("|cff69ccf0Mage|r Everything", 1, 1, 1)
+		GameTooltip:AddLine("Click: quick menu", 1, 1, 1)
+		GameTooltip:AddLine("Right-click: options", 1, 1, 1)
+		GameTooltip:AddLine("Shift-click: loot and gold", 1, 1, 1)
+		GameTooltip:AddLine("Drag: move around the minimap", 0.6, 0.6, 0.6)
+		if ME.Loot then
+			local s = ME.Loot.session
+			GameTooltip:AddDoubleLine("Loot this session", ME.Value.Money(s.coin + s.items, true), 1, 0.82, 0, 1, 1, 1)
+		end
+		GameTooltip:Show()
+	end)
+	button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	place()
+end
+
+function Hub:ApplySettings()
+	if db().minimap then
+		build()
+		if button then button:Show() end
+	elseif button then
+		button:Hide()
+	end
+end
+
+-- Key bindings land here (see Bindings.xml).
+function MageEverything_Bind(what)
+	if not ME.active then return end
+	if what == "menu" then Hub:Menu()
+	elseif what == "options" then ME.Options:Open()
+	elseif what == "loot" then ME.LootWindow:Toggle()
+	elseif what == "plates" then ME.PlateEditor:Toggle()
+	elseif what == "portals" then ME.Portals:Toggle()
+	elseif what == "herbs" then ME.Herbs:Toggle()
+	elseif what == "lock" then ME:SetLocked(not ME.db.locked) end
+end
+
+BINDING_NAME_MAGEEVERYTHING_MENU = "Quick menu"
+BINDING_NAME_MAGEEVERYTHING_OPTIONS = "Options"
+BINDING_NAME_MAGEEVERYTHING_LOOT = "Loot and gold window"
+BINDING_NAME_MAGEEVERYTHING_PLATES = "Nameplate editor"
+BINDING_NAME_MAGEEVERYTHING_PORTALS = "Portal menu"
+BINDING_NAME_MAGEEVERYTHING_HERBS = "Herbalism tracker"
+BINDING_NAME_MAGEEVERYTHING_LOCK = "Unlock / lock the frames"
+
+function Hub:OnLogin()
+	self:ApplySettings()
+end

@@ -69,12 +69,20 @@ when you respec or swap dual spec. `/mage spec fire` forces one.
 
 "AoE" starts at 3 enemies in combat by default (changeable in options).
 
+### Getting around
+
+- **Minimap button**: click for a quick menu with an icon for every part of the addon; right-click for options; Shift-click for the loot window; drag it around the minimap. `/mage menu` opens the same menu at the mouse.
+- **Key bindings** (Key Bindings > AddOns > Mage Everything): quick menu, options, loot window, nameplate editor, portal menu, herb tracker, unlock frames, and the two Polymorph keys.
+- **Options** are in tabs with icons, a search box (finds any setting by name or description) and a "Reset this tab" button.
+- **Moving and sizing**: `/mage unlock` shows a blue box on every part. Drag to move, mouse wheel to resize (where a part has a size), right-click to put that one part back.
+
 ## Commands
 
 ```
 /mage                 options (tabs: HUD, Reactions, Nameplates, XP, Alerts, Reminders,
                       Loot & gear, Gathering, Group, Chores)
-/mage unlock | lock   move the frames (drag the blue boxes)
+/mage menu            quick menu of every part (also the minimap button)
+/mage unlock | lock   move the frames (drag the blue boxes; wheel resizes, right-click resets one)
                       - opening the game's Edit Mode shows the same blue boxes
                       - Shift-drag the XP bar to move it at any time
 /mage reset           put frames back

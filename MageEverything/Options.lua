@@ -261,6 +261,9 @@ local function define()
 		function() ME:SetLocked(not ME.db.locked) end)
 	button("Demo mode on / off", "Plays sample content in every section, for arranging the layout.",
 		function() if ME.Demo and ME.Demo.Toggle then ME.Demo:Toggle() end end)
+	check(db.hub, "minimap", "Minimap button", "Click it for a quick menu of every part of the addon; right-click for these options; Shift-click for loot and gold.")
+	button("Open the quick menu", "Every part of the addon, one click each (/mage menu). It can also be bound to a key under Key Bindings > AddOns.",
+		function() ME.Hub:Menu() end)
 	at("Nameplates")
 	button("Open the quick nameplate editor", "Sample plates with every style, texture and colour one click away (/mage plates).",
 		function()
@@ -495,9 +498,17 @@ function make.button(parent, row)
 	return b
 end
 
-local function buildTab(t)
-	local content = CreateFrame("Frame", nil, scroll)
-	content:SetSize(COLW * 2 + GAPX, 10)
+local TAB_ICON = {
+	["HUD"] = "Interface\\Icons\\Spell_Frost_FrostBolt02", ["Reactions"] = "Interface\\Icons\\Spell_Frost_IceShock",
+	["Nameplates"] = "Interface\\Icons\\Spell_Frost_FrostArmor02", ["XP"] = "Interface\\Icons\\Spell_Holy_MagicalSentry",
+	["Alerts"] = "Interface\\Icons\\Spell_Nature_WispSplode", ["Reminders"] = "Interface\\Icons\\INV_Drink_07",
+	["Loot & gear"] = "Interface\\Icons\\INV_Misc_Coin_01", ["Gathering"] = "Interface\\Icons\\INV_Misc_Flower_02",
+	["Group"] = "Interface\\Icons\\INV_Misc_GroupLooking", ["Chores"] = "Interface\\Icons\\INV_Misc_Bag_08",
+}
+
+-- Lays rows out in two columns inside `content`. kind "search" uses each
+-- row's own search widget, so the same setting can show in both places.
+local function layout(t, content, search, heads)
 	local y, col, rowH = 4, 0, 0
 	local function newline()
 		if col > 0 then y = y + rowH + 4 end
@@ -515,9 +526,18 @@ local function buildTab(t)
 			line:SetHeight(1)
 			line:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(y + 16))
 			line:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -(y + 16))
+			if heads then heads[#heads + 1] = { fs, line } end
 			y = y + 22
 		else
-			local w = make[row.kind](content, row)
+			local w
+			if search then
+				row.searchWidget = row.searchWidget or make[row.kind](content, row)
+				w = row.searchWidget
+				w:ClearAllPoints()
+				w:Show()
+			else
+				w = make[row.kind](content, row)
+			end
 			w:SetPoint("TOPLEFT", content, "TOPLEFT", col * (COLW + GAPX), -y)
 			t.widgets[#t.widgets + 1] = w
 			rowH = math.max(rowH, w.h)
@@ -526,12 +546,105 @@ local function buildTab(t)
 	end
 	newline()
 	content:SetHeight(y + 12)
+end
+
+local function buildTab(t)
+	local content = CreateFrame("Frame", nil, scroll)
+	content:SetSize(COLW * 2 + GAPX, 10)
+	layout(t, content)
 	t.content = content
+end
+
+---------------------------------------------------------------------------
+-- Search: every setting whose name or description contains the text
+---------------------------------------------------------------------------
+local searchTab, searchHeads = nil, {}
+
+function Options:Search(text)
+	if not panel or not tabs then return end
+	text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if text == "" then
+		if searchTab and searchTab.content then searchTab.content:Hide() end
+		Options.searching = nil
+		Options:SelectTab(current or 1)
+		return
+	end
+	if menu then menu:Hide() end
+	if not searchTab then
+		searchTab = { name = "Search", rows = {}, widgets = {} }
+		searchTab.content = CreateFrame("Frame", nil, scroll)
+		searchTab.content:SetSize(COLW * 2 + GAPX, 10)
+	end
+	-- Hide what the last search showed.
+	for _, w in ipairs(searchTab.widgets) do w:Hide() end
+	for _, h in ipairs(searchHeads) do h[1]:Hide(); h[2]:Hide() end
+	searchTab.rows, searchTab.widgets = {}, {}
+	local found = 0
+	for _, t in ipairs(tabs) do
+		local hits = {}
+		for _, row in ipairs(t.rows) do
+			if row.kind ~= "head" then
+				local hay = ((row.label or "") .. " " .. (row.tip or "")):lower()
+				if hay:find(text, 1, true) then hits[#hits + 1] = row end
+			end
+		end
+		if #hits > 0 then
+			searchTab.rows[#searchTab.rows + 1] = { kind = "head", label = t.name }
+			for _, row in ipairs(hits) do searchTab.rows[#searchTab.rows + 1] = row end
+			found = found + #hits
+		end
+	end
+	if found == 0 then searchTab.rows[1] = { kind = "head", label = "Nothing matches \"" .. text .. "\"" } end
+	-- Headings are plain text: made fresh each time, old ones hidden above.
+	searchHeads = {}
+	layout(searchTab, searchTab.content, true, searchHeads)
+	for k, other in ipairs(tabs) do
+		if other.content then other.content:Hide() end
+		tabButtons[k]:SetSelected(false)
+	end
+	searchTab.content:Show()
+	scroll:SetScrollChild(searchTab.content)
+	scroll:SetVerticalScroll(0)
+	for _, w in ipairs(searchTab.widgets) do w:Refresh() end
+	Options.searching = found
+end
+
+-- Puts every setting on the current tab back to its default.
+local function defaultsOf(tbl)
+	local function walk(live, def)
+		if live == tbl then return def end
+		for k, v in pairs(live) do
+			if type(v) == "table" and type(def[k]) == "table" then
+				local r = walk(v, def[k])
+				if r then return r end
+			end
+		end
+	end
+	return walk(ME.db, ME.defaults)
+end
+
+function Options:ResetTab()
+	local t = tabs and tabs[current or 1]
+	if not t then return end
+	for _, row in ipairs(t.rows) do
+		if row.tbl and row.key then
+			local def = defaultsOf(row.tbl)
+			if def and def[row.key] ~= nil and type(def[row.key]) ~= "table" then row.tbl[row.key] = def[row.key] end
+		end
+	end
+	apply()
+	Options:SelectTab(current or 1)
+	ME:Print(("\"%s\" settings are back to their defaults."):format(t.name))
 end
 
 function Options:SelectTab(i)
 	if not panel or not tabs[i] then return end
 	if menu then menu:Hide() end
+	if searchTab and searchTab.content then searchTab.content:Hide() end
+	if Options.searching and panel.search then
+		Options.searching = nil
+		panel.search:SetText("")
+	end
 	current = i
 	local t = tabs[i]
 	if not t.content then buildTab(t) end
@@ -556,17 +669,70 @@ local function fill()
 	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", PADX, -8)
 	title:SetText("|cff69ccf0Mage|r Everything  |cff888888" .. tostring(ME.version) .. "|r")
-	local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	hint:SetPoint("TOPRIGHT", -PADX, -12)
-	hint:SetText("Changes apply at once. Hover a setting for details.")
+	local logo = panel:CreateTexture(nil, "ARTWORK")
+	logo:SetSize(18, 18)
+	logo:SetPoint("TOPLEFT", PADX, -6)
+	logo:SetTexture(ME.ICON)
+	title:ClearAllPoints()
+	title:SetPoint("LEFT", logo, "RIGHT", 6, 0)
+
+	-- Search box and "reset this tab", top right.
+	local reset = plainButton(panel, "Reset this tab", 100, 20)
+	reset:SetPoint("TOPRIGHT", -PADX, -6)
+	reset.text:SetJustifyH("CENTER")
+	reset:SetScript("OnClick", function() Options:ResetTab() end)
+	tipFor(reset, "Reset this tab", "Puts every setting on the tab you are looking at back to its default.")
+	local search = CreateFrame("EditBox", "MageEverythingOptionsSearch", panel)
+	search:SetSize(170, 20)
+	search:SetPoint("RIGHT", reset, "LEFT", -8, 0)
+	search:SetAutoFocus(false)
+	search:SetFontObject("GameFontHighlightSmall")
+	search:SetTextInsets(22, 6, 0, 0)
+	local sbg = search:CreateTexture(nil, "BACKGROUND")
+	sbg:SetAllPoints()
+	sbg:SetColorTexture(0.08, 0.08, 0.12, 1)
+	FX.Border(search, 1, 0.3, 0.3, 0.4, 1)
+	local glass = search:CreateTexture(nil, "ARTWORK")
+	glass:SetSize(14, 14)
+	glass:SetPoint("LEFT", 4, 0)
+	glass:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+	local ph = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	ph:SetPoint("LEFT", 22, 0)
+	ph:SetText("Search settings")
+	local pendingSearch
+	search:SetScript("OnTextChanged", function(self)
+		local text = self:GetText() or ""
+		ph:SetShown(text == "")
+		if pendingSearch then return end
+		pendingSearch = true
+		C_Timer.After(0.3, function()
+			pendingSearch = false
+			Options:Search(self:GetText() or "")
+		end)
+	end)
+	search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+	search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	panel.search = search
 
 	-- Tabs in two rows.
 	local perRow = math.ceil(#tabs / 2)
 	local tw = math.floor((width - PADX * 2 - (perRow - 1) * 4) / perRow)
 	for i, t in ipairs(tabs) do
 		local b = plainButton(panel, t.name, tw, 22)
-		b.text:SetJustifyH("CENTER")
 		b.text:SetFontObject("GameFontNormalSmall")
+		if TAB_ICON[t.name] then
+			local ic = b:CreateTexture(nil, "ARTWORK")
+			ic:SetSize(16, 16)
+			ic:SetPoint("LEFT", 4, 0)
+			ic:SetTexture(TAB_ICON[t.name])
+			ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			b.text:ClearAllPoints()
+			b.text:SetPoint("LEFT", ic, "RIGHT", 4, 0)
+			b.text:SetPoint("RIGHT", -2, 0)
+			b.text:SetJustifyH("LEFT")
+		else
+			b.text:SetJustifyH("CENTER")
+		end
 		local col, r = (i - 1) % perRow, math.floor((i - 1) / perRow)
 		b:SetPoint("TOPLEFT", panel, "TOPLEFT", PADX + col * (tw + 4), -32 - r * 26)
 		b:SetScript("OnClick", function() Options:SelectTab(i) end)
@@ -867,6 +1033,7 @@ local function help()
 	print("  /mage profile - per-character settings: list, share, copy, reset")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
+	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage plates - quick nameplate editor with sample plates")
 	print("  /mage loot - loot window: session, last kills, mobs, dungeon runs, party loot")
 	print("  /mage loot report - send the dungeon run summary to your party")
@@ -922,6 +1089,8 @@ local function slash(msg)
 		ME:Print("Game combat text for buffs is on: you will see '+Fingers of Frost' (and other procs) when they happen.")
 	elseif msg == "session" or msg == "log" then
 		ME.Session:Show()
+	elseif msg == "menu" then
+		ME.Hub:Menu()
 	elseif msg == "loot" or msg == "gold" then
 		ME.LootWindow:Toggle()
 	elseif msg:match("^loot goal") then

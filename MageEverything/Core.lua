@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.17.0"
+ME.version = "1.18.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -81,6 +81,7 @@ ME.defaults = {
 	rares = { enabled = true, sound = true, chat = true, vignettes = true, repeatAfter = 300 },
 	group = { enabled = true, intellect = true, intellectAll = false, curse = true, decurseBar = true, barScale = 1.0, requests = true },
 	chores = { fastLoot = true, bagWarn = true, bagWarnAt = 2, autoAccept = false, autoTurnIn = false },
+	hub = { minimap = true, angle = 215 },
 	pos = {},
 }
 
@@ -160,7 +161,7 @@ function ME:NewModule(name)
 end
 
 function ME:Print(...)
-	print("|cff69ccf0Mage Everything|r:", ...)
+	print("|TInterface\\AddOns\\MageEverything\\Media\\Icon:14:14|t |cff69ccf0Mage Everything|r:", ...)
 end
 
 ---------------------------------------------------------------------------
@@ -210,6 +211,13 @@ end
 --   * /mage unlock shows a blue drag handle over it,
 --   * the game's Edit Mode shows the same handles while it is open,
 --   * with `shiftDrag`, Shift+drag on the frame itself works at any time.
+-- Which setting holds each movable part's scale: with the frames
+-- unlocked, the mouse wheel over a part resizes it.
+ME.scalers = {
+	hud = { "hud", "scale" }, cooldowns = { "cooldowns", "scale" }, alerts = { "alerts", "scale" }, xpfeed = { "xpfeed", "scale" },
+	herbmini = { "herbs", "miniScale" }, lootbar = { "loot", "barScale" }, decurse = { "group", "barScale" },
+}
+
 function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
 	f.meDefault = { point or "CENTER", x or 0, y or 0 }
 	f.meKey = key
@@ -234,7 +242,24 @@ function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
 	tab:SetColorTexture(0.05, 0.25, 0.45, 0.95)
 	local txt = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	txt:SetPoint("BOTTOMLEFT", h, "TOPLEFT", 4, 3)
-	txt:SetText((label or key) .. " - drag")
+	local function caption()
+		local sc = ME.scalers[key]
+		local size = sc and ME.db and ME.db[sc[1]] and ME.db[sc[1]][sc[2]]
+		txt:SetText((label or key) .. " - drag" .. (size and (", wheel resizes (%.2f)"):format(size) or "") .. ", right-click resets")
+	end
+	h:SetScript("OnShow", caption)
+	-- Mouse wheel: resize this part (where it has a size setting).
+	h:EnableMouseWheel(true)
+	h:SetScript("OnMouseWheel", function(_, delta)
+		local sc = ME.scalers[key]
+		local tbl = sc and ME.db[sc[1]]
+		if not tbl or type(tbl[sc[2]]) ~= "number" then return end
+		tbl[sc[2]] = math.max(0.6, math.min(2, math.floor((tbl[sc[2]] + delta * 0.05) * 20 + 0.5) / 20))
+		for _, m in ipairs(ME.modules) do
+			if m.ApplySettings then pcall(m.ApplySettings, m) end
+		end
+		caption()
+	end)
 	tab:SetPoint("TOPLEFT", txt, "TOPLEFT", -4, 2)
 	tab:SetPoint("BOTTOMRIGHT", txt, "BOTTOMRIGHT", 4, -2)
 	h:SetScript("OnDragStart", function()
@@ -243,7 +268,17 @@ function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
 		f:StartMoving()
 	end)
 	h:SetScript("OnDragStop", function() savePosition(f) end)
-	h:SetScript("OnMouseUp", function() savePosition(f) end)
+	h:SetScript("OnMouseUp", function(_, which)
+		if which == "RightButton" then
+			-- Back to where this part started.
+			if InCombatLockdown() and f:IsProtected() then return end
+			ME.db.pos[key] = nil
+			local d = f.meDefault
+			ME:RestorePosition(f, key, d[1], d[2], d[3])
+			return
+		end
+		savePosition(f)
+	end)
 	h:Hide()
 	f.meHandle = h
 

@@ -129,6 +129,20 @@ local function choiceRow(key, names, perRow)
 		end, type(name) == "table" and name.desc or nil)
 		b.value = i
 		groups[key][i] = b
+		-- Previews: a strip of the bar texture, the font in its own face.
+		if key == "texture" and type(name) == "table" then
+			local strip = b:CreateTexture(nil, "ARTWORK")
+			strip:SetPoint("BOTTOMLEFT", 2, 2)
+			strip:SetPoint("BOTTOMRIGHT", -2, 2)
+			strip:SetHeight(5)
+			if not (name.atlas and FX.SetAtlasOr(strip, name.atlas, nil)) then strip:SetTexture(name[2]) end
+			local c = db().hostileColor
+			strip:SetVertexColor(c[1], c[2], c[3])
+			b.text:ClearAllPoints()
+			b.text:SetPoint("TOP", 0, -2)
+		elseif key == "font" and type(name) == "table" and name[2] then
+			pcall(b.text.SetFont, b.text, name[2], 11, "")
+		end
 		return b
 	end)
 end

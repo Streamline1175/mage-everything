@@ -10,6 +10,13 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.18.0"] = {
+		"Minimap button: click for a quick menu with an icon for every part of the addon, right-click for options, Shift-click for loot and gold. /mage menu opens the same menu.",
+		"Key bindings for the quick menu, options, loot window, nameplate editor, portals, herb tracker and unlocking frames (Key Bindings > AddOns > Mage Everything).",
+		"Options: icons on the tabs, a search box that finds any setting by name or description, and Reset this tab.",
+		"Unlocked frames: the mouse wheel over a blue box resizes that part, and right-click puts just that part back.",
+		"Nameplate editor: each texture button shows a strip of its texture, each font button is written in its font. Chat messages from the addon carry its icon.",
+	},
 	["1.17.0"] = {
 		"Loot window: icons on every row (items, coin, mobs, bosses, class icons and colours for party members, the game's Need / Greed / Pass icons on rolls), icons on the tabs, and coin icons for money.",
 		"Click a mob in the Mobs tab to open its drop table in place. Shift-click any item to link it in chat; Ctrl-click to try it on.",
