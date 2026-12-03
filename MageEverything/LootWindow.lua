@@ -19,6 +19,7 @@ local TABS = {
 	{ "History", "Interface\\Icons\\INV_Misc_Book_09" },
 	{ "Bags", "Interface\\Icons\\INV_Misc_Bag_08" },
 	{ "Gold", "Interface\\Icons\\INV_Misc_Coin_17" },
+	{ "Insights", "Interface\\Icons\\INV_Misc_Spyglass_03" },
 }
 local ICON = {
 	coin = "Interface\\Icons\\INV_Misc_Coin_02",
@@ -368,6 +369,10 @@ build[7] = function(out)
 			out[#out + 1] = { ("    %s%s"):format(it.count > 1 and (it.count .. "x ") or "", it.link), right, link = it.link, id = it.id }
 		end
 	end
+end
+
+build[9] = function(out)
+	ME.Insights:Rows(out, ICON)
 end
 
 build[8] = function(out)

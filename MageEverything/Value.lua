@@ -130,6 +130,64 @@ function Value:Best(link, info)
 	return math.max(auction or 0, vendor, dis or 0), auction, vendor, source, dis
 end
 
+---------------------------------------------------------------------------
+-- How far to trust a price, and what you would really get for it
+---------------------------------------------------------------------------
+-- { rate = share of listings that sell (0-1, TSM region sale rate),
+--   perDay = sold per day across the region (TSM), age = days since the
+--   price was seen (Auctionator or aux) }. Any field may be missing.
+function Value:Trust(link)
+	local t = {}
+	local api, itemString, base = tsmStrings(link)
+	if api then
+		local r = tsmValue(api, { "dbregionsalerate*1000" }, itemString) or (base and tsmValue(api, { "dbregionsalerate*1000" }, base))
+		if r then t.rate = math.min(1, r / 1000) end
+		local d = tsmValue(api, { "dbregionsoldperday*100" }, itemString) or (base and tsmValue(api, { "dbregionsoldperday*100" }, base))
+		if d then t.perDay = d / 100 end
+	end
+	local a = G("Auctionator")
+	local v1 = type(a) == "table" and type(a.API) == "table" and a.API.v1
+	if type(v1) == "table" and v1.GetAuctionAgeByItemLink then
+		local ok, age = pcall(v1.GetAuctionAgeByItemLink, "MageEverything", link)
+		if ok and type(age) == "number" then t.age = age end
+	end
+	if not t.age and ME.Providers and ME.Providers.AuxPrice then
+		local _, age = ME.Providers:AuxPrice(link)
+		if type(age) == "number" then t.age = age end
+	end
+	return t
+end
+
+-- Below this share of listings selling, an item is a slow seller.
+Value.SLOW = 0.1
+-- The auction house keeps 5% of a sale; the deposit is taken as about 15%
+-- of the vendor price (a mid-length listing). Both are estimates.
+Value.AH_CUT, Value.DEPOSIT = 0.05, 0.15
+
+-- What one item is likely to bring in as cash: the auction price after the
+-- cut and deposit, weighted by how often such listings sell (an unsold
+-- item is taken to end up at a vendor). Vendor price when the auction
+-- house would not pay more. Returns cash, sale rate (or nil).
+function Value:Sellable(auction, vendor, trust)
+	vendor = vendor or 0
+	if not auction then return vendor, nil end
+	local net = auction * (1 - Value.AH_CUT) - vendor * Value.DEPOSIT
+	if net <= vendor then return vendor, trust and trust.rate end
+	local rate = trust and trust.rate
+	if rate then return rate * net + (1 - rate) * vendor, rate end
+	return net, nil
+end
+
+-- "TSM, sells 3.2/day, 4 days old" style note on a price (nil if nothing to add).
+function Value.TrustText(t)
+	if not t then return nil end
+	local parts = {}
+	if t.rate and t.rate < Value.SLOW then parts[#parts + 1] = ("slow seller (%d%% sell)"):format(t.rate * 100 + 0.5)
+	elseif t.perDay then parts[#parts + 1] = ("sells %s/day"):format(t.perDay >= 10 and ("%d"):format(t.perDay + 0.5) or ("%.1f"):format(t.perDay)) end
+	if t.age and t.age >= 3 then parts[#parts + 1] = ("price %d days old"):format(t.age) end
+	return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
 -- Best price of one item by its ID (auction if any and higher, or vendor).
 function Value:BestByID(id)
 	local auction

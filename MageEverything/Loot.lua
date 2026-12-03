@@ -16,9 +16,27 @@ local function db() return ME.db.loot end
 -- active: seconds played before the last reload; resumed: when this stretch
 -- began; seen: last update (all wall-clock times, so a /reload or a quick
 -- relog carries the session on instead of losing it).
+-- Fields added over time; filled in on sessions saved by older versions.
+--   sellable  likely cash from this session's loot (see Value:Sellable)
+--   slow      auction value of drops that rarely sell
+--   bySource  value per source (Mobs, Herbs, Skinning, Fishing, ...)
+--   time      seconds by activity (fight, drink, loot, search, travel, dead)
+--   costs     gold spent while farming, by ledger category
+--   mobKills / mobValue   this session's kills and loot per mob (for luck)
+--   laps, lapStart        laps (see Insights)
+--   pausedAt, pausedTotal manual pause
+local function ensure(s)
+	s.sellable, s.slow = s.sellable or 0, s.slow or 0
+	s.bySource, s.time, s.costs = s.bySource or {}, s.time or {}, s.costs or {}
+	s.mobKills, s.mobValue, s.laps = s.mobKills or {}, s.mobValue or {}, s.laps or {}
+	s.pausedTotal = s.pausedTotal or 0
+	return s
+end
+Loot.Ensure = ensure
+
 local function fresh()
-	return { active = 0, resumed = time(), seen = time(), lastAct = time(), idle = 0, coin = 0, items = 0, count = 0, kills = 0,
-		sinceGreen = 0, drops = {}, events = {} }
+	return ensure({ active = 0, resumed = time(), seen = time(), lastAct = time(), idle = 0, coin = 0, items = 0, count = 0, kills = 0,
+		sinceGreen = 0, drops = {}, events = {}, started = time() })
 end
 Loot.session = fresh()
 local RESUME_WITHIN = 900 -- seconds away after which a new session starts
@@ -27,11 +45,30 @@ local IDLE = 300 -- seconds without a kill or loot after which the clock stops
 
 -- Seconds of play in this session. Standing around (banking, a break) for
 -- more than five minutes does not count, so it cannot drag the rate down.
+-- A manual pause (Loot:SetPaused) stops the clock as well; loot picked up
+-- while paused is shown in the feed but kept out of the session.
 function Loot:Elapsed()
 	local s = self.session
-	local now = time()
+	local now = s.pausedAt or time()
 	local idleNow = math.max(0, now - (s.lastAct or now) - IDLE)
-	return math.max(0, s.active + math.max(0, now - s.resumed) - (s.idle or 0) - idleNow)
+	return math.max(0, s.active + math.max(0, now - s.resumed) - (s.idle or 0) - idleNow - (s.pausedTotal or 0))
+end
+
+function Loot:Paused() return self.session.pausedAt ~= nil end
+
+function Loot:SetPaused(on)
+	local s = self.session
+	if on and not s.pausedAt then
+		s.pausedAt = time()
+		ME:Print("Loot session paused: the clock is stopped and pickups are left out until you resume.")
+	elseif not on and s.pausedAt then
+		s.pausedTotal = (s.pausedTotal or 0) + (time() - s.pausedAt)
+		s.pausedAt = nil
+		s.lastAct = time() -- the pause is not idle time as well
+		ME:Print("Loot session resumed.")
+	end
+	ME:Fire("LOOT_PAUSE", on and true or false)
+	self:Refresh()
 end
 
 -- Something happened (a kill, loot, coin): the clock runs.
@@ -130,6 +167,7 @@ function Loot:GoalLine()
 end
 
 function Loot:NewSession()
+	if ME.Insights then ME.Insights:Archive(self.session) end
 	self.session = fresh()
 	ME.root.lootSession = ME.root.lootSession or {}
 	ME.root.lootSession[ME.charKey or "?"] = self.session
@@ -150,11 +188,16 @@ local itemPatterns, moneyPatterns
 local function buildPatterns()
 	itemPatterns = {}
 	-- Multiple first, so "x5" is not swallowed by the single pattern.
+	-- "You receive item:" (pushed) is also what vendor purchases, mail and
+	-- trades print; it is told apart so those are not counted as loot.
 	for _, g in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF" }) do
 		local p = toPattern(rawget(_G, g))
-		if p then itemPatterns[#itemPatterns + 1] = p end
+		if p then itemPatterns[#itemPatterns + 1] = { p, g:find("PUSHED") ~= nil } end
 	end
-	if #itemPatterns == 0 then itemPatterns = { "^You receive loot: (.+)x(%d+)%.$", "^You receive loot: (.+)%.$" } end
+	if #itemPatterns == 0 then
+		itemPatterns = { { "^You receive loot: (.+)x(%d+)%.$", false }, { "^You receive loot: (.+)%.$", false },
+			{ "^You receive item: (.+)x(%d+)%.$", true }, { "^You receive item: (.+)%.$", true } }
+	end
 	-- "%d Gold" style pieces of a money message, per coin.
 	moneyPatterns = {}
 	for _, m in ipairs({ { "GOLD_AMOUNT", 10000, "(%d+) Gold" }, { "SILVER_AMOUNT", 100, "(%d+) Silver" }, { "COPPER_AMOUNT", 1, "(%d+) Copper" } }) do
@@ -164,13 +207,14 @@ local function buildPatterns()
 	end
 end
 
--- link, quantity from a "you receive" message, or nil.
+-- link, quantity, pushed from a "you receive" message, or nil. pushed:
+-- "You receive item:" rather than "You receive loot:".
 function Loot.ParseItem(text)
 	if type(text) ~= "string" or ME.issecret(text) then return nil end
 	if not itemPatterns then buildPatterns() end
 	for _, p in ipairs(itemPatterns) do
-		local link, qty = text:match(p)
-		if link and link:find("item:") then return link, tonumber(qty) or 1 end
+		local link, qty = text:match(p[1])
+		if link and link:find("item:") then return link, tonumber(qty) or 1, p[2] end
 	end
 	return nil
 end
@@ -210,6 +254,10 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 		ME:Fire("LOOTED_ITEM", link, qty, info, 0)
 		return
 	end
+	if Loot:Paused() then
+		Loot:Feed(info.icon, ("%s%s |cff888888paused|r"):format(qty > 1 and (qty .. "x ") or "", link), best * qty)
+		return
+	end
 	local have, want
 	if id and ME.Bags then have, want = ME.Bags:Looted(id, qty) end
 	local wished = id and db().wish and db().wish[id]
@@ -217,6 +265,13 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 	s.items = s.items + total
 	s.count = s.count + qty
 	addEvent(total)
+	-- Likely cash, slow sellers, and where it came from.
+	local trust = auction and Value:Trust(link) or nil
+	local cash, rate = Value:Sellable(auction, vendor, trust)
+	s.sellable = s.sellable + math.min(total, cash * qty)
+	if rate and rate < Value.SLOW and auction and auction > vendor then s.slow = s.slow + auction * qty end
+	local src = ME.Insights and ME.Insights:SourceNow() or "Other"
+	s.bySource[src] = (s.bySource[src] or 0) + total
 	-- Where the best price comes from.
 	local from = "vendor"
 	if auction and auction >= best then from = source
@@ -244,7 +299,8 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 		local title = (qty > 1 and (qty .. "x ") or "") .. info.name
 		local parts = {}
 		if boe then parts[#parts + 1] = "BoE" end
-		if auction then parts[#parts + 1] = ("AH %s (%s)"):format(Value.Money(auction * qty), source)
+		local note = Value.TrustText(trust)
+		if auction then parts[#parts + 1] = ("AH %s (%s%s)"):format(Value.Money(auction * qty), source, note and (", " .. note) or "")
 		elseif unpriced then parts[#parts + 1] = "no auction price yet, check the AH" end
 		if dis then parts[#parts + 1] = "disenchant " .. Value.Money(dis * qty) end
 		if vendor > 0 then parts[#parts + 1] = "vendor " .. Value.Money(vendor * qty) end
@@ -277,16 +333,30 @@ local function price(link, qty, tries)
 	record(link, qty, info, best, auction, vendor, source, dis)
 end
 
+-- Windows where "You receive item" means you bought, took from the mail
+-- or traded for it: not loot.
+local NOT_LOOT = { vendor = true, mail = true, auction = true, trade = true }
 local function onLoot(text)
 	if not db().enabled then return end
-	local link, qty = Loot.ParseItem(text)
-	if link then price(link, qty) end
+	local link, qty, pushed = Loot.ParseItem(text)
+	if not link then return end
+	local ctx = pushed and ME.Ledger and ME.Ledger.Context and ME.Ledger.Context()
+	if ctx and NOT_LOOT[ctx] then return end
+	price(link, qty)
 end
 
 local function onMoney(text)
 	if not db().enabled then return end
 	local coin = Loot.ParseMoney(text)
-	Loot.session.coin = Loot.session.coin + coin
+	if Loot:Paused() then
+		if coin > 0 then Loot:Feed("Interface\\Icons\\INV_Misc_Coin_02", "Coin |cff888888paused|r", coin, true) end
+		return
+	end
+	local s = Loot.session
+	s.coin = s.coin + coin
+	s.sellable = s.sellable + coin
+	local src = ME.Insights and ME.Insights:SourceNow() or "Other"
+	s.bySource[src] = (s.bySource[src] or 0) + coin
 	addEvent(coin)
 	if coin > 0 then Loot:Feed("Interface\\Icons\\INV_Misc_Coin_02", "Coin", coin, true) end
 	Loot:Refresh()
@@ -396,6 +466,7 @@ local function build()
 		GameTooltip:AddDoubleLine("Per hour (session)", Value.Money(Loot:PerHour(), true), 1, 1, 1, 1, 1, 1)
 		local pace = Loot:Pace(900)
 		if pace then GameTooltip:AddDoubleLine("Per hour (last 15 min)", Value.Money(pace, true), 1, 1, 1, 1, 1, 1) end
+		if ME.Insights then ME.Insights:Tooltip(GameTooltip) end
 		local goal = Loot:GoalLine()
 		if goal then GameTooltip:AddLine(goal, 0.6, 1, 0.6) end
 		if #s.drops > 0 then
@@ -422,6 +493,7 @@ local function build()
 			if verdict then GameTooltip:AddDoubleLine("  Against your other mobs", verdict, 0.7, 0.7, 0.7, r, g, b) end
 		end
 		GameTooltip:AddLine(Value:Describe(), 0.6, 0.6, 0.6, true)
+		if Loot:Paused() then GameTooltip:AddLine("Paused: right-click to resume.", 0.7, 0.7, 1) end
 		GameTooltip:AddLine("Drag to move. Click: loot window. Right-click: menu. Shift-click: print the list.", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
@@ -467,7 +539,7 @@ function Loot:DrawGoal(total)
 	if goal <= 0 and not ME.demo then
 		bar.goalTrack:Hide()
 		bar.goalFill:Hide()
-		bar.card:SetAccent(0.9, 0.73, 0.4)
+		if self:Paused() then bar.card:SetAccent(0.55, 0.55, 0.62) else bar.card:SetAccent(0.9, 0.73, 0.4) end
 		return
 	end
 	if ME.demo then goal = 300000 end
@@ -504,7 +576,10 @@ function Loot:Refresh()
 		perHour = self:Elapsed() >= 120 and self:PerHour() or nil
 		pace = perHour and self:Pace(900)
 		local run = ME.Dungeon and ME.Dungeon.run
-		if run then
+		local custom = ME.Insights and ME.Insights:BarLine()
+		if custom then
+			bar.sub:SetText(custom)
+		elseif run then
 			local dur, mine = ME.Dungeon:Totals(run)
 			bar.sub:SetText(("%s %s  |cffffffffmine %s|r"):format(run.name, ME.Dungeon.Clock(dur), Value.Money(mine)))
 		else
@@ -523,6 +598,10 @@ function Loot:Refresh()
 		bar.shownRate = perHour
 	else
 		bar.rate:SetText("|cff888888warming up|r")
+		bar.shownRate = nil
+	end
+	if not ME.demo and self:Paused() then
+		bar.rate:SetText("|cff9999aapaused|r")
 		bar.shownRate = nil
 	end
 	-- Trend: the last 15 minutes against the session average.
@@ -623,6 +702,10 @@ local menu
 function Loot:Menu(anchor)
 	if menu and menu:IsShown() then menu:Hide() return end
 	local items = {
+		{ function() return Loot:Paused() and "Resume the session" or "Pause the session (mailbox, vendor, AFK)" end,
+			function() Loot:SetPaused(not Loot:Paused()) end },
+		{ "Start a new lap here", function() ME.Insights:Lap() end },
+		{ "Insights: luck, time, records, what to farm", function() ME.LootWindow:Toggle(9) end },
 		{ "Open the loot window", function() ME.LootWindow:Toggle(1) end },
 		{ "Mobs: what is worth farming", function() ME.LootWindow:Toggle(3) end },
 		{ "Report the dungeon run to the party", function() ME.Dungeon:Report() end },
@@ -686,11 +769,19 @@ function Loot:OnLogin()
 	local key = ME.charKey or "?"
 	local old = ME.root.lootSession[key]
 	if type(old) == "table" and old.seen and time() - old.seen < RESUME_WITHIN and type(old.drops) == "table" then
+		ensure(old)
+		-- Paused through the reload: the time up to the reload stays paused.
+		if old.pausedAt then
+			old.pausedTotal = old.pausedTotal + math.max(0, old.seen - old.pausedAt)
+			old.pausedAt = time()
+		end
 		old.active = (old.active or 0) + math.max(0, old.seen - (old.resumed or old.seen))
 		old.resumed, old.seen, old.lastAct = time(), time(), time()
 		old.kills, old.sinceGreen, old.idle, old.events = old.kills or 0, old.sinceGreen or 0, old.idle or 0, old.events or {}
 		self.session = old
 	else
+		-- The session from last time is over: keep its rate for your records.
+		if type(old) == "table" and ME.Insights then ME.Insights:Archive(ensure(old)) end
 		self.session = fresh()
 	end
 	ME.root.lootSession[key] = self.session

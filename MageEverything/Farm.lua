@@ -150,12 +150,15 @@ end
 ---------------------------------------------------------------------------
 -- Who is who: corpse GUID -> mob name
 ---------------------------------------------------------------------------
-local names, nameCount = {}, 0
+local names, nameCount, levels = {}, 0, {}
 local function remember(unit)
 	local guid = ME.Plain(ME.Try(UnitGUID, unit))
 	local name = guid and ME.Plain(UnitName(unit))
-	if not name or names[guid] then return end
-	if nameCount > 400 then names, nameCount = {}, 0 end
+	if not name then return end
+	local lvl = ME.Plain(ME.Try(UnitLevel, unit))
+	if type(lvl) == "number" and lvl > 0 then levels[guid] = lvl end
+	if names[guid] then return end
+	if nameCount > 400 then names, nameCount, levels = {}, 0, {} end
 	names[guid] = name
 	nameCount = nameCount + 1
 end
@@ -193,7 +196,11 @@ local function count(e)
 	if e.counted then return end
 	e.counted = true
 	local ses = session()
-	ses.kills, ses.sinceGreen = ses.kills + 1, ses.sinceGreen + 1
+	local paused = ME.Loot:Paused()
+	if not paused then
+		ses.kills, ses.sinceGreen = ses.kills + 1, ses.sinceGreen + 1
+		if e.name then ses.mobKills[e.name] = (ses.mobKills[e.name] or 0) + 1 end
+	end
 	ME.Loot:Activity()
 	ME.Loot:CountKill()
 	if pull then
@@ -204,6 +211,9 @@ local function count(e)
 	if e.name then
 		local m = mob(e.name)
 		m.k = m.k + 1
+		-- Its level (for "still gives XP" in the farm suggestions).
+		local lvl = e.guid and levels[e.guid]
+		if lvl then m.lvl = lvl end
 		prune()
 	end
 	if e.guid and kills[e.guid] then kills[e.guid].pull, kills[e.guid].name = e.pull, e.name end
@@ -479,6 +489,10 @@ local function credit(slot)
 			if info and info.quality >= 2 then session().sinceGreen = 0 end
 		end
 		if k and k.pull then k.pull.value = k.pull.value + value end
+		if not ME.Loot:Paused() then
+			local ses = session()
+			ses.mobValue[c.name] = (ses.mobValue[c.name] or 0) + value
+		end
 		Farm.last = c
 	end
 	ME:Fire("FARM_UPDATED")

@@ -10,6 +10,20 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.22.0"] = {
+		"New Insights tab in the loot window (/mage insights): what your loot is really worth, where the hour goes, luck, laps, records and what to farm.",
+		"Likely cash: auction value after the 5% cut and deposit, weighted by how often the item really sells (TSM sale rate). Slow sellers (under 10% sell) are counted apart, and drop banners say when a price is old or the item sells slowly.",
+		"Net gold per hour: repairs, vendor buys (water, food, reagents) and flights during the session are taken off.",
+		"Where the hour goes: fighting, drinking (and Evocation), looting, looking for the next mob, flying, dead, with a tip when one stands out.",
+		"Luck: your kills against what those mobs usually drop for you, the normal rate for the farm, and which drop made a lucky session lucky.",
+		"Pause the session (right-click the gold bar, or /mage loot pause), and laps to compare spots: a new lap on each zone change, or /mage loot lap.",
+		"Value by source: mobs, herbs, mining, skinning, fishing, chests, containers, quests.",
+		"Records: best hour, best session, best lap per zone, your average session and this one against it, with a banner when you beat one.",
+		"A note when the last 15 minutes fall well below your session's rate (someone else on the spot?), naming your next best farm.",
+		"What to farm: your best mobs that still give XP and the level each turns grey, and other mobs that drop your most valuable items (from Questie or Dungeon Quest Atlas).",
+		"The gold bar's second line can show net rate and luck, likely cash, the time split, the current lap, or your own text (/mage loot text {net}/h net  {luck} luck).",
+		"Fixed: things you buy from a vendor, take from the mailbox, get back from the auction house or trade no longer count as loot.",
+	},
 	["1.21.0"] = {
 		"New look for the gold bar: a dark glass card with your last drop as a round icon, the total and gold per hour rolling up as they change, a green or red trend (last 15 minutes against your session), a 30-minute sparkline of what you looted each minute, and a goal line along the bottom. Big drops sweep a shine across it.",
 		"Bags-full helper restyled to match: it slides in with the item glowing, points at the item's slot in your bags if the game will not hand it over, and turns green with a tick once the slot is free.",

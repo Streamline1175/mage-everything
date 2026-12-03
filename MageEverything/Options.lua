@@ -212,6 +212,11 @@ local function define()
 	slider(db.loot, "goal", "Gold goal (0 = none)", "Shows how far off it is and how long at your current pace.", 0, 1000, 5, "%dg")
 	check(db.loot, "autoGreed", "Roll Greed for me on lesser items that are not upgrades",
 		"Off by default. Only Greed, never Need; never on a wishlist item or an upgrade. Hold Shift as the roll appears to skip it.")
+	dropdown(db.loot, "barLine", "Gold bar: second line", ME.Insights.BAR_LINES,
+		"Custom: /mage loot text <template>, with {total} {rate} {net} {cash} {pace} {kills} {luck} {fight} {drink} {lap} and more.")
+	check(db.loot, "lapOnZone", "Gold bar: start a new lap on each zone change", "Laps compare farming spots within one session (Insights tab).")
+	check(db.loot, "slowNudge", "Gold bar: tell me when the pace drops",
+		"After 30 minutes, when the last 15 minutes earned well under the session's rate (someone else farming the spot?), with your next best farm.")
 	dropdown(db.loot, "autoGreedMax", "Auto-greed up to this quality", { "Common", "Uncommon (green)", "Rare (blue)" })
 	check(db.loot, "sellOldGear", "Vendor pile includes soulbound gear I do not wear",
 		"Off by default: such gear is listed as Old gear in the Bags tab and left alone.")
@@ -1079,6 +1084,9 @@ local function help()
 	print("  /mage loot - loot window: session, last kills, mobs, dungeon runs, party loot")
 	print("  /mage loot report - send the dungeon run summary to your party")
 	print("  /mage loot goal 50 - set a gold goal (no number clears it); /mage loot reset - start the session over")
+	print("  /mage loot pause - pause / resume the session; /mage loot lap [name] - start a new lap")
+	print("  /mage insights - luck, where the time goes, records and what to farm")
+	print("  /mage loot text <template> - your own gold bar line, e.g. {net}/h net  {luck} luck  {fight} fighting")
 	print("  /mage run new | undo - start a new dungeon run now / remove the last saved run")
 	print("  /mage bags - what your bags are worth and what to do with each item; /mage sell - sell the vendor pile (at a vendor)")
 	print("  /mage gold - gold in and out by source, and net worth per character; /mage export - copyable data")
@@ -1095,7 +1103,8 @@ local function help()
 end
 
 local function slash(msg)
-	msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+	local raw = (msg or ""):match("^%s*(.-)%s*$")
+	msg = raw:lower()
 	local cmd, arg = msg:match("^(%S+)%s*(.*)$")
 	if msg == "on" or msg == "off" then
 		ME.root.enabled = (msg == "on")
@@ -1164,6 +1173,23 @@ local function slash(msg)
 		ME.Dungeon:NewRun()
 	elseif msg == "run undo" then
 		ME.Dungeon:Undo()
+	elseif msg == "loot pause" or msg == "pause" then
+		ME.Loot:SetPaused(not ME.Loot:Paused())
+	elseif msg:match("^loot lap") then
+		local name = raw:match("^%S+%s+%S+%s+(.+)$")
+		ME.Insights:Lap(name)
+	elseif msg:match("^loot text") then
+		local t = raw:match("^%S+%s+%S+%s+(.+)$")
+		if t then
+			ME.db.loot.barText, ME.db.loot.barLine = t, 6
+			ME.Loot:Refresh()
+			ME:Print("Gold bar line: " .. ME.Insights:Format(t))
+		else
+			ME:Print("Usage: /mage loot text <template>. Tokens: " .. ME.Insights.TOKENS)
+			ME:Print("Now: " .. (ME.db.loot.barText or ""))
+		end
+	elseif msg == "loot suggest" or msg == "insights" or msg == "loot insights" then
+		ME.LootWindow:Toggle(9)
 	elseif msg == "loot reset" then
 		ME.Loot:NewSession()
 		ME:Print("Loot session started over.")

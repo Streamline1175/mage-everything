@@ -67,6 +67,9 @@ local function current()
 	if context and contextUntil and GetTime() > contextUntil then context, contextUntil = nil, nil end
 	return context
 end
+-- The window you are at ("vendor", "mail", "auction", "trade", "quest",
+-- "trainer", "taxi"), or nil. Loot uses it to skip purchases and mail.
+function Ledger.Context() return current() end
 
 local function file(delta)
 	local c = current()
