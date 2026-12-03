@@ -848,7 +848,8 @@ function Options:Diagnose(quiet)
 		"Forever:", yn(WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT))
 	p("  spec:", ME.spec, ("(Arcane %d / Fire %d / Frost %d, detected: %s)"):format(
 		ME.specPoints.ARCANE, ME.specPoints.FIRE, ME.specPoints.FROST, tostring(ME.specDetected)))
-	p("  in combat:", yn(ME.state.inCombat), "enemies:", ME.state.enemies, "aggro:", yn(ME.state.aggro))
+	p("  in combat:", yn(ME.state.inCombat), "enemies:", ME.state.enemies,
+		"within 10 yd:", ME.state.closeKnown and ME.state.close or "unknown", "aggro:", yn(ME.state.aggro))
 	p("  health readable:", yn(not ME.issecret(UnitHealth("player"))),
 		"mana readable:", yn(not ME.issecret(UnitPower("player", 0))))
 	if C_Secrets then

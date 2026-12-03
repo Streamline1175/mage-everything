@@ -10,6 +10,13 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.20.1"] = {
+		"Fixed: a sheep was often counted as over the moment you cast it (the game re-creates the nameplate when the enemy turns into a sheep). The timer now follows it onto its new plate.",
+		"Cone of Cold, Arcane Explosion, Blast Wave and the Frost Nova prompt are only suggested when enemies are within 10 yards, not whenever enough enemies are in the fight.",
+		"Will of the Forsaken is only prompted when the game says you are feared, charmed or asleep, not for stuns and roots it cannot break.",
+		"Cold Snap is only prompted once Frost Nova and Ice Block (or Ice Barrier) are both spent in a hard fight.",
+		"No more \"check the AH\" alerts for BoE items that have no sell price (quest bags and the like).",
+	},
 	["1.20.0"] = {
 		"Fixed: fast loot stopped working with the Auto Loot key set to None, and could retry endlessly with full bags; auto hand-in could read the reward count too early; auto-accept took repeatable and grey quests; HUD keybinds could miss higher ranks.",
 		"Reads your other addons: Questie (where items drop, who sells them), Dungeon Quest Atlas (dungeon quests and bosses), Pawn (upgrade %), Syndicator (items on all characters), What's Training? (costs), DBM (boss kills), auxForever (prices), GatherMate2 data, TomTom / Polestar (arrows). /mage diag lists what it found.",

@@ -11,7 +11,7 @@ local State = ME:NewModule("State")
 local Plain, Bool, Try, issecret = ME.Plain, ME.Bool, ME.Try, ME.issecret
 
 local S = {
-	inCombat = false, enemies = 0, hasTarget = false, targetElite = false,
+	inCombat = false, enemies = 0, close = 0, closeKnown = false, hasTarget = false, targetElite = false,
 	aggro = false, moving = false, casting = nil, channeling = nil,
 	targetCasting = false, overlay = {}, lastCast = nil, lastCastTime = 0,
 	abStacks = 0, abExpire = 0, huStacks = 0, huExpire = 0,
@@ -339,10 +339,13 @@ end
 --   * you land a damaging spell while targeting it,
 --   * it starts casting,
 --   * it picks a target again (a polymorphed enemy has none),
---   * it dies or its nameplate goes away.
+--   * it dies or its nameplate goes away (and does not come back: the
+--     game often drops and re-creates a plate when the enemy turns into a
+--     sheep, so a plate that returns within a moment is followed again).
 local function endSheep(broke, why)
 	if S.sheepDur == 0 then return end
 	S.sheepStart, S.sheepDur, S.sheepUnit, S.sheepSignal = 0, 0, nil, nil
+	S.sheepGUID, S.sheepLostAt = nil, nil
 	if broke then
 		S.sheepBrokeAt = now()
 		S.sheepBrokeWhy = why
@@ -383,16 +386,31 @@ local function startSheep(duration)
 	unit = unit or S.castTargetPlate or nameplateFor("target")
 	S.sheepStart, S.sheepDur = t, duration
 	S.sheepUnit, S.lastSheepUnit = unit, unit
+	S.sheepGUID = unit and Plain(ME.Try(UnitGUID, unit)) or nil
+	S.sheepLostAt = nil
 	S.sheepSignal, S.sheepCalibrateAt, S.sheepTargetSince = nil, t + 1, nil
 	ME:Fire("SHEEP", duration)
 end
 
+-- Seconds a lost sheep plate may take to come back before the sheep is
+-- counted as dead or out of sight.
+local SHEEP_GRACE = 2
+
 local function watchSheep()
-	local unit = S.sheepUnit
-	if not unit or S.sheepDur == 0 then return end
-	if now() >= S.sheepStart + S.sheepDur then return end
-	if not Bool(UnitExists(unit)) or Bool(UnitIsDead(unit)) then
+	if S.sheepDur == 0 then return end
+	if S.sheepLostAt and now() - S.sheepLostAt >= SHEEP_GRACE then
 		endSheep(false)
+		return
+	end
+	local unit = S.sheepUnit
+	if not unit then return end
+	if now() >= S.sheepStart + S.sheepDur then return end
+	if Bool(UnitIsDead(unit)) then
+		endSheep(false)
+		return
+	end
+	if not Bool(UnitExists(unit)) then
+		S.sheepUnit, S.sheepLostAt = nil, now()
 		return
 	end
 	local hasTarget = Bool(UnitExists(unit .. "target"))
@@ -530,14 +548,22 @@ function State:Refresh(force)
 	end
 
 	-- Enemies = hostile nameplates that are in combat (the target counts once).
+	-- S.close counts those within 10 yards (Cone of Cold, Frost Nova,
+	-- Arcane Explosion); S.closeKnown is false when no range check answered.
 	local n, targetCounted = 0, false
+	local close, closeKnown = 0, false
+	local R = ME.Range
 	for i = 1, 40 do
 		local unit = "nameplate" .. i
 		if hostile(unit) and Bool(UnitAffectingCombat(unit)) then
 			n = n + 1
 			if Bool(UnitIsUnit(unit, "target")) then targetCounted = true end
+			local c = R and R.Close and R:Close(unit)
+			if c ~= nil then closeKnown = true end
+			if c == true then close = close + 1 end
 		end
 	end
+	S.close, S.closeKnown = close, closeKnown
 	if S.hasTarget and not targetCounted and (n == 0 or S.inCombat) then
 		n = math.max(n, 1)
 	end
@@ -787,9 +813,28 @@ function State:OnLogin()
 	ME:On("COMBAT_TEXT_UPDATE", function(kind)
 		if kind == "SPELL_AURA_START" then onAuraStart() end
 	end)
-	-- The sheep's nameplate went away: it died or is out of sight.
+	-- The sheep's nameplate went away: it died, is out of sight, or the game
+	-- is re-creating the plate for the sheep model. Wait a moment for it.
 	ME:On("NAME_PLATE_UNIT_REMOVED", function(unit)
-		if unit ~= nil and unit == S.sheepUnit then endSheep(false) end
+		if unit ~= nil and unit == S.sheepUnit and S.sheepDur > 0 then
+			S.sheepUnit, S.sheepLostAt = nil, now()
+			S.sheepSignal, S.sheepCalibrateAt, S.sheepTargetSince = nil, now() + 1, nil
+		end
+	end)
+	ME:On("NAME_PLATE_UNIT_ADDED", function(unit)
+		if not (S.sheepLostAt and unit) or S.sheepDur == 0 then return end
+		local guid = Plain(ME.Try(UnitGUID, unit))
+		local same
+		if S.sheepGUID and guid then
+			same = guid == S.sheepGUID
+		else
+			-- No readable GUID: a plate that appears right after is taken as the sheep's.
+			same = now() - S.sheepLostAt < 0.5
+		end
+		if same then
+			S.sheepUnit, S.lastSheepUnit, S.sheepLostAt = unit, unit, nil
+			S.sheepCalibrateAt = now() + 1
+		end
 	end)
 	ME:On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 		if unit == "player" then

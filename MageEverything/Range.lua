@@ -188,6 +188,22 @@ function Range:Get(unit)
 	return lo, nil
 end
 
+-- Is the enemy inside Cone of Cold / Frost Nova range (10 yd)? true / false,
+-- or nil when no check at or under that range can answer. Uses only the
+-- checks up to 10 yards, so it is cheap enough to run on every plate.
+function Range:Close(unit, yards)
+	yards = yards or Range.CLOSE_YARDS
+	if #checkers == 0 then return nil end
+	for i = #checkers, 1, -1 do
+		local c = checkers[i]
+		if c.range <= yards then
+			local r = check(c, unit)
+			if r ~= nil then return r end
+		end
+	end
+	return nil
+end
+
 -- Estimated distance inside the band, so the number moves with the mob
 -- (the same idea as the Good Range addon: the game only gives range steps,
 -- so the distance between steps is worked out from movement).

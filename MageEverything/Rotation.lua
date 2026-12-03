@@ -31,6 +31,17 @@ local function aoe()
 	return S.enemies >= (ME.db.hud.aoeThreshold or 3)
 end
 
+-- Cone of Cold / Arcane Explosion / Blast Wave reach 10 yards. n enemies
+-- must be that close; when no range check can answer, the old rule (any
+-- enemy count) stands.
+local function close(n)
+	if not S.closeKnown then return true end
+	return (S.close or 0) >= (n or 1)
+end
+local function closeAoE()
+	return close(math.max(2, (ME.db.hud.aoeThreshold or 3) - 1))
+end
+
 -- Worth spending a long cooldown: elites, or several enemies at once.
 local function bigFight()
 	return S.inCombat and (S.targetElite or S.enemies >= 2)
@@ -65,8 +76,8 @@ local function movingInstants()
 		add("IceLance", "Moving - shatter", true)
 	end
 	quickInstant("Moving - instant", ME.spec == "FROST")
-	if S.aggro then add("ConeOfCold", "Moving - cone") end
-	if aoe() then add("ArcaneExplosion", "Moving - AoE") end
+	if S.aggro and close(1) then add("ConeOfCold", "Moving - cone") end
+	if aoe() and closeAoE() then add("ArcaneExplosion", "Moving - AoE") end
 end
 
 local function justCast(key, within)
@@ -100,13 +111,13 @@ local function frost()
 	end
 	if aoe() then
 		situation = "AOE x" .. S.enemies
-		add("ConeOfCold", "AoE - cone")
+		if closeAoE() then add("ConeOfCold", "AoE - cone") end
 		if not S.moving then add("Blizzard", "AoE - channel") end
-		add("ArcaneExplosion", "AoE - point blank")
+		if closeAoE() then add("ArcaneExplosion", "AoE - point blank") end
 	end
 	-- Winter's Chill (deep Frost) makes Cone of Cold worth it on one target.
 	local chill = ME.TalentRank(11180, (ME.specPoints.FROST or 0) >= 26 and 1 or 0) -- Winter's Chill
-	if chill > 0 and ME.WintersChill() >= 5 and S.aggro then
+	if chill > 0 and ME.WintersChill() >= 5 and S.aggro and close(1) then
 		add("ConeOfCold", "Winter's Chill x5")
 	end
 	if ME.Proc("MissileBarrage") and not S.moving then
@@ -153,9 +164,11 @@ local function fire()
 	if aoe() then
 		situation = "AOE x" .. S.enemies
 		if not S.moving then add("Flamestrike", "AoE") end
-		add("BlastWave", "AoE - point blank")
-		add("ConeOfCold", "AoE - cone")
-		add("ArcaneExplosion", "AoE - point blank")
+		if closeAoE() then
+			add("BlastWave", "AoE - point blank")
+			add("ConeOfCold", "AoE - cone")
+			add("ArcaneExplosion", "AoE - point blank")
+		end
 	end
 	if ME.Proc("MissileBarrage") and not S.moving then
 		add("ArcaneMissiles", "Missile Barrage", true)
@@ -211,8 +224,10 @@ local function arcane()
 	end
 	if aoe() then
 		situation = "AOE x" .. S.enemies
-		add("ArcaneExplosion", "AoE - point blank")
-		add("ConeOfCold", "AoE - cone")
+		if closeAoE() then
+			add("ArcaneExplosion", "AoE - point blank")
+			add("ConeOfCold", "AoE - cone")
+		end
 		if not S.moving then add("Blizzard", "AoE - channel") end
 	end
 	local burning = false
@@ -254,7 +269,7 @@ local function apprentice()
 	end
 	if aoe() then
 		situation = "AOE x" .. S.enemies
-		add("ArcaneExplosion", "AoE - point blank")
+		if closeAoE() then add("ArcaneExplosion", "AoE - point blank") end
 	end
 	add("FireBlast", "Instant damage")
 	movingInstants()
@@ -277,7 +292,8 @@ local function reaction()
 	if r.forsaken and ME.Ready("WillOfTheForsaken") then
 		local c = ME.Controlled()
 		if c == true then return { key = "WillOfTheForsaken", reason = "Break the fear / charm!", glow = true } end
-		if c == "unknown" then return { key = "WillOfTheForsaken", reason = "Lost control - breaks fear, charm, sleep", glow = true } end
+		-- When the game hides the kind of loss of control it may be a stun or
+		-- root, which Will of the Forsaken does not break: no prompt then.
 	end
 	if not S.hasTarget then return nil end
 	if r.counterspell and S.targetCasting and ME.Ready("Counterspell") then
@@ -298,7 +314,7 @@ local function reaction()
 		return { key = "IceBarrier", reason = ME.spec == "FROST" and "Shield + Frost damage" or "Shield" }
 	end
 	if not S.inCombat then return nil end
-	if r.nova and S.aggro and not ME.Proc("Frozen") and ME.Ready("FrostNova")
+	if r.nova and S.aggro and close(1) and not ME.Proc("Frozen") and ME.Ready("FrostNova")
 		and (ME.spec == "FROST" or S.enemies >= 2 or S.targetElite) then
 		return { key = "FrostNova", reason = "Root, then step back" }
 	end
@@ -311,9 +327,12 @@ local function reaction()
 		local ward = ME.MagicWardAdvice()
 		if ward and ward.key == "DampenMagic" then return ward end
 	end
-	-- Cold Snap: a hard fight with Frost Nova and Ice Barrier both spent.
-	if r.shields and S.aggro and (S.targetElite or S.enemies >= 2) and ME.Ready("ColdSnap")
-		and ME.OnCooldown("FrostNova") and (not ME.Known("IceBarrier") or ME.OnCooldown("IceBarrier")) then
+	-- Cold Snap: a hard fight with Frost Nova and a defensive (Ice Barrier or
+	-- Ice Block) both spent. Frost Nova alone is not worth the long cooldown.
+	local defensiveSpent = (ME.Known("IceBarrier") and ME.OnCooldown("IceBarrier"))
+		or (ME.Known("IceBlock") and ME.OnCooldown("IceBlock"))
+	if r.shields and S.aggro and (S.targetElite or S.enemies >= 3) and ME.Ready("ColdSnap")
+		and ME.OnCooldown("FrostNova") and defensiveSpent then
 		return { key = "ColdSnap", reason = "Reset Frost cooldowns" }
 	end
 	-- Polymorph: re-sheep before the timer runs out, or sheep the add in the
@@ -384,7 +403,7 @@ local function panic()
 	if ME.Ready("IceBarrier") and not ME.Remembered("IceBarrier") then return "IceBarrier" end
 	if ME.Ready("IceBlock") then return "IceBlock" end
 	if ME.OnCooldown("IceBlock") and ME.Ready("ColdSnap") then return "ColdSnap" end
-	if ME.Ready("FrostNova") and S.aggro then return "FrostNova" end
+	if ME.Ready("FrostNova") and S.aggro and close(1) then return "FrostNova" end
 	if ME.Ready("ManaShield") and not ME.Remembered("ManaShield") then return "ManaShield" end
 	if ME.Ready("Blink") then return "Blink" end
 	return ME.FirstKnown("IceBlock", "IceBarrier", "ManaShield", "FrostNova", "Blink")

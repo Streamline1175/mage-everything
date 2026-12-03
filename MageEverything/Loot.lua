@@ -232,7 +232,9 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 	local big = info.quality >= (d.qualityAt or 3)
 	local worth = total >= (d.minValue or 1) * 10000
 	-- BoE gear nobody has priced yet could be worth far more than vendor.
-	local unpriced = d.boe and boe and not auction
+	-- Not items with no sell price at all: those are quest or event gear
+	-- (a 0c bag from a quest chain, say), which cannot go on the AH.
+	local unpriced = d.boe and boe and not auction and (vendor or 0) > 0
 	if wished then
 		ME.Alerts:Show("wish" .. link, info.icon, "WISHLIST ITEM!", info.name, 1, 0.5, 1, (rawget(_G, "SOUNDKIT") or {}).UI_EPICLOOT_TOAST or 31578)
 		db().wish[id] = nil -- you have it now
