@@ -9,7 +9,8 @@ local Win = ME:NewModule("LootWindow")
 local FX = ME.FX
 local Value = ME.Value
 
-local ROWS, ROW_H, W = 20, 17, 680
+local ROWS, ROW_H, W = 20, 18, 700
+local TOP = 74   -- the list starts below the header and the tabs
 local TABS = {
 	{ "Session", "Interface\\Icons\\INV_Misc_Coin_01" },
 	{ "Last kills", "Interface\\Icons\\Ability_Rogue_FeignDeath" },
@@ -85,6 +86,10 @@ local function zone() return (rawget(_G, "GetZoneText") and GetZoneText()) or ni
 -- What each tab lists. A row: { left, right, r, g, b, link =, mob =, indent = }
 ---------------------------------------------------------------------------
 local build = {}
+-- Stat tiles above the list on some tabs: each returns
+-- { { label, value, note, r, g, b }, ... } (up to four).
+local tiles = {}
+local TILE_H = 50
 
 build[1] = function(out)
 	local L, F = ME.Loot, ME.Farm
@@ -374,6 +379,22 @@ end
 build[9] = function(out)
 	ME.Insights:Rows(out, ICON)
 end
+tiles[9] = function() return ME.Insights:Tiles() end
+tiles[1] = function()
+	local L = ME.Loot
+	local s = L.session
+	local rate, pace = L:PerHour(), L:Pace(900)
+	local up = pace and rate > 0 and pace >= rate
+	local UI = FX.UI
+	local trend = pace and rate > 0 and ("%s%d%%"):format(up and "+" or "", (pace / rate - 1) * 100 + (up and 0.5 or -0.5)) or nil
+	local tc = trend and (up and UI.good or UI.bad) or UI.gold
+	return {
+		{ "Looted", money(s.coin + s.items), s.count and (s.count .. " items") or nil, unpack(UI.gold) },
+		{ "Per hour", money(rate), trend and (trend .. " last 15m") or nil, tc[1], tc[2], tc[3] },
+		{ "Kills", tostring(s.kills or 0), nil, 0.55, 0.75, 1 },
+		{ "Session", ME.Dungeon.Clock(L:Elapsed()), L:Paused() and "paused" or nil, 0.7, 0.6, 1 },
+	}
+end
 
 build[8] = function(out)
 	local Lg = ME.Ledger
@@ -438,43 +459,23 @@ local function mobTip(self, name)
 end
 
 local function tabButton(parent, text, width, icon)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(width, 20)
-	b.bg = b:CreateTexture(nil, "BACKGROUND")
-	b.bg:SetAllPoints()
-	b.border = FX.Border(b, 1, 0.3, 0.3, 0.4, 1)
-	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	if icon then
-		b.icon = b:CreateTexture(nil, "ARTWORK")
-		b.icon:SetSize(14, 14)
-		b.icon:SetPoint("LEFT", 4, 0)
-		b.icon:SetTexture(icon)
-		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		b.text:SetPoint("LEFT", b.icon, "RIGHT", 3, 0)
-		b.text:SetPoint("RIGHT", -2, 0)
-		b.text:SetWordWrap(false)
-	else
-		b.text:SetPoint("CENTER")
-	end
-	b.text:SetText(text)
-	function b:SetSelected(on)
-		local t = FX.Theme()
-		if on then
-			self.bg:SetColorTexture(t.r * 0.35, t.g * 0.35, t.b * 0.35, 0.95)
-			self.border:SetColor(t.r, t.g, t.b, 1)
-		else
-			self.bg:SetColorTexture(0.12, 0.12, 0.18, 0.95)
-			self.border:SetColor(0.3, 0.3, 0.4, 1)
-		end
-	end
-	return b
+	return FX.Button(parent, text, width, icon and 24 or 22, { tab = icon ~= nil, icon = icon })
+end
+
+
+local visible = ROWS
+local GOLD = { 1, 0.82, 0 }
+local function isHead(item)
+	if item.head ~= nil then return item.head end
+	local text = item[1] or ""
+	return text ~= "" and not text:find("^ ") and item[3] == GOLD[1] and item[4] == GOLD[2] and item[5] == GOLD[3]
 end
 
 local function draw()
-	local max = math.max(0, #list - ROWS)
+	local max = math.max(0, #list - visible)
 	offset = math.max(0, math.min(max, offset))
 	for i = 1, ROWS do
-		local row, item = rows[i], list[i + offset]
+		local row, item = rows[i], i <= visible and list[i + offset] or nil
 		row.item = item
 		if item then
 			-- Leading spaces indent the row; an icon sits before the text.
@@ -505,13 +506,42 @@ local function draw()
 			row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
 			row.left:SetText(text:sub(spaces + 1))
 			row.right:SetText(item[2] or "")
-			row.left:SetTextColor(item[3] or 1, item[4] or 1, item[5] or 1)
+			local head = isHead(item)
+			FX.Font(row.left, head and 12 or 11)
+			if head then
+				local ar, ag, ab = 0.95, 0.78, 0.36
+				row.left:SetTextColor(ar, ag, ab)
+				row.right:SetTextColor(unpack(FX.UI.dim))
+				row.rule:ClearAllPoints()
+				row.rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", indent, 1)
+				row.rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 1)
+				FX.Gradient(row.rule, "HORIZONTAL", ar, ag, ab, 0.5, ar, ag, ab, 0)
+				row.rule:Show()
+			else
+				row.left:SetTextColor(item[3] or FX.UI.text[1], item[4] or FX.UI.text[2], item[5] or FX.UI.text[3])
+				row.right:SetTextColor(unpack(FX.UI.text))
+				row.rule:Hide()
+			end
+			row.stripe:SetShown(not head and (i + offset) % 2 == 0)
+			-- Data bar behind the row (share of a whole).
+			if type(item.bar) == "number" and item.bar > 0 then
+				local w = (W - 20 - indent) * math.min(1, item.bar)
+				local br, bg, bb = FX.Accent(item.barColor and item.barColor[1], item.barColor and item.barColor[2], item.barColor and item.barColor[3])
+				row.meter:ClearAllPoints()
+				row.meter:SetPoint("TOPLEFT", row, "TOPLEFT", indent, -2)
+				row.meter:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", indent, 2)
+				row.meter:SetWidth(math.max(2, w))
+				FX.Gradient(row.meter, "HORIZONTAL", br, bg, bb, 0.38, br, bg, bb, 0.12)
+				row.meter:Show()
+			else
+				row.meter:Hide()
+			end
 			row:Show()
 		else
 			row:Hide()
 		end
 	end
-	frame.more:SetText(max > 0 and ("%d-%d of %d  (mouse wheel)"):format(offset + 1, math.min(#list, offset + ROWS), #list) or "")
+	frame.more:SetText(max > 0 and ("%d-%d of %d  (mouse wheel)"):format(offset + 1, math.min(#list, offset + visible), #list) or "")
 end
 
 function Win:Refresh()
@@ -519,6 +549,34 @@ function Win:Refresh()
 	list = {}
 	build[current](list)
 	for i, b in ipairs(tabButtons) do b:SetSelected(i == current) end
+	-- Stat tiles take the place of the first rows.
+	local t = tiles[current] and tiles[current]() or nil
+	local hidden = 0
+	if t and #t > 0 then
+		hidden = math.ceil((TILE_H + 8) / ROW_H)
+		local n = #t
+		local tw = math.floor((W - 20 - (n - 1) * 8) / n)
+		for i, tile in ipairs(frame.tiles) do
+			local d = t[i]
+			if d and i <= n then
+				tile:SetWidth(tw)
+				tile:ClearAllPoints()
+				tile:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + (i - 1) * (tw + 8), -TOP)
+				tile.label:SetText((d[1] or ""):upper())
+				tile:Set(d[2], d[3], d[4], d[5], d[6])
+				tile:Show()
+			else
+				tile:Hide()
+			end
+		end
+	else
+		for _, tile in ipairs(frame.tiles) do tile:Hide() end
+	end
+	visible = ROWS - hidden
+	for i = 1, ROWS do
+		rows[i]:ClearAllPoints()
+		rows[i]:SetPoint("TOPLEFT", 10, -TOP - hidden * ROW_H - (i - 1) * ROW_H)
+	end
 	frame.zoneBtn:SetShown(current == 3)
 	frame.zoneBtn.text:SetText(zoneOnly and "Showing: this zone" or "Showing: everywhere")
 	frame.sortBtn:SetShown(current == 3)
@@ -540,7 +598,7 @@ end
 
 local function create()
 	frame = CreateFrame("Frame", "MageEverythingLootWindow", UIParent)
-	frame:SetSize(W, 86 + ROWS * ROW_H)
+	frame:SetSize(W, TOP + ROWS * ROW_H + 38)
 	frame:SetFrameStrata("HIGH")
 	frame:SetClampedToScreen(true)
 	frame:EnableMouse(true)
@@ -554,36 +612,37 @@ local function create()
 	end)
 	ME:RestorePosition(frame, "lootwindow", "CENTER", 260, 40)
 	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingLootWindow") end
-	local bg = frame:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints()
-	bg:SetColorTexture(0.035, 0.04, 0.085, 0.96)
-	FX.Border(frame, 1, 0.75, 0.6, 0.2, 1)
-	local logo = frame:CreateTexture(nil, "ARTWORK")
-	logo:SetSize(16, 16)
-	logo:SetPoint("TOPLEFT", 9, -6)
-	logo:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
-	logo:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	title:SetPoint("LEFT", logo, "RIGHT", 5, 0)
-	title:SetText("Loot and gold")
-	local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
-	hint:SetText("Item rows: Shift-click links, Ctrl-click tries on, Alt-click sets a goal, right-click ignores")
-	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", 2, 2)
+	frame.chrome = FX.Window(frame, { title = "Loot and gold", icon = "Interface\\Icons\\INV_Misc_Coin_01", header = 36,
+		subtitle = "Item rows: Shift-click links, Ctrl-click tries on, Alt-click sets a goal, right-click ignores",
+		accent = { 0.95, 0.78, 0.36 } })
 
 	local tw = math.floor((W - 20 - (#TABS - 1) * 4) / #TABS)
 	for i, tab in ipairs(TABS) do
 		local b = tabButton(frame, tab[1], tw, tab[2])
-		b:SetPoint("TOPLEFT", 10 + (i - 1) * (tw + 4), -28)
+		b:SetPoint("TOPLEFT", 10 + (i - 1) * (tw + 4), -42)
 		b:SetScript("OnClick", function() Win:Select(i) end)
 		tabButtons[i] = b
+	end
+
+	frame.tiles = {}
+	for i = 1, 4 do
+		local tile = FX.Tile(frame, 150, TILE_H, "")
+		tile:Hide()
+		frame.tiles[i] = tile
 	end
 
 	for i = 1, ROWS do
 		local row = CreateFrame("Button", nil, frame)
 		row:SetSize(W - 20, ROW_H)
-		row:SetPoint("TOPLEFT", 10, -54 - (i - 1) * ROW_H)
+		row:SetPoint("TOPLEFT", 10, -TOP - (i - 1) * ROW_H)
+		row.stripe = row:CreateTexture(nil, "BACKGROUND")
+		row.stripe:SetAllPoints()
+		row.stripe:SetColorTexture(1, 1, 1, 0.022)
+		row.meter = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+		row.meter:Hide()
+		row.rule = row:CreateTexture(nil, "BORDER")
+		row.rule:SetHeight(1)
+		row.rule:Hide()
 		row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		row.right:SetPoint("RIGHT")
 		row.right:SetJustifyH("RIGHT")
@@ -595,9 +654,8 @@ local function create()
 		row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
 		row.left:SetJustifyH("LEFT")
 		row.left:SetWordWrap(false)
-		local hl = row:CreateTexture(nil, "HIGHLIGHT")
-		hl:SetAllPoints()
-		hl:SetColorTexture(1, 1, 1, 0.06)
+		FX.RowHighlight(row, 0.95, 0.78, 0.36)
+		FX.Font(row.right, 11)
 		row:SetScript("OnEnter", function(self)
 			local item = self.item
 			if not item then return end
@@ -649,20 +707,27 @@ local function create()
 	end)
 
 	frame.more = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	frame.more:SetPoint("BOTTOMLEFT", 10, 9)
+	FX.Font(frame.more, 10)
+	frame.more:SetTextColor(unpack(FX.UI.faint))
+	frame.more:SetPoint("BOTTOMLEFT", 12, 13)
+	local foot = frame:CreateTexture(nil, "BORDER")
+	foot:SetPoint("BOTTOMLEFT", 0, 36)
+	foot:SetPoint("BOTTOMRIGHT", 0, 36)
+	foot:SetHeight(1)
+	foot:SetColorTexture(1, 1, 1, 0.06)
 	local function footer(text, width, onClick)
-		local b = tabButton(frame, text, width)
+		local b = FX.Button(frame, text, width, 22)
 		b:SetSelected(false)
 		b:SetScript("OnClick", onClick)
 		return b
 	end
 	frame.reportBtn = footer("Report to party", 110, function() ME.Dungeon:Report() end)
-	frame.reportBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+	frame.reportBtn:SetPoint("BOTTOMRIGHT", -10, 7)
 	frame.resetBtn = footer("Forget mob data", 110, function()
 		ME.Farm:Reset()
 		ME:Print("Mob loot data for this character cleared.")
 	end)
-	frame.resetBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+	frame.resetBtn:SetPoint("BOTTOMRIGHT", -10, 7)
 	frame.zoneBtn = footer("", 130, function()
 		zoneOnly = not zoneOnly
 		offset = 0
@@ -679,9 +744,9 @@ local function create()
 		ME.Bags:SellPile()
 		C_Timer.After(0.5, function() Win:Refresh() end)
 	end)
-	frame.sellBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+	frame.sellBtn:SetPoint("BOTTOMRIGHT", -10, 7)
 	frame.exportBtn = footer("Export", 80, function() ME.Options:ShowCopy(ME.Ledger:Export()) end)
-	frame.exportBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+	frame.exportBtn:SetPoint("BOTTOMRIGHT", -10, 7)
 	frame.periodBtn = footer("", 150, function()
 		period = period % #PERIODS + 1
 		Win:Refresh()

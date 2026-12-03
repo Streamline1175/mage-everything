@@ -403,3 +403,373 @@ function FX.Blink(region)
 	end
 	return ag
 end
+
+---------------------------------------------------------------------------
+-- Modern UI kit: windows, buttons, tabs, menus and rows share one look.
+-- Dark glass with a soft shadow, a header with a thin accent line, flat
+-- controls that fade on hover, and quick entrance animations.
+---------------------------------------------------------------------------
+FX.UI = {
+	text = { 0.93, 0.94, 0.97 }, dim = { 0.58, 0.61, 0.68 }, faint = { 0.4, 0.42, 0.48 },
+	gold = { 0.95, 0.78, 0.36 }, good = { 0.42, 0.88, 0.58 }, bad = { 1, 0.45, 0.4 },
+}
+
+-- Accent colour: the spec theme unless a colour is given.
+local function accent(r, g, b)
+	if r then return r, g, b end
+	local t = FX.Theme()
+	return t.r, t.g, t.b
+end
+FX.Accent = accent
+
+-- Soft drop shadow: 1px rings fading outwards around the frame.
+function FX.Shadow(f, size, strength)
+	size, strength = size or 7, strength or 0.35
+	for i = 1, size do
+		local a = strength * (1 - (i - 1) / size) ^ 2
+		local t = {}
+		for k = 1, 4 do
+			t[k] = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+			t[k]:SetColorTexture(0, 0, 0, a)
+		end
+		t[1]:SetPoint("TOPLEFT", -i, i);      t[1]:SetPoint("TOPRIGHT", i, i);       t[1]:SetHeight(1)
+		t[2]:SetPoint("BOTTOMLEFT", -i, -i);  t[2]:SetPoint("BOTTOMRIGHT", i, -i);   t[2]:SetHeight(1)
+		t[3]:SetPoint("TOPLEFT", -i, i - 1);  t[3]:SetPoint("BOTTOMLEFT", -i, -i + 1); t[3]:SetWidth(1)
+		t[4]:SetPoint("TOPRIGHT", i, i - 1);  t[4]:SetPoint("BOTTOMRIGHT", i, -i + 1); t[4]:SetWidth(1)
+	end
+end
+
+-- Fade in and settle from a touch smaller (windows and menus on show).
+function FX.Appear(f, fromScale)
+	if type(f.meAppear) ~= "table" then
+		local ag = f:CreateAnimationGroup()
+		local a = ag:CreateAnimation("Alpha")
+		a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.14); a:SetSmoothing("OUT")
+		local ok, s = pcall(ag.CreateAnimation, ag, "Scale")
+		if ok and s and s.SetScaleFrom then
+			pcall(function()
+				s:SetScaleFrom(fromScale or 0.97, fromScale or 0.97); s:SetScaleTo(1, 1)
+				s:SetOrigin("CENTER", 0, 0); s:SetDuration(0.14); s:SetSmoothing("OUT")
+			end)
+		end
+		f.meAppear = ag
+	end
+	f.meAppear:Stop()
+	f.meAppear:Play()
+end
+
+-- Glass panel: background gradient, faint top sheen, border and shadow.
+-- Returns a table with :SetAccent(r, g, b).
+function FX.Glass(f, r, g, b, opts)
+	opts = opts or {}
+	local p = {}
+	p.bg = grad(f:CreateTexture(nil, "BACKGROUND", nil, -6), "VERTICAL", 0.028, 0.032, 0.055, opts.alpha or 0.96, 0.07, 0.078, 0.12, opts.alpha or 0.96)
+	p.bg:SetAllPoints()
+	p.tint = f:CreateTexture(nil, "BACKGROUND", nil, -5)
+	p.tint:SetPoint("TOPLEFT")
+	p.tint:SetPoint("TOPRIGHT")
+	p.tint:SetHeight(opts.tint or 90)
+	p.border = FX.Border(f, 1, 0, 0, 0, 1)
+	p.inner = {}
+	-- Inner 1px highlight along the top, for a lit edge.
+	p.edge = f:CreateTexture(nil, "BORDER", nil, 2)
+	p.edge:SetPoint("TOPLEFT", 1, -1)
+	p.edge:SetPoint("TOPRIGHT", -1, -1)
+	p.edge:SetHeight(1)
+	if opts.shadow ~= false then FX.Shadow(f, opts.shadowSize) end
+	function p:SetAccent(ar, ag, ab)
+		ar, ag, ab = accent(ar, ag, ab)
+		self.r, self.g, self.b = ar, ag, ab
+		grad(self.tint, "VERTICAL", ar, ag, ab, 0, ar, ag, ab, 0.09)
+		self.border:SetColor(ar * 0.3 + 0.04, ag * 0.3 + 0.04, ab * 0.3 + 0.05, 1)
+		grad(self.edge, "HORIZONTAL", 1, 1, 1, 0.02, 1, 1, 1, 0.1)
+	end
+	p:SetAccent(r, g, b)
+	return p
+end
+
+-- Flat close button: a thin X that turns red on hover.
+function FX.CloseButton(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(22, 22)
+	b.bg = b:CreateTexture(nil, "BACKGROUND")
+	b.bg:SetAllPoints()
+	b.bg:SetColorTexture(1, 0.3, 0.3, 0)
+	local lines = {}
+	local rotated = true
+	for i, deg in ipairs({ 45, -45 }) do
+		local l = b:CreateTexture(nil, "ARTWORK")
+		l:SetSize(12, 1.5)
+		l:SetPoint("CENTER")
+		l:SetColorTexture(0.75, 0.77, 0.82, 1)
+		if not (l.SetRotation and pcall(l.SetRotation, l, math.rad(deg))) then rotated = false end
+		lines[i] = l
+	end
+	if not rotated then
+		for _, l in ipairs(lines) do l:Hide() end
+		local x = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		x:SetPoint("CENTER")
+		x:SetText("x")
+		lines = { x }
+	end
+	local function tint(r, g, bb)
+		for _, l in ipairs(lines) do
+			if l.SetColorTexture then l:SetColorTexture(r, g, bb, 1) else l:SetTextColor(r, g, bb) end
+		end
+	end
+	b:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.85, 0.2, 0.2, 0.75); tint(1, 1, 1) end)
+	b:SetScript("OnLeave", function(self) self.bg:SetColorTexture(1, 0.3, 0.3, 0); tint(0.75, 0.77, 0.82) end)
+	b:SetScript("OnClick", function() parent:Hide() end)
+	return b
+end
+
+-- A full window look on frame f.
+--   opts.title, opts.icon, opts.subtitle, opts.accent = { r, g, b },
+--   opts.header (height, default 30), opts.close (default true),
+--   opts.noAppear (skip the entrance animation).
+-- Returns a table: .title, .subtitle, .icon, .close, .header, :SetAccent.
+function FX.Window(f, opts)
+	opts = opts or {}
+	local a = opts.accent or {}
+	local w = FX.Glass(f, a[1], a[2], a[3], { tint = (opts.header or 30) + 40 })
+	local hh = opts.header or 30
+	w.header = f:CreateTexture(nil, "BACKGROUND", nil, -4)
+	w.header:SetPoint("TOPLEFT")
+	w.header:SetPoint("TOPRIGHT")
+	w.header:SetHeight(hh)
+	grad(w.header, "VERTICAL", 0, 0, 0, 0.18, 1, 1, 1, 0.035)
+	w.divider = f:CreateTexture(nil, "BORDER")
+	w.divider:SetPoint("TOPLEFT", 0, -hh)
+	w.divider:SetPoint("TOPRIGHT", 0, -hh)
+	w.divider:SetHeight(1)
+	w.divider:SetColorTexture(1, 1, 1, 0.06)
+	-- Accent line along the top, fading out at both ends.
+	w.lineL = f:CreateTexture(nil, "OVERLAY", nil, 3)
+	w.lineL:SetPoint("TOPLEFT")
+	w.lineL:SetPoint("TOPRIGHT", f, "TOP")
+	w.lineL:SetHeight(2)
+	w.lineR = f:CreateTexture(nil, "OVERLAY", nil, 3)
+	w.lineR:SetPoint("TOPLEFT", f, "TOP")
+	w.lineR:SetPoint("TOPRIGHT")
+	w.lineR:SetHeight(2)
+	local x = 10
+	if opts.icon then
+		w.icon = FX.RoundIcon(f, 18)
+		w.icon.holder:SetPoint("LEFT", f, "TOPLEFT", 11, -hh / 2)
+		w.icon:SetTexture(opts.icon)
+		x = 36
+	end
+	w.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	FX.Font(w.title, 13)
+	w.title:SetPoint("LEFT", f, "TOPLEFT", x, -hh / 2 + (opts.subtitle and 6 or 0))
+	w.title:SetTextColor(unpack(FX.UI.text))
+	w.title:SetShadowOffset(1, -1)
+	w.title:SetShadowColor(0, 0, 0, 0.8)
+	w.title:SetText(opts.title or "")
+	if opts.subtitle then
+		w.subtitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		FX.Font(w.subtitle, 10)
+		w.subtitle:SetPoint("TOPLEFT", w.title, "BOTTOMLEFT", 0, -2)
+		w.subtitle:SetTextColor(unpack(FX.UI.dim))
+		w.subtitle:SetText(opts.subtitle == true and "" or opts.subtitle)
+	end
+	if opts.close ~= false then
+		w.close = FX.CloseButton(f)
+		w.close:SetPoint("RIGHT", f, "TOPRIGHT", -5, -hh / 2)
+	end
+	local base = w.SetAccent
+	function w:SetAccent(ar, ag, ab)
+		base(self, ar, ag, ab)
+		ar, ag, ab = self.r, self.g, self.b
+		grad(self.lineL, "HORIZONTAL", ar, ag, ab, 0, ar, ag, ab, 1)
+		grad(self.lineR, "HORIZONTAL", ar, ag, ab, 1, ar, ag, ab, 0)
+		if self.icon then self.icon.ring:SetColorTexture(ar, ag, ab, 1) end
+	end
+	w:SetAccent(a[1], a[2], a[3])
+	if not opts.noAppear and f.HookScript then
+		f:HookScript("OnShow", function(self) FX.Appear(self) end)
+	end
+	f.meWindow = w
+	return w
+end
+
+-- Flat button. Keeps the fields older code uses: .bg, .border, .text,
+-- :SetSelected(on). opts.tab draws a tab (underline when selected),
+-- opts.icon adds a small icon, opts.accent = { r, g, b }.
+function FX.Button(parent, text, width, height, opts)
+	opts = opts or {}
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(width, height or 20)
+	b.bg = b:CreateTexture(nil, "BACKGROUND")
+	b.bg:SetAllPoints()
+	b.fill = b:CreateTexture(nil, "BACKGROUND", nil, 1)
+	b.fill:SetAllPoints()
+	b.fill:SetAlpha(0)
+	b.border = FX.Border(b, 1, 1, 1, 1, 0.08)
+	b.under = b:CreateTexture(nil, "OVERLAY")
+	b.under:SetPoint("BOTTOMLEFT", 6, 0)
+	b.under:SetPoint("BOTTOMRIGHT", -6, 0)
+	b.under:SetHeight(2)
+	b.under:Hide()
+	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	FX.Font(b.text, opts.size or 11)
+	if opts.icon then
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(14, 14)
+		b.icon:SetPoint("LEFT", 6, 0)
+		b.icon:SetTexture(opts.icon)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.text:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
+		b.text:SetPoint("RIGHT", -3, 0)
+		b.text:SetJustifyH("LEFT")
+	else
+		b.text:SetPoint("LEFT", 6, 0)
+		b.text:SetPoint("RIGHT", -6, 0)
+	end
+	b.text:SetWordWrap(false)
+	b.text:SetText(text or "")
+	local tab = opts.tab
+	local iconTex = opts.icon and b.icon or nil
+	local hover, selected = false, false
+	local function paint(self)
+		local ar, ag, ab = accent(opts.accent and opts.accent[1], opts.accent and opts.accent[2], opts.accent and opts.accent[3])
+		if tab then
+			self.bg:SetColorTexture(1, 1, 1, hover and 0.06 or 0.02)
+			self.border:SetColor(1, 1, 1, 0)
+			grad(self.fill, "VERTICAL", ar, ag, ab, 0.22, ar, ag, ab, 0.02)
+			self.under:SetColorTexture(ar, ag, ab, 1)
+			self.under:SetShown(selected)
+		else
+			self.bg:SetColorTexture(1, 1, 1, hover and 0.1 or 0.045)
+			grad(self.fill, "VERTICAL", ar * 0.6, ag * 0.6, ab * 0.6, 0.85, ar * 0.85, ag * 0.85, ab * 0.85, 0.85)
+			if selected then self.border:SetColor(ar, ag, ab, 0.9)
+			else self.border:SetColor(hover and ar or 1, hover and ag or 1, hover and ab or 1, hover and 0.55 or 0.08) end
+		end
+		self.fill:SetAlpha(selected and 1 or 0)
+		local c = (selected or hover) and FX.UI.text or FX.UI.dim
+		self.text:SetTextColor(c[1], c[2], c[3])
+		if iconTex then iconTex:SetDesaturated(not (selected or hover) and tab or false) end
+	end
+	-- Text and enabled state work as on the game's own buttons.
+	function b:SetText(t) self.text:SetText(t) end
+	function b:GetText() return self.text:GetText() end
+	local nativeEnabled, nativeEnable, nativeDisable = b.SetEnabled, b.Enable, b.Disable
+	function b:SetEnabled(on)
+		if nativeEnabled then nativeEnabled(self, on) end
+		self:SetAlpha(on and 1 or 0.4)
+	end
+	function b:Enable() if nativeEnable then nativeEnable(self) end self:SetAlpha(1) end
+	function b:Disable() if nativeDisable then nativeDisable(self) end self:SetAlpha(0.4) end
+	function b:SetSelected(on) selected = on and true or false; paint(self) end
+	function b:IsSelected() return selected end
+	function b:Repaint() paint(self) end
+	b:HookScript("OnEnter", function(self) hover = true; paint(self) end)
+	b:HookScript("OnLeave", function(self) hover = false; paint(self) end)
+	local function nudge(self, dy) self.text:SetPoint("LEFT", iconTex or self, iconTex and "RIGHT" or "LEFT", iconTex and 4 or 6, dy) end
+	b:HookScript("OnMouseDown", function(self) nudge(self, -1) end)
+	b:HookScript("OnMouseUp", function(self) nudge(self, 0) end)
+	paint(b)
+	return b
+end
+
+-- Highlight for a list or menu row: an accent wash from the left and a
+-- 2px bar at the edge (shown by the game on hover).
+function FX.RowHighlight(row, r, g, b)
+	r, g, b = accent(r, g, b)
+	local hl = row:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	grad(hl, "HORIZONTAL", r, g, b, 0.2, r, g, b, 0.02)
+	local bar = row:CreateTexture(nil, "HIGHLIGHT", nil, 1)
+	bar:SetPoint("TOPLEFT")
+	bar:SetPoint("BOTTOMLEFT")
+	bar:SetWidth(2)
+	bar:SetColorTexture(r, g, b, 1)
+	return hl, bar
+end
+
+-- A small popup menu frame (right-click menus, pick-lists).
+function FX.Menu(f, r, g, b)
+	local p = FX.Glass(f, r, g, b, { tint = 40, shadowSize = 6 })
+	if f.HookScript then f:HookScript("OnShow", function(self) FX.Appear(self, 0.95) end) end
+	return p
+end
+
+-- Thin progress meter (behind a row, or on its own). Returns the holder
+-- with :SetValue(0-1) and :SetColor(r, g, b).
+function FX.Meter(parent, width, height)
+	local m = CreateFrame("Frame", nil, parent)
+	m:SetSize(width, height or 4)
+	m.track = m:CreateTexture(nil, "BACKGROUND")
+	m.track:SetAllPoints()
+	m.track:SetColorTexture(1, 1, 1, 0.06)
+	m.fill = m:CreateTexture(nil, "ARTWORK")
+	m.fill:SetPoint("TOPLEFT")
+	m.fill:SetPoint("BOTTOMLEFT")
+	m.fill:SetWidth(1)
+	function m:SetColor(cr, cg, cb)
+		grad(self.fill, "HORIZONTAL", cr * 0.7, cg * 0.7, cb * 0.7, 1, cr, cg, cb, 1)
+	end
+	function m:SetValue(v)
+		v = math.max(0, math.min(1, v or 0))
+		local w = self:GetWidth() or width
+		if type(w) ~= "number" or w <= 0 then w = width end
+		self.fill:SetWidth(math.max(1, w * v))
+		self.fill:SetShown(v > 0)
+	end
+	m:SetColor(accent())
+	return m
+end
+
+-- Section heading: accent text and a fading rule after it.
+function FX.Heading(parent, text, r, g, b)
+	r, g, b = accent(r, g, b)
+	local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	FX.Font(fs, 12)
+	fs:SetText(text)
+	fs:SetTextColor(r, g, b)
+	local line = parent:CreateTexture(nil, "ARTWORK")
+	line:SetPoint("LEFT", fs, "RIGHT", 8, 0)
+	line:SetPoint("RIGHT", parent, "RIGHT", -4, 0)
+	line:SetHeight(1)
+	grad(line, "HORIZONTAL", r, g, b, 0.45, r, g, b, 0)
+	fs.line = line
+	return fs
+end
+
+-- Stat tile: a label over a big number, with an optional small note.
+-- Returns the tile with :Set(value, note, r, g, b).
+function FX.Tile(parent, width, height, label)
+	local t = CreateFrame("Frame", nil, parent)
+	t:SetSize(width, height or 46)
+	t.bg = grad(t:CreateTexture(nil, "BACKGROUND"), "VERTICAL", 1, 1, 1, 0.02, 1, 1, 1, 0.055)
+	t.bg:SetAllPoints()
+	t.border = FX.Border(t, 1, 1, 1, 1, 0.07)
+	t.bar = t:CreateTexture(nil, "BORDER")
+	t.bar:SetPoint("TOPLEFT")
+	t.bar:SetPoint("TOPRIGHT")
+	t.bar:SetHeight(2)
+	t.label = t:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	FX.Font(t.label, 9)
+	t.label:SetPoint("TOPLEFT", 8, -7)
+	t.label:SetText((label or ""):upper())
+	t.label:SetTextColor(unpack(FX.UI.dim))
+	t.value = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+	FX.Font(t.value, 15)
+	t.value:SetPoint("TOPLEFT", t.label, "BOTTOMLEFT", 0, -3)
+	t.value:SetPoint("RIGHT", -6, 0)
+	t.value:SetJustifyH("LEFT")
+	t.value:SetWordWrap(false)
+	t.note = t:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	FX.Font(t.note, 9)
+	t.note:SetPoint("TOPRIGHT", -7, -7)
+	t.note:SetJustifyH("RIGHT")
+	function t:Set(value, note, r, g, b)
+		self.value:SetText(value or "-")
+		self.note:SetText(note or "")
+		r, g, b = accent(r, g, b)
+		grad(self.bar, "HORIZONTAL", r, g, b, 0.9, r, g, b, 0.1)
+		self.note:SetTextColor(r, g, b)
+	end
+	t:Set("-")
+	return t
+end

@@ -102,6 +102,10 @@ I.ACTIVITIES = {
 	{ "fight", "Fighting" }, { "drink", "Drinking, eating, Evocation" }, { "loot", "Looting" },
 	{ "search", "Looking for the next mob" }, { "travel", "Flying" }, { "dead", "Dead" },
 }
+I.ACTIVITY_COLOR = {
+	fight = { 1, 0.45, 0.35 }, drink = { 0.4, 0.7, 1 }, loot = { 0.95, 0.78, 0.36 },
+	search = { 0.65, 0.65, 0.72 }, travel = { 0.55, 0.9, 0.6 }, dead = { 0.6, 0.4, 0.8 },
+}
 local MEALS = { "Drink", "Food", "Refreshment", "Food & Drink" }
 
 local function drinking()
@@ -567,15 +571,40 @@ function I:Tooltip(tip)
 end
 
 ---------------------------------------------------------------------------
+-- Stat tiles over the Insights tab
+---------------------------------------------------------------------------
+function I:Tiles()
+	local s, L = S(), ME.Loot
+	local UI = ME.FX.UI
+	local elapsed = L:Elapsed()
+	local gross = s.coin + s.items
+	local net = perHour(self:Net(s), elapsed)
+	local costs = self:Costs(s)
+	local cash = s.sellable or 0
+	local luck = self:Luck(s)
+	local avg = self:AverageSession()
+	local rate = L:PerHour()
+	local vsAvg = avg and elapsed >= 600 and rate / avg or nil
+	local lc = luck and (luck.luck >= 1.15 and UI.good or (luck.luck < 0.85 and UI.bad or UI.gold)) or UI.dim
+	local ac = vsAvg and (vsAvg >= 1 and UI.good or UI.bad) or UI.gold
+	return {
+		{ "Net per hour", net and money(net) or "-", costs > 0 and ("-" .. money(costs) .. " costs") or nil, unpack(UI.gold) },
+		{ "Likely cash", money(cash), gross > 0 and ("%d%% of value"):format(cash / gross * 100 + 0.5) or nil, 0.55, 0.75, 1 },
+		{ "Luck", luck and ("%d%%"):format(luck.luck * 100 + 0.5) or "-", luck and luck.typical and ("normal " .. money(luck.typical) .. "/h") or "needs history", lc[1], lc[2], lc[3] },
+		{ "Vs your average", vsAvg and ("%d%%"):format(vsAvg * 100 + 0.5) or "-", avg and (money(avg) .. "/h avg") or "no sessions yet", ac[1], ac[2], ac[3] },
+	}
+end
+
+---------------------------------------------------------------------------
 -- Insights tab (rows for the loot window)
 ---------------------------------------------------------------------------
 function I:Rows(out, ICON)
 	local s, L = S(), ME.Loot
 	local elapsed = L:Elapsed()
-	local function head(text, right) out[#out + 1] = { " " }; out[#out + 1] = { text, right or "", 1, 0.82, 0 } end
+	local function head(text, right) out[#out + 1] = { " " }; out[#out + 1] = { text, right or "", 1, 0.82, 0, head = true } end
 	local function row(left, right, r, g, b, icon) out[#out + 1] = { left, right or "", r, g, b, icon = icon } end
 
-	out[#out + 1] = { L:Paused() and "Session paused (right-click the gold bar to resume)" or "This session", ME.Dungeon.Clock(elapsed), 1, 0.82, 0, icon = ICON.clock }
+	out[#out + 1] = { L:Paused() and "Session paused (right-click the gold bar to resume)" or "This session", ME.Dungeon.Clock(elapsed), 1, 0.82, 0, head = true }
 	local gross = s.coin + s.items
 	row("Looted (best value of each item)", money(gross))
 	row("  likely cash: after the auction cut and deposit, and how often each sells", money(s.sellable or 0))
@@ -593,8 +622,9 @@ function I:Rows(out, ICON)
 	if total > 0 then
 		head("Where the time goes", ME.Dungeon.Clock(total))
 		for _, e in ipairs(split) do
-			local bar = string.rep("|", math.max(1, math.floor(e.share * 40 + 0.5)))
-			row(("  %s  |cff69ccf0%s|r"):format(e.label, bar), ("%d%%"):format(e.share * 100 + 0.5))
+			local c = I.ACTIVITY_COLOR[e.key] or { 0.6, 0.6, 0.6 }
+			out[#out + 1] = { "  " .. e.label, ("%s  |cffffffff%d%%|r"):format(ME.Dungeon.Clock(e.seconds), e.share * 100 + 0.5),
+				bar = e.share, barColor = c }
 		end
 		local advice = self:TimeAdvice(s)
 		if advice then row("  " .. advice, "", 0.6, 1, 0.6) end
@@ -622,19 +652,23 @@ function I:Rows(out, ICON)
 		table.sort(sources, function(a, b) return a[2] > b[2] end)
 		head("Where the value came from")
 		for _, e in ipairs(sources) do
-			row("  " .. e[1], ("%s  |cff888888%d%%|r"):format(money(e[2]), gross > 0 and e[2] / gross * 100 + 0.5 or 0))
+			out[#out + 1] = { "  " .. e[1], ("%s  |cff888888%d%%|r"):format(money(e[2]), gross > 0 and e[2] / gross * 100 + 0.5 or 0),
+				bar = gross > 0 and e[2] / gross or 0, barColor = { 0.95, 0.78, 0.36 } }
 		end
 	end
 
 	-- Laps
 	local cur = self:CurrentLap(s)
 	head("Laps", "Right-click the gold bar: Start a new lap")
+	local bestLap = cur.perHour or 0
+	for _, lap in ipairs(s.laps or {}) do bestLap = math.max(bestLap, lap.perHour or 0) end
+	local function lapBar(lap) return bestLap > 0 and lap.perHour and lap.perHour / bestLap or nil end
 	for i, lap in ipairs(s.laps or {}) do
-		row(("  %d. %s  %s, %d kills"):format(i, lap.label or lap.name or "?", ME.Dungeon.Clock(lap.elapsed), lap.kills),
-			(lap.perHour and money(lap.perHour) .. "/h" or "-") .. "  " .. money(lap.value))
+		out[#out + 1] = { ("  %d. %s  |cff888888%s, %d kills|r"):format(i, lap.label or lap.name or "?", ME.Dungeon.Clock(lap.elapsed), lap.kills),
+			(lap.perHour and money(lap.perHour) .. "/h" or "-") .. "  " .. money(lap.value), bar = lapBar(lap), barColor = { 0.55, 0.75, 1 } }
 	end
-	row(("  now: %s  %s, %d kills"):format(cur.name or "?", ME.Dungeon.Clock(cur.elapsed), cur.kills),
-		(cur.perHour and money(cur.perHour) .. "/h" or "-") .. "  " .. money(cur.value), 0.6, 1, 0.6)
+	out[#out + 1] = { ("  now: %s  |cff888888%s, %d kills|r"):format(cur.name or "?", ME.Dungeon.Clock(cur.elapsed), cur.kills),
+		(cur.perHour and money(cur.perHour) .. "/h" or "-") .. "  " .. money(cur.value), 0.6, 1, 0.6, bar = lapBar(cur), barColor = { 0.42, 0.88, 0.58 } }
 
 	-- Records
 	local rec = records()

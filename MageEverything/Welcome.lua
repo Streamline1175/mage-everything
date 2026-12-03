@@ -10,6 +10,13 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.23.0"] = {
+		"A modern look for every window: dark glass with a soft shadow, a slim accent line along the top, a flat close button, and windows that fade in.",
+		"Loot window: tabs with an accent underline, striped rows with a coloured hover bar, section headings with a fading rule, and stat tiles on the Session and Insights tabs (net per hour, likely cash, luck, your average).",
+		"Insights: where the time goes, value by source and laps are drawn as coloured bars.",
+		"Options: toggle switches in place of tick boxes, sliders that fill with your spec colour, flat dropdowns and buttons, and a search box that lights up while you type.",
+		"The minimap menu, the gold bar's right-click menu, the rank checker, herbalism, nameplate editor, copy window, welcome guide and demo panel share the same style.",
+	},
 	["1.22.0"] = {
 		"New Insights tab in the loot window (/mage insights): what your loot is really worth, where the hour goes, luck, laps, records and what to farm.",
 		"Likely cash: auction value after the 5% cut and deposit, weighted by how often the item really sells (TSM sale rate). Slow sellers (under 10% sell) are counted apart, and drop banners say when a price is old or the item sells slowly.",
@@ -307,9 +314,7 @@ local function text(parent, font, str, r, g, b)
 end
 
 local function button(parent, label, width, onClick)
-	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-	b:SetSize(width or 110, 24)
-	b:SetText(label)
+	local b = FX.Button(parent, label, width or 110, 26, { size = 12 })
 	b:SetScript("OnClick", onClick)
 	return b
 end
@@ -588,10 +593,9 @@ local function build()
 	frame:Hide()
 	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingWelcome") end -- Escape closes
 
-	local bg = frame:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints()
-	bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
-	frame.border = FX.Border(frame, 1, 0.41, 0.8, 0.94, 1)
+	frame.glass = FX.Glass(frame, 0.41, 0.8, 0.94, { tint = 0 })
+	frame.border = frame.glass.border
+	frame:HookScript("OnShow", function(self) FX.Appear(self) end)
 
 	-- Header band with a three-school gradient line under it.
 	local band = frame:CreateTexture(nil, "BORDER")
@@ -631,8 +635,8 @@ local function build()
 	frame.pageTitle = text(frame, "GameFontNormalLarge", "")
 	frame.pageTitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -30)
 
-	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", 2, 2)
+	local close = FX.CloseButton(frame)
+	close:SetPoint("TOPRIGHT", -6, -6)
 	close:SetScript("OnClick", function() Welcome:Close() end)
 
 	frame.back = button(frame, "Back", 90, function() showPage(pageIndex - 1) end)

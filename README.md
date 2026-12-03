@@ -20,6 +20,8 @@ Restart the game (or `/reload`). The addon only activates on a Mage.
 
 ## What it does
 
+Every window shares one modern look: dark glass with a soft shadow, a slim accent line, flat buttons and tabs that fade on hover, toggle switches in the options, and windows that fade in. With Polestar installed the text uses its Inter font.
+
 | Part | What you see |
 |---|---|
 | **Next-spell HUD** | A large icon for the spell to cast now, the next two beside it, the keybind on each icon, and a one-line reason ("Frozen - shatter", "Heating Up x3", "AoE - cone"). The icon turns red when the target is out of range. |

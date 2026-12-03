@@ -718,10 +718,7 @@ function Loot:Menu(anchor)
 		menu = CreateFrame("Frame", "MageEverythingLootMenu", UIParent)
 		menu:SetFrameStrata("DIALOG")
 		menu:EnableMouse(true)
-		local bg = menu:CreateTexture(nil, "BACKGROUND")
-		bg:SetAllPoints()
-		bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
-		FX.Border(menu, 1, 0.75, 0.6, 0.2, 1)
+		FX.Menu(menu, 0.95, 0.78, 0.36)
 		menu.buttons = {}
 		if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingLootMenu") end
 	end
@@ -729,14 +726,22 @@ function Loot:Menu(anchor)
 		local b = menu.buttons[i]
 		if not b then
 			b = CreateFrame("Button", nil, menu)
-			b:SetSize(230, 18)
-			b:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 19)
+			b:SetSize(244, 21)
+			b:SetPoint("TOPLEFT", 5, -6 - (i - 1) * 21 - (i > 3 and 6 or 0) - (i > 7 and 6 or 0))
 			b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-			b.text:SetPoint("LEFT", 4, 0)
-			local hl = b:CreateTexture(nil, "HIGHLIGHT")
-			hl:SetAllPoints()
-			hl:SetColorTexture(1, 1, 1, 0.1)
+			FX.Font(b.text, 11)
+			b.text:SetPoint("LEFT", 9, 0)
+			b.text:SetTextColor(unpack(FX.UI.text))
+			FX.RowHighlight(b, 0.95, 0.78, 0.36)
 			menu.buttons[i] = b
+			-- Thin separators between the groups of entries.
+			if i == 4 or i == 8 then
+				local sep = menu:CreateTexture(nil, "ARTWORK")
+				sep:SetPoint("TOPLEFT", b, "TOPLEFT", 4, 3)
+				sep:SetPoint("TOPRIGHT", b, "TOPRIGHT", -4, 3)
+				sep:SetHeight(1)
+				sep:SetColorTexture(1, 1, 1, 0.07)
+			end
 		end
 		b.text:SetText(type(item[1]) == "function" and item[1]() or item[1])
 		b:SetScript("OnClick", function()
@@ -745,7 +750,7 @@ function Loot:Menu(anchor)
 			Loot:Refresh()
 		end)
 	end
-	menu:SetSize(238, #items * 19 + 8)
+	menu:SetSize(254, #items * 21 + 12 + 12)
 	menu:ClearAllPoints()
 	menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
 	menu:Show()

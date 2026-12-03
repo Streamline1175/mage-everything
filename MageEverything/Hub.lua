@@ -48,15 +48,14 @@ function Hub:Menu(anchor)
 		menu:SetFrameStrata("DIALOG")
 		menu:SetClampedToScreen(true)
 		menu:EnableMouse(true)
-		local bg = menu:CreateTexture(nil, "BACKGROUND")
-		bg:SetAllPoints()
-		bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
-		FX.Border(menu, 1, 0.41, 0.8, 0.94, 1)
-		local title = menu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-		title:SetPoint("TOPLEFT", 8, -7)
-		title:SetText("|cff69ccf0Mage|r Everything")
+		menu.chrome = FX.Window(menu, { title = "|cff69ccf0Mage|r Everything", header = 28, close = false, noAppear = true,
+			accent = { 0.41, 0.8, 0.94 } })
+		FX.Font(menu.chrome.title, 12)
+		menu:HookScript("OnShow", function(self) FX.Appear(self, 0.95) end)
 		menu.version = menu:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		menu.version:SetPoint("TOPRIGHT", -8, -9)
+		FX.Font(menu.version, 10)
+		menu.version:SetTextColor(unpack(FX.UI.faint))
+		menu.version:SetPoint("RIGHT", menu, "TOPRIGHT", -9, -14)
 		menu.buttons = {}
 		if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingMenu") end
 	end
@@ -65,17 +64,18 @@ function Hub:Menu(anchor)
 		local b = menu.buttons[i]
 		if not b then
 			b = CreateFrame("Button", nil, menu)
-			b:SetSize(200, 22)
-			b:SetPoint("TOPLEFT", 5, -26 - (i - 1) * 23)
+			b:SetSize(204, 24)
+			b:SetPoint("TOPLEFT", 3, -32 - (i - 1) * 24)
 			b.icon = b:CreateTexture(nil, "ARTWORK")
 			b.icon:SetSize(18, 18)
 			b.icon:SetPoint("LEFT", 2, 0)
 			b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			b.icon:SetPoint("LEFT", 6, 0)
 			b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-			b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
-			local hl = b:CreateTexture(nil, "HIGHLIGHT")
-			hl:SetAllPoints()
-			hl:SetColorTexture(1, 1, 1, 0.1)
+			FX.Font(b.text, 12)
+			b.text:SetTextColor(unpack(FX.UI.text))
+			b.text:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
+			FX.RowHighlight(b, 0.41, 0.8, 0.94)
 			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 			menu.buttons[i] = b
 		end
@@ -95,7 +95,7 @@ function Hub:Menu(anchor)
 			if not ok then ME:Error("menu", err) end
 		end)
 	end
-	menu:SetSize(210, 32 + #list * 23)
+	menu:SetSize(210, 38 + #list * 24)
 	menu:ClearAllPoints()
 	if anchor then
 		menu:SetPoint("TOPRIGHT", anchor, "BOTTOMLEFT", 4, 4)
