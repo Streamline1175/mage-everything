@@ -266,22 +266,33 @@ local function buildHelper()
 	helper:RegisterForDrag("LeftButton")
 	helper:SetScript("OnDragStart", helper.StartMoving)
 	helper:SetScript("OnDragStop", helper.StopMovingOrSizing)
-	local bg = helper:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints()
-	bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
-	FX.Border(helper, 1, 1, 0.5, 0.2, 1)
-	helper.icon = helper:CreateTexture(nil, "ARTWORK")
-	helper.icon:SetSize(ICON, ICON)
-	helper.icon:SetPoint("TOPLEFT", PAD, -PAD)
+	helper.card = FX.Card(helper, 1, 0.55, 0.2)
+	helper.iconFrame = CreateFrame("Frame", nil, helper)
+	helper.iconFrame:SetSize(ICON, ICON)
+	helper.iconFrame:SetPoint("TOPLEFT", PAD + 3, -PAD)
+	helper.icon = helper.iconFrame:CreateTexture(nil, "ARTWORK")
+	helper.icon:SetAllPoints()
 	helper.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	helper.title = helper:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	helper.title:SetPoint("TOPLEFT", helper.icon, "TOPRIGHT", 8, 0)
+	helper.glow = FX.Glow(helper.iconFrame)
+	helper.check = helper.iconFrame:CreateTexture(nil, "OVERLAY")
+	helper.check:SetSize(ICON * 0.8, ICON * 0.8)
+	helper.check:SetPoint("CENTER")
+	helper.check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+	helper.check:Hide()
+	helper.checkPop = FX.Pop(helper.iconFrame, 0.55, 0.2)
+	helper.blink = FX.Blink(helper.card.stripe)
+	helper.title = helper:CreateFontString(nil, "OVERLAY")
+	FX.Font(helper.title, 13, "OUTLINE")
+	helper.title:SetTextColor(1, 0.75, 0.4)
+	helper.title:SetPoint("TOPLEFT", helper.iconFrame, "TOPRIGHT", 10, 0)
 	helper.title:SetPoint("RIGHT", -PAD, 0)
 	helper.title:SetJustifyH("LEFT")
 	helper.title:SetText("Bags full")
-	helper.text = helper:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	helper.text = helper:CreateFontString(nil, "OVERLAY")
+	FX.Font(helper.text, 11)
+	helper.text:SetTextColor(0.88, 0.88, 0.92)
 	helper.text:SetPoint("TOPLEFT", helper.title, "BOTTOMLEFT", 0, -4)
-	helper.text:SetWidth(W - PAD * 2 - ICON - 8)
+	helper.text:SetWidth(W - PAD * 2 - ICON - 13)
 	helper.text:SetJustifyH("LEFT")
 	helper.text:SetJustifyV("TOP")
 	if helper.text.SetWordWrap then helper.text:SetWordWrap(true) end
@@ -290,14 +301,14 @@ local function buildHelper()
 		local b = CreateFrame("Button", nil, helper)
 		b:SetSize(BW, 22)
 		b:SetPoint("BOTTOMLEFT", x, PAD)
-		local bbg = b:CreateTexture(nil, "BACKGROUND")
+		local bbg = FX.Gradient(b:CreateTexture(nil, "BACKGROUND"), "VERTICAL", 0.09, 0.09, 0.14, 0.95, 0.17, 0.17, 0.25, 0.95)
 		bbg:SetAllPoints()
-		bbg:SetColorTexture(0.12, 0.12, 0.18, 0.95)
-		FX.Border(b, 1, 0.5, 0.4, 0.3, 1)
+		FX.Border(b, 1, 0.55, 0.42, 0.28, 1)
 		local hl = b:CreateTexture(nil, "HIGHLIGHT")
 		hl:SetAllPoints()
 		hl:SetColorTexture(1, 1, 1, 0.1)
-		b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.text = b:CreateFontString(nil, "OVERLAY")
+		FX.Font(b.text, 11)
 		b.text:SetPoint("CENTER")
 		b.text:SetText(text)
 		b:SetScript("OnClick", onClick)
@@ -313,6 +324,16 @@ local function buildHelper()
 		if type(now) ~= "table" or now.hyperlink ~= it.link then helper:Hide() return end
 		if G("ClearCursor") then ClearCursor() end
 		pcall(C.PickupContainerItem, it.bag, it.slot)
+		if not (G("GetCursorInfo") and GetCursorInfo()) then
+			-- The game would not hand it over: point at it in the bags instead.
+			X.GlowSlot(it.bag, it.slot)
+			helper.title:SetText("Drag it out of your bags")
+			helper.text:SetText(("%s is glowing in your bags. Drag it onto the ground and confirm to destroy it."):format(it.link))
+			helper.destroy:Hide()
+			X.FitHelper()
+			waitingFor = { bag = it.bag, slot = it.slot, link = it.link, at = GetTime() }
+			return
+		end
 		waitingFor = { bag = it.bag, slot = it.slot, link = it.link, at = GetTime() }
 		helper.title:SetText("Now click the ground")
 		helper.text:SetText(("%s is on your cursor. Click anywhere in the world and confirm to destroy it; what did not fit is then looted.\n|cff888888Right-click or Esc puts it back.|r"):format(it.link))
@@ -325,7 +346,11 @@ local function buildHelper()
 		waitingFor = nil
 		helper:Hide()
 	end)
-	helper:SetScript("OnHide", function() waitingFor = nil end)
+	helper:SetScript("OnHide", function()
+		waitingFor = nil
+		helper.glow:Stop()
+		X.GlowSlot(nil)
+	end)
 	-- The item left its slot (destroyed after the game's confirm): loot the rest.
 	ME:On("BAG_UPDATE_DELAYED", function()
 		local w = waitingFor
@@ -335,9 +360,23 @@ local function buildHelper()
 		local cursor = G("GetCursorInfo") and GetCursorInfo()
 		if type(info) ~= "table" and not cursor then
 			waitingFor = nil
-			helper:Hide()
+			X.GlowSlot(nil)
 			ME:Print(("Destroyed %s to make room."):format(w.link))
 			C_Timer.After(0.2, lootRest)
+			-- Success: green accent, a tick that pops in, then fade away.
+			helper.glow:Stop()
+			helper.card:SetAccent(0.42, 0.85, 0.6)
+			helper.title:SetText("Bag slot freed")
+			helper.title:SetTextColor(0.5, 1, 0.65)
+			helper.text:SetText("Looting what did not fit.")
+			helper.icon:SetDesaturated(true)
+			helper.check:Show()
+			helper.checkPop:Play()
+			helper.blink:Play()
+			helper.destroy:Hide()
+			helper.close:Hide()
+			X.FitHelper()
+			C_Timer.After(1.6, function() if not waitingFor then helper:Hide() end end)
 		end
 	end)
 	-- Dropped back in the bags (or the cursor cleared): nothing to do.
@@ -377,6 +416,11 @@ function X:BagsFull(msg)
 	if not helper then buildHelper() end
 	helper.item = it
 	helper.icon:SetTexture(it.info.icon)
+	helper.icon:SetDesaturated(false)
+	helper.check:Hide()
+	helper.card:SetAccent(1, 0.55, 0.2)
+	helper.title:SetTextColor(1, 0.75, 0.4)
+	helper.close:Show()
 	helper.title:SetText("Bags full")
 	helper.text:SetText(("Make room by destroying %s%s?\n|cff888888Worth %s at a vendor, the cheapest thing you carry.|r"):format(
 		it.count > 1 and (it.count .. "x ") or "", it.link, Value.Money(it.worth)))
@@ -384,6 +428,41 @@ function X:BagsFull(msg)
 	helper.close.text:SetText("Not now")
 	X.FitHelper()
 	helper:Show()
+	FX.SlideIn(helper, 12)
+	helper.glow:Start(1, 0.6, 0.25)
+end
+
+-- Glows the item's slot in the game's own bag windows (bag, slot), or
+-- clears it (nil). Other bag addons draw their own buttons; there the
+-- window's text names the item instead.
+local slotGlow
+function X.GlowSlot(bag, slot)
+	if slotGlow then slotGlow:Stop() slotGlow:Hide() end
+	if not bag then return end
+	local button
+	for i = 1, 13 do
+		local f = G("ContainerFrame" .. i)
+		if f and f.IsShown and f:IsShown() and f.GetID and f:GetID() == bag then
+			for j = 1, 40 do
+				local b = G(f:GetName() .. "Item" .. j)
+				if b and b.GetID and b:GetID() == slot then button = b break end
+			end
+		end
+		if button then break end
+	end
+	if not button then return end
+	if not slotGlow then
+		-- Built on a slot-sized frame: the glow sizes its art from its parent.
+		local size = CreateFrame("Frame")
+		size:SetSize(37, 37)
+		slotGlow = FX.Glow(size)
+	end
+	slotGlow:SetParent(button)
+	slotGlow:ClearAllPoints()
+	slotGlow:SetPoint("TOPLEFT", button, "TOPLEFT", -8, 8)
+	slotGlow:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 8, -8)
+	slotGlow:SetFrameLevel(button:GetFrameLevel() + 5)
+	slotGlow:Start(1, 0.6, 0.25)
 end
 
 X.StartFlight, X.EndFlight, X.Routes = startFlight, endFlight, routes

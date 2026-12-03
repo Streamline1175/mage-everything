@@ -249,3 +249,157 @@ function FX.SetSpellCooldown(icon, spellID, ignoreGCD)
 		end
 	end
 end
+
+---------------------------------------------------------------------------
+-- Modern card look (gold-per-hour bar, bags-full helper)
+---------------------------------------------------------------------------
+-- A cleaner font when one is available: Polestar ships Inter (OFL) and,
+-- when Polestar is installed, its file can be used by path. Otherwise the
+-- game's own font. Returns true when the nicer font was applied.
+local INTER = "Interface\\AddOns\\Polestar\\Media\\Fonts\\Inter-SemiBold.ttf"
+function FX.Font(fs, size, flags)
+	local A = rawget(_G, "C_AddOns")
+	local isLoaded = (A and A.IsAddOnLoaded) or rawget(_G, "IsAddOnLoaded")
+	local loaded = isLoaded and ME.Try(isLoaded, "Polestar")
+	if loaded and fs:SetFont(INTER, size, flags or "") then return true end
+	local base = rawget(_G, "STANDARD_TEXT_FONT") or "Fonts\\FRIZQT__.TTF"
+	fs:SetFont(base, size, flags or "")
+	return false
+end
+
+local function grad(tex, orient, r1, g1, b1, a1, r2, g2, b2, a2)
+	tex:SetTexture(WHITE)
+	if tex.SetGradient and CreateColor then
+		pcall(tex.SetGradient, tex, orient, CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2))
+	else
+		tex:SetColorTexture(r1, g1, b1, a1)
+	end
+	return tex
+end
+FX.Gradient = grad
+
+-- Dark glass card with an accent stripe on the left, a soft accent glow
+-- from that side, a light rim along the top edge and a faint sheen on the
+-- upper half. Returns a table with :SetAccent(r, g, b).
+function FX.Card(f, r, g, b)
+	local c = {}
+	c.bg = grad(f:CreateTexture(nil, "BACKGROUND", nil, -8), "VERTICAL", 0.025, 0.03, 0.06, 0.95, 0.075, 0.085, 0.14, 0.95)
+	c.bg:SetAllPoints()
+	c.glow = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+	c.glow:SetPoint("TOPLEFT")
+	c.glow:SetPoint("BOTTOMLEFT")
+	c.glow:SetWidth(120)
+	c.stripe = f:CreateTexture(nil, "BORDER")
+	c.stripe:SetPoint("TOPLEFT")
+	c.stripe:SetPoint("BOTTOMLEFT")
+	c.stripe:SetWidth(3)
+	c.sheen = grad(f:CreateTexture(nil, "BORDER", nil, 1), "VERTICAL", 1, 1, 1, 0, 1, 1, 1, 0.05)
+	c.sheen:SetPoint("TOPLEFT")
+	c.sheen:SetPoint("TOPRIGHT")
+	c.sheen:SetPoint("BOTTOM", f, "CENTER")
+	-- Rim: two halves of a 1 px line, brightest in the middle.
+	c.rimL = f:CreateTexture(nil, "OVERLAY", nil, 2)
+	c.rimL:SetPoint("TOPLEFT")
+	c.rimL:SetPoint("TOPRIGHT", f, "TOP")
+	c.rimL:SetHeight(1)
+	c.rimR = f:CreateTexture(nil, "OVERLAY", nil, 2)
+	c.rimR:SetPoint("TOPLEFT", f, "TOP")
+	c.rimR:SetPoint("TOPRIGHT")
+	c.rimR:SetHeight(1)
+	c.border = FX.Border(f, 1, 0, 0, 0, 0.9)
+	function c:SetAccent(ar, ag, ab)
+		self.stripe:SetColorTexture(ar, ag, ab, 1)
+		grad(self.glow, "HORIZONTAL", ar, ag, ab, 0.2, ar, ag, ab, 0)
+		local lr, lg, lb = ar + (1 - ar) * 0.4, ag + (1 - ag) * 0.4, ab + (1 - ab) * 0.4
+		grad(self.rimL, "HORIZONTAL", lr, lg, lb, 0, lr, lg, lb, 0.85)
+		grad(self.rimR, "HORIZONTAL", lr, lg, lb, 0.85, lr, lg, lb, 0)
+		self.border:SetColor(ar * 0.45, ag * 0.45, ab * 0.45, 0.9)
+	end
+	c:SetAccent(r or 0.9, g or 0.73, b or 0.4)
+	return c
+end
+
+-- Round icon (masked to a circle where the client has masks) with a thin
+-- accent ring. Returns the icon texture; .ring is the ring.
+function FX.RoundIcon(parent, size)
+	local holder = CreateFrame("Frame", nil, parent)
+	holder:SetSize(size, size)
+	local ring = holder:CreateTexture(nil, "BACKGROUND")
+	ring:SetPoint("TOPLEFT", -2, 2)
+	ring:SetPoint("BOTTOMRIGHT", 2, -2)
+	local tex = holder:CreateTexture(nil, "ARTWORK")
+	tex:SetAllPoints()
+	tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	local masked = false
+	if holder.CreateMaskTexture then
+		local ok = pcall(function()
+			local m = holder:CreateMaskTexture()
+			m:SetAllPoints(tex)
+			m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			tex:AddMaskTexture(m)
+			local m2 = holder:CreateMaskTexture()
+			m2:SetAllPoints(ring)
+			m2:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+			ring:AddMaskTexture(m2)
+		end)
+		masked = ok
+	end
+	ring:SetColorTexture(0.9, 0.73, 0.4, masked and 1 or 0.9)
+	tex.ring, tex.holder = ring, holder
+	return tex
+end
+
+-- Short ease-out tween of a number: fn(value) is called each frame until
+-- the target is reached (a total "rolling up" to its new value).
+local tweens, driver = {}, nil
+local function easeOut(t) return 1 - (1 - t) ^ 4 end
+function FX.Tween(key, from, to, duration, fn)
+	if not driver then
+		driver = CreateFrame("Frame")
+		driver:Hide()
+		driver:SetScript("OnUpdate", function(self)
+			local now, any = GetTime(), false
+			for k, tw in pairs(tweens) do
+				local t = math.min(1, (now - tw.start) / tw.dur)
+				pcall(tw.fn, tw.from + (tw.to - tw.from) * easeOut(t))
+				if t >= 1 then tweens[k] = nil else any = true end
+			end
+			if not any then self:Hide() end
+		end)
+	end
+	if from == to or (duration or 0) <= 0 then tweens[key] = nil fn(to) return end
+	tweens[key] = { from = from, to = to, start = GetTime(), dur = duration, fn = fn }
+	driver:Show()
+end
+
+-- Entrance like a toast: fades in while sliding down a few pixels into
+-- place. (A translation always starts from the frame's own spot, so it
+-- jumps up instantly first, then glides back down.)
+function FX.SlideIn(frame, dy)
+	dy = dy or 10
+	if type(frame.meSlideUp) ~= "table" then
+		local ag = frame:CreateAnimationGroup()
+		local up = ag:CreateAnimation("Translation")
+		up:SetDuration(0); up:SetOrder(1)
+		local down = ag:CreateAnimation("Translation")
+		down:SetDuration(0.18); down:SetSmoothing("OUT"); down:SetOrder(2)
+		local a = ag:CreateAnimation("Alpha")
+		a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.18); a:SetSmoothing("OUT"); a:SetOrder(2)
+		frame.meSlide, frame.meSlideUp, frame.meSlideDown = ag, up, down
+	end
+	frame.meSlideUp:SetOffset(0, dy)
+	frame.meSlideDown:SetOffset(0, -dy)
+	frame.meSlide:Stop()
+	frame.meSlide:Play()
+end
+
+-- Two quick blinks, then steady (a success flash on a border or glow).
+function FX.Blink(region)
+	local ag = region:CreateAnimationGroup()
+	local seq = { { 1, 0.15, 0.12 }, { 0.15, 1, 0.12 }, { 1, 0.15, 0.12 }, { 0.15, 1, 0.12 } }
+	for i, s in ipairs(seq) do
+		local a = ag:CreateAnimation("Alpha")
+		a:SetFromAlpha(s[1]); a:SetToAlpha(s[2]); a:SetDuration(s[3]); a:SetOrder(i)
+	end
+	return ag
+end

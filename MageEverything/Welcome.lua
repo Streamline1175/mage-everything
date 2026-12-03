@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.21.0"] = {
+		"New look for the gold bar: a dark glass card with your last drop as a round icon, the total and gold per hour rolling up as they change, a green or red trend (last 15 minutes against your session), a 30-minute sparkline of what you looted each minute, and a goal line along the bottom. Big drops sweep a shine across it.",
+		"Bags-full helper restyled to match: it slides in with the item glowing, points at the item's slot in your bags if the game will not hand it over, and turns green with a tick once the slot is free.",
+		"With Polestar installed, both use its cleaner Inter font.",
+	},
 	["1.20.3"] = {
 		"Fixed: the proc icon strip sat on top of the HUD's top row, and the Sheep button on the Dampen Magic icon. The strip now sits just above the HUD, the cooldowns just below it and the Sheep button to its left, and they follow the HUD when you move or resize it (until you drag one yourself; /mage reset puts everything back).",
 		"Fingers of Frost on the proc strip: the game has more than one spell by that name, and the strip only asked for one. It now accepts all of them and learns the one your client really uses (shown in /mage diag).",

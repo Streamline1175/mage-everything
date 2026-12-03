@@ -252,6 +252,7 @@ local function record(link, qty, info, best, auction, vendor, source, dis)
 		local kit = rawget(_G, "SOUNDKIT") or {}
 		local sound = big and (kit.UI_EPICLOOT_TOAST or 31578) or (kit.LOOT_WINDOW_COIN_SOUND or 120)
 		ME.Alerts:Show("loot" .. link, info.icon, title, table.concat(parts, "  -  "), r, g, b, sound)
+		Loot:Celebrate(r, g, b)
 		if d.chat then
 			ME:Print(("%s%s  %s"):format(qty > 1 and (qty .. "x ") or "", link, table.concat(parts, ", ")))
 		end
@@ -305,7 +306,7 @@ local bar
 
 local function build()
 	bar = CreateFrame("Button", "MageEverythingLoot", UIParent)
-	bar:SetSize(230, 34)
+	bar:SetSize(250, 60)
 	bar:SetClampedToScreen(true)
 	ME:MakeMovable(bar, "lootbar", "Loot value", "TOPRIGHT", -220, -266)
 	bar:RegisterForDrag("LeftButton")
@@ -321,31 +322,71 @@ local function build()
 		elseif IsShiftKeyDown and IsShiftKeyDown() then Loot:Print()
 		elseif ME.LootWindow then ME.LootWindow:Toggle() end
 	end)
-	local bg = bar:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints()
-	bg:SetColorTexture(0.06, 0.05, 0.01, 0.75)
-	FX.Border(bar, 1, 0.75, 0.6, 0.2, 1)
-	bar.icon = bar:CreateTexture(nil, "ARTWORK")
-	bar.icon:SetSize(16, 16)
-	bar.icon:SetPoint("TOPLEFT", 2, -2)
+	-- Card: dark glass, gold accent stripe and rim.
+	bar.card = FX.Card(bar, 0.9, 0.73, 0.4)
+	-- Round icon of your last drop.
+	bar.icon = FX.RoundIcon(bar, 26)
+	bar.icon.holder:SetPoint("TOPLEFT", 11, -7)
 	bar.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
-	bar.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-	bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	bar.text:SetPoint("LEFT", bar.icon, "RIGHT", 5, 0)
-	bar.text:SetPoint("RIGHT", -4, 0)
+	bar.icon.pop = FX.Pop(bar.icon.holder, 1.35, 0.22)
+	-- Big total, rolling up as it grows.
+	bar.text = bar:CreateFontString(nil, "OVERLAY")
+	FX.Font(bar.text, 15, "OUTLINE")
+	bar.text:SetPoint("TOPLEFT", bar.icon.holder, "TOPRIGHT", 8, 1)
+	bar.text:SetPoint("RIGHT", bar, "RIGHT", -96, 0)
 	bar.text:SetJustifyH("LEFT")
 	bar.text:SetWordWrap(false)
-	-- Corpses with loot you have not opened.
-	bar.warn = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	bar.warn:SetPoint("TOPRIGHT", -4, -4)
+	bar.text:SetTextColor(1, 1, 1)
+	-- Per hour, top right.
+	bar.rate = bar:CreateFontString(nil, "OVERLAY")
+	FX.Font(bar.rate, 12, "OUTLINE")
+	bar.rate:SetPoint("TOPRIGHT", -8, -7)
+	bar.rate:SetJustifyH("RIGHT")
+	bar.rate:SetTextColor(1, 0.82, 0.3)
+	-- Trend against your session average (last 15 minutes).
+	bar.trend = bar:CreateFontString(nil, "OVERLAY")
+	FX.Font(bar.trend, 10)
+	bar.trend:SetPoint("TOPRIGHT", bar.rate, "BOTTOMRIGHT", 0, -3)
+	bar.trendArrow = bar:CreateTexture(nil, "OVERLAY")
+	bar.trendArrow:SetSize(12, 12)
+	bar.trendArrow:SetPoint("RIGHT", bar.trend, "LEFT", -1, 0)
+	-- Corpses with loot you have not opened (shown in place of the trend).
+	bar.warn = bar:CreateFontString(nil, "OVERLAY")
+	FX.Font(bar.warn, 10, "OUTLINE")
+	bar.warn:SetPoint("TOPRIGHT", bar.rate, "BOTTOMRIGHT", 0, -3)
 	bar.warn:SetTextColor(1, 0.55, 0.2)
 	bar.warn.pulse = FX.Pulse(bar.warn, 1, 0.35, 0.6)
 	-- Second line: the last kill, or the dungeon run in progress.
-	bar.sub = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	bar.sub:SetPoint("BOTTOMLEFT", 4, 3)
-	bar.sub:SetPoint("RIGHT", -4, 0)
+	bar.sub = bar:CreateFontString(nil, "OVERLAY")
+	FX.Font(bar.sub, 10)
+	bar.sub:SetPoint("TOPLEFT", bar.text, "BOTTOMLEFT", 0, -3)
+	bar.sub:SetPoint("RIGHT", bar, "RIGHT", -70, 0)
 	bar.sub:SetJustifyH("LEFT")
 	bar.sub:SetWordWrap(false)
+	bar.sub:SetTextColor(0.75, 0.75, 0.8)
+	-- Sparkline: value looted in each of the last 30 minutes.
+	bar.spark = {}
+	local SPARK_N = Loot.SPARK_N
+	local sw = (bar:GetWidth() - 22) / SPARK_N
+	for i = 1, SPARK_N do
+		local t = bar:CreateTexture(nil, "ARTWORK")
+		t:SetPoint("BOTTOMLEFT", 11 + (i - 1) * sw, 6)
+		t:SetSize(math.max(1, sw - 1), 1)
+		bar.spark[i] = t
+	end
+	-- Goal progress along the bottom edge.
+	bar.goalTrack = bar:CreateTexture(nil, "ARTWORK")
+	bar.goalTrack:SetPoint("BOTTOMLEFT", 3, 1)
+	bar.goalTrack:SetPoint("BOTTOMRIGHT", -1, 1)
+	bar.goalTrack:SetHeight(2)
+	bar.goalTrack:SetColorTexture(1, 1, 1, 0.08)
+	bar.goalFill = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+	bar.goalFill:SetPoint("BOTTOMLEFT", bar.goalTrack, "BOTTOMLEFT")
+	bar.goalFill:SetHeight(2)
+	bar.goalFill:SetWidth(1)
+	bar.goalFill:SetColorTexture(0.42, 0.85, 0.6, 1)
+	-- A big drop: a shine across the card and the icon pops.
+	bar.shine = FX.Shine(bar)
 	bar:SetScript("OnEnter", function(self)
 		local s = Loot.session
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -388,19 +429,80 @@ local function build()
 	bar:Hide()
 end
 
+-- Value looted per minute over the last SPARK_N minutes, oldest first.
+Loot.SPARK_N = 30
+function Loot:Buckets()
+	local n, out = self.SPARK_N, {}
+	for i = 1, n do out[i] = 0 end
+	local now = time()
+	for _, e in ipairs(self.session.events or {}) do
+		local age = math.floor((now - e[1]) / 60)
+		if age >= 0 and age < n then out[n - age] = out[n - age] + e[2] end
+	end
+	return out
+end
+
+function Loot:DrawSpark()
+	if not bar or not bar.spark then return end
+	local b = ME.demo and { 2, 0, 5, 3, 8, 1, 0, 4, 6, 9, 3, 2, 7, 12, 5, 0, 3, 6, 4, 8, 10, 2, 5, 7, 3, 9, 14, 6, 4, 11 } or self:Buckets()
+	local top = 0
+	for i = 1, #b do top = math.max(top, b[i]) end
+	for i, t in ipairs(bar.spark) do
+		local v = b[i] or 0
+		local h = top > 0 and math.max(1, v / top * 12) or 1
+		t:SetHeight(h)
+		if v <= 0 then
+			t:SetColorTexture(1, 1, 1, 0.07)
+		elseif i == #bar.spark then
+			t:SetColorTexture(1, 0.9, 0.55, 0.95) -- this minute
+		else
+			t:SetColorTexture(0.9, 0.73, 0.4, 0.35 + 0.45 * (v / top))
+		end
+	end
+end
+
+function Loot:DrawGoal(total)
+	if not bar or not bar.goalFill then return end
+	local goal = (db().goal or 0) * 10000
+	if goal <= 0 and not ME.demo then
+		bar.goalTrack:Hide()
+		bar.goalFill:Hide()
+		bar.card:SetAccent(0.9, 0.73, 0.4)
+		return
+	end
+	if ME.demo then goal = 300000 end
+	local frac = math.min(1, total / goal)
+	local width = math.max(1, (bar:GetWidth() - 4) * frac)
+	bar.goalTrack:Show()
+	bar.goalFill:Show()
+	FX.Tween("lootGoal", bar.goalFill:GetWidth() or 1, width, 0.3, function(v) bar.goalFill:SetWidth(math.max(1, v)) end)
+	if frac >= 1 then bar.card:SetAccent(0.42, 0.85, 0.6) else bar.card:SetAccent(0.9, 0.73, 0.4) end
+end
+
+-- A big drop: shine across the bar, the icon pops, and its ring takes the
+-- item's quality colour for a moment.
+function Loot:Celebrate(r, g, b)
+	if not bar or not bar:IsShown() then return end
+	if bar.shine and bar.shine.Play then bar.shine.Play() end
+	if bar.icon.pop then bar.icon.pop:Stop() bar.icon.pop:Play() end
+	bar.icon.ring:SetColorTexture(r or 1, g or 0.82, b or 0.3, 1)
+	C_Timer.After(3, function() if bar then bar.icon.ring:SetColorTexture(0.9, 0.73, 0.4, 1) end end)
+end
+
 function Loot:Refresh()
 	self.session.seen = time()
 	if not bar then return end
 	local d = db()
 	if not (d.enabled and d.bar) and not ME.demo then bar:Hide() return end
 	local s = self.session
+	local total, perHour, pace
 	if ME.demo then
-		bar.text:SetText("Loot |cffffffff12g 40s|r  -  |cffffd10018g 05s|r / h")
-		bar.sub:SetText("Defias Thug  |cffffffff9s 40c|r  |cff999999avg 7s 10c over 23|r")
+		total, perHour, pace = 124000, 180500, 214000
+		bar.sub:SetText("Defias Thug  |cffffffff9s 40c|r  |cff999999avg 7s 10c|r")
 	else
-		local rate = self:Elapsed() < 120 and "|cff888888warming up|r"
-			or ("|cffffd100%s|r / h"):format(Value.Money(self:PerHour()))
-		bar.text:SetText(("Loot |cffffffff%s|r  -  %s"):format(Value.Money(s.coin + s.items), rate))
+		total = s.coin + s.items
+		perHour = self:Elapsed() >= 120 and self:PerHour() or nil
+		pace = perHour and self:Pace(900)
 		local run = ME.Dungeon and ME.Dungeon.run
 		if run then
 			local dur, mine = ME.Dungeon:Totals(run)
@@ -409,10 +511,40 @@ function Loot:Refresh()
 			bar.sub:SetText((ME.Farm and ME.Farm:LastLine()) or "|cff888888No kill looted yet|r")
 		end
 	end
-	bar.icon:SetTexture(self.lastIcon or "Interface\\Icons\\INV_Misc_Coin_01")
+	-- Numbers roll up to their new value.
+	FX.Tween("lootTotal", bar.shownTotal or total, total, 0.6, function(v)
+		bar.text:SetText(Value.Money(math.floor(v + 0.5)))
+	end)
+	bar.shownTotal = total
+	if perHour then
+		FX.Tween("lootRate", bar.shownRate or perHour, perHour, 0.6, function(v)
+			bar.rate:SetText(Value.Money(math.floor(v + 0.5)) .. "|cffbbbbbb/h|r")
+		end)
+		bar.shownRate = perHour
+	else
+		bar.rate:SetText("|cff888888warming up|r")
+		bar.shownRate = nil
+	end
+	-- Trend: the last 15 minutes against the session average.
+	local trend = (pace and perHour and perHour > 0) and (pace / perHour - 1) or nil
+	if trend and math.abs(trend) >= 0.05 then
+		local up = trend > 0
+		bar.trend:SetText(("%s%d%%"):format(up and "+" or "", math.floor(trend * 100 + (up and 0.5 or -0.5))))
+		bar.trend:SetTextColor(up and 0.42 or 0.96, up and 0.85 or 0.45, up and 0.6 or 0.45)
+		bar.trendArrow:SetTexture(up and "Interface\\Buttons\\Arrow-Up-Up" or "Interface\\Buttons\\Arrow-Down-Up")
+		bar.trendArrow:SetVertexColor(up and 0.42 or 0.96, up and 0.85 or 0.45, up and 0.6 or 0.45)
+		bar.trendArrow:Show()
+	else
+		bar.trend:SetText(trend and "|cff999999steady|r" or "")
+		bar.trendArrow:Hide()
+	end
+	self:DrawSpark()
+	self:DrawGoal(total)
 	local unlooted = (not ME.demo and ME.Farm and ME.Farm.Unlooted) and ME.Farm:Unlooted() or 0
 	if unlooted > 0 then
 		bar.warn:SetText(("%d unlooted"):format(unlooted))
+		bar.trend:SetText("")
+		bar.trendArrow:Hide()
 		if not bar.warn.pulse:IsPlaying() then bar.warn.pulse:Play() end
 	else
 		bar.warn:SetText("")
