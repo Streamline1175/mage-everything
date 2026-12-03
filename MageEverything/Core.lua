@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.23.0"
+ME.version = "1.24.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -82,7 +82,7 @@ ME.defaults = {
 	upgrades = { enabled = true, loot = true, quest = true, tooltip = true, margin = 5, pawn = true },
 	rares = { enabled = true, sound = true, chat = true, vignettes = true, repeatAfter = 300 },
 	group = { enabled = true, intellect = true, intellectAll = false, curse = true, decurseBar = true, barScale = 1.0, requests = true },
-	chores = { fastLoot = true, bagWarn = true, bagWarnAt = 2, autoAccept = false, autoTurnIn = false, stepAside = true,
+	chores = { fastLoot = true, bagWarn = true, bagWarnAt = 2, autoAccept = false, autoTurnIn = false, questLowGap = 0, stepAside = true,
 		hideErrors = false, gossip = false, flightTimer = true, durability = true, durabilityAt = 0.2, bagsFull = true },
 	hub = { minimap = true, angle = 215 },
 	lowrank = { mode = 1, keep = {} },

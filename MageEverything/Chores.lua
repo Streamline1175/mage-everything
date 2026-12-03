@@ -77,7 +77,9 @@ end
 ---------------------------------------------------------------------------
 -- Repeatable and daily quests, grey quests and a quest handed in a moment
 -- ago are left alone (handing in a repeatable one over and over, or picking
--- up every grey quest, is never what you want).
+-- up every grey quest, is never what you want). Grey quests (or ones
+-- further below you than your own limit) are never accepted for you,
+-- but you can still click them and accept them yourself.
 local recent = {} -- quest title or ID -> when it was handed in automatically
 
 local function repeatable(id)
@@ -91,9 +93,46 @@ end
 
 local function grey(level, trivial)
 	if trivial then return true end
-	if not level or level <= 0 then return false end
-	local diff = G("GetQuestGreenRange") and ME.Try(GetQuestGreenRange) or 8
-	return (UnitLevel("player") or 1) - level > (diff or 8)
+	level = ME.Plain(level)
+	if type(level) ~= "number" or level <= 0 then return false end
+	local me = ME.Plain(UnitLevel("player")) or 1
+	-- Your own limit: this many levels below you or more (0 = grey only).
+	local gap = db().questLowGap or 0
+	if gap > 0 and me - level >= gap then return true end
+	local diff = G("GetQuestGreenRange") and ME.Plain(ME.Try(GetQuestGreenRange)) or 8
+	return me - level > (diff or 8)
+end
+
+-- What the quest list said about each quest (level, grey), so the quest
+-- page that opens next knows too. Keyed by quest ID and by title.
+local listed = {}
+local function remember(id, title, level, trivial)
+	local e = { level = ME.Plain(level), trivial = ME.Bool(trivial) or false, at = GetTime() }
+	if id then listed[id] = e end
+	if type(title) == "string" then listed[title] = e end
+end
+
+-- Quests just opened automatically: not opened again within 15 seconds
+-- (a full quest log would otherwise loop on the same quest).
+local opened = {}
+local function openedRecently(id)
+	return id and opened[id] and GetTime() - opened[id] < 15 or false
+end
+
+-- Tells you once per NPC which quests were left for you to take by hand.
+local toldFor = {}
+local function tellSkipped(skipped)
+	if #skipped == 0 then return end
+	local key = table.concat(skipped, "|")
+	if toldFor[key] and GetTime() - toldFor[key] < 300 then return end
+	toldFor[key] = GetTime()
+	ME:Print(("Left %d low-level quest%s for you (click to take %s): %s"):format(#skipped, #skipped == 1 and "" or "s",
+		#skipped == 1 and "it" or "them", table.concat(skipped, ", ")))
+end
+local function label(title, level)
+	title = type(title) == "string" and title or "a quest"
+	level = ME.Plain(level)
+	return type(level) == "number" and level > 0 and ("%s (%d)"):format(title, level) or title
 end
 
 local function gossip()
@@ -111,11 +150,22 @@ local function gossip()
 		end
 	end
 	if quests and d.autoAccept and C_GossipInfo.GetAvailableQuests then
+		local pick, skipped = nil, {}
 		for _, q in ipairs(ME.Try(C_GossipInfo.GetAvailableQuests) or {}) do
-			if q.questID and not q.repeatable and (q.frequency or 0) == 0 and not grey(q.questLevel, q.isTrivial) then
-				pcall(C_GossipInfo.SelectAvailableQuest, q.questID)
-				return
+			remember(q.questID, q.title, q.questLevel, q.isTrivial)
+			if q.questID and not q.repeatable and (q.frequency or 0) == 0 then
+				if grey(q.questLevel, q.isTrivial) then
+					skipped[#skipped + 1] = label(q.title, q.questLevel)
+				elseif not pick and not openedRecently(q.questID) then
+					pick = q.questID
+				end
 			end
+		end
+		tellSkipped(skipped)
+		if pick then
+			opened[pick] = GetTime()
+			pcall(C_GossipInfo.SelectAvailableQuest, pick)
+			return
 		end
 	end
 	if Chores.Service then Chores.Service() end
@@ -133,22 +183,48 @@ local function greeting()
 		end
 	end
 	if d.autoAccept and G("GetNumAvailableQuests") then
+		local pick, skipped = nil, {}
 		for i = 1, GetNumAvailableQuests() or 0 do
 			local trivial, frequency, rep, _, id
 			if G("GetAvailableQuestInfo") then trivial, frequency, rep, _, id = GetAvailableQuestInfo(i) end
 			local level = G("GetAvailableLevel") and ME.Try(GetAvailableLevel, i)
-			if not rep and (frequency or 0) == 0 and not repeatable(id) and not grey(level, trivial) then
-				pcall(SelectAvailableQuest, i)
-				return
+			local title = G("GetAvailableTitle") and ME.Try(GetAvailableTitle, i)
+			remember(id, title, level, trivial)
+			if not rep and (frequency or 0) == 0 and not repeatable(id) then
+				if grey(level, trivial) then
+					skipped[#skipped + 1] = label(title, level)
+				elseif not pick and not openedRecently(id or title) then
+					pick = i
+					opened[id or title or i] = GetTime()
+				end
 			end
 		end
+		tellSkipped(skipped)
+		if pick then pcall(SelectAvailableQuest, pick) return end
 	end
 end
 
+-- The quest page itself. A grey (or too low) quest is left for you to
+-- accept by hand: you may have clicked it to read it, or the NPC has
+-- only that one quest.
 local function detail()
 	if not db().autoAccept or held() or not G("AcceptQuest") or ME.Providers:Yield("autoQuest") then return end
-	local id = G("GetQuestID") and ME.Try(GetQuestID)
+	local id = G("GetQuestID") and ME.Plain(ME.Try(GetQuestID))
 	if repeatable(id) then return end
+	local title = G("GetTitleText") and ME.Plain(ME.Try(GetTitleText))
+	local info = (id and listed[id]) or (title and listed[title])
+	local level, trivial = info and info.level, info and info.trivial
+	local Q = G("C_QuestLog")
+	if not trivial and id and Q and Q.IsQuestTrivial then trivial = ME.Bool(ME.Try(Q.IsQuestTrivial, id)) end
+	if not level and id and Q and Q.GetQuestDifficultyLevel then level = ME.Plain(ME.Try(Q.GetQuestDifficultyLevel, id)) end
+	if grey(level, trivial) then
+		local key = id or title
+		if key and not (toldFor[key] and GetTime() - toldFor[key] < 60) then
+			toldFor[key] = GetTime()
+			ME:Print(("%s is low level: not accepted automatically. Click Accept if you want it."):format(label(title, level)))
+		end
+		return
+	end
 	pcall(AcceptQuest)
 end
 

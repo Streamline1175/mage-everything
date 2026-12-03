@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.24.0"] = {
+		"Auto-accept leaves low quests to you: from an NPC with several quests it takes the ones worth doing, one after another, and skips the grey ones, telling you which it left. Click one to accept it yourself.",
+		"A grey quest's own page is no longer accepted for you (an NPC with only that quest, or one you clicked to read).",
+		"New setting: also skip quests a set number of levels below you, not only grey ones (Chores tab; 0 = grey only).",
+	},
 	["1.23.0"] = {
 		"A modern look for every window: dark glass with a soft shadow, a slim accent line along the top, a flat close button, and windows that fade in.",
 		"Loot window: tabs with an accent underline, striped rows with a coloured hover bar, section headings with a fading rule, and stat tiles on the Session and Insights tabs (net per hour, likely cash, luck, your average).",
