@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.20.2"
+ME.version = "1.20.3"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -193,14 +193,66 @@ end)
 ---------------------------------------------------------------------------
 ME.movers = {}
 
+-- Where a docked part sits, as a point on UIParent: the dock frame's
+-- relPoint plus (x, y), worked out from where that frame is on screen now.
+local FRAC = { TOPLEFT = { 0, 1 }, TOP = { 0.5, 1 }, TOPRIGHT = { 1, 1 }, LEFT = { 0, 0.5 }, CENTER = { 0.5, 0.5 },
+	RIGHT = { 1, 0.5 }, BOTTOMLEFT = { 0, 0 }, BOTTOM = { 0.5, 0 }, BOTTOMRIGHT = { 1, 0 } }
+local function dockedSpot(f, d)
+	local rel = d.frame
+	if type(rel) == "function" then rel = rel() end
+	if not (rel and rel.GetRect) then return nil end
+	local l, b, w, h = rel:GetRect()
+	if not (l and b and w and h) then return nil end
+	local fr = FRAC[d.relPoint] or FRAC.CENTER
+	local ui = UIParent:GetEffectiveScale()
+	local rs, fs = rel:GetEffectiveScale() / ui, f:GetEffectiveScale() / ui
+	local px = (l + w * fr[1]) * rs / fs + d.x
+	local py = (b + h * fr[2]) * rs / fs + d.y
+	return px, py
+end
+
 function ME:RestorePosition(f, key, point, x, y)
 	if InCombatLockdown() and f:IsProtected() then return end
 	local p = self.db.pos[key]
 	f:ClearAllPoints()
 	if p then
 		f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-	else
-		f:SetPoint(point or "CENTER", UIParent, point or "CENTER", x or 0, y or 0)
+		return
+	end
+	local d = type(f.meDock) == "table" and f.meDock
+	if d then
+		-- Secure buttons are placed at the spot, not anchored to the frame:
+		-- anchoring would make the dock frame protected in combat too.
+		local rel = type(d.frame) == "function" and d.frame() or d.frame
+		if rel and not f:IsProtected() then
+			f:SetPoint(d.point, rel, d.relPoint, d.x, d.y)
+			return
+		end
+		local px, py = dockedSpot(f, d)
+		if px then
+			f:SetPoint(d.point, UIParent, "BOTTOMLEFT", px, py)
+			return
+		end
+	end
+	f:SetPoint(point or "CENTER", UIParent, point or "CENTER", x or 0, y or 0)
+end
+
+-- Docks a part next to another (the HUD): it follows that frame and never
+-- sits on top of it, until you drag the part somewhere yourself.
+function ME:Dock(f, point, frame, relPoint, x, y)
+	f.meDock = { point = point, frame = frame, relPoint = relPoint, x = x or 0, y = y or 0 }
+	local d = f.meDefault or {}
+	self:RestorePosition(f, f.meKey, d[1], d[2], d[3])
+end
+
+-- Docked parts placed at a spot (secure ones) are put back next to their
+-- dock frame after it moves or is resized.
+function ME:Redock()
+	for _, f in ipairs(self.movers or {}) do
+		if type(f.meDock) == "table" and not self.db.pos[f.meKey] then
+			local d = f.meDefault
+			self:RestorePosition(f, f.meKey, d[1], d[2], d[3])
+		end
 	end
 end
 
@@ -208,6 +260,7 @@ local function savePosition(f)
 	f:StopMovingOrSizing()
 	local p, _, rp, px, py = f:GetPoint(1)
 	if p then ME.db.pos[f.meKey] = { p, rp, px, py } end
+	ME:Redock()
 end
 
 -- Makes a frame movable three ways:
@@ -261,6 +314,7 @@ function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
 		for _, m in ipairs(ME.modules) do
 			if m.ApplySettings then pcall(m.ApplySettings, m) end
 		end
+		if not InCombatLockdown() then ME:Redock() end
 		caption()
 	end)
 	tab:SetPoint("TOPLEFT", txt, "TOPLEFT", -4, 2)
@@ -501,6 +555,9 @@ ME:On("PLAYER_LOGIN", function()
 	-- Never start a session with handles left showing.
 	ME.db.locked = true
 	pcall(ME.HookEditMode, ME)
+	-- Secure docked parts (the sheep button) are placed once the HUD has its
+	-- final size and scale.
+	C_Timer.After(1, function() if not InCombatLockdown() then ME:Redock() end end)
 	ME:Fire("READY")
 	if ME.profileNotice then ME:Print(ME.profileNotice) ME.profileNotice = nil end
 	ME:Print(("v%s loaded. /mage for options."):format(ME.version))

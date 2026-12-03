@@ -92,7 +92,7 @@ local badge
 local function buildBadge()
 	badge = CreateFrame("Frame", "MageEverythingNodeBadge", UIParent)
 	badge:SetSize(44, 44)
-	ME:MakeMovable(badge, "nodebadge", "Herb alert", "CENTER", 0, 120)
+	ME:MakeMovable(badge, "nodebadge", "Herb alert", "CENTER", 0, 85)
 	local burstTex = badge:CreateTexture(nil, "BACKGROUND")
 	burstTex:SetTexture(STAR)
 	burstTex:SetBlendMode("ADD")

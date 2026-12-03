@@ -13,14 +13,19 @@ local Procs = ME:NewModule("Procs")
 
 local function db() return ME.db.hud end
 
+-- Every spell ID the client has under each name: the game data holds
+-- several "Fingers of Frost" spells (400669 and 400670), and the one that
+-- shows as your buff is not certain, so the slot accepts any of them. The
+-- ID the game really used is recorded by /mage diag when it is seen out
+-- of combat, and added here on the next login.
 local PLAYER = {
-	{ "fof", 400669 },   -- Fingers of Frost
-	{ "heat", 400625 },  -- Heating Up
-	{ "mb", 400589 },    -- Missile Barrage
-	{ "cc", 12536 },     -- Clearcasting
+	{ "fof", { 400669, 400670 }, "FingersOfFrost" },
+	{ "heat", { 400625, 460878 }, "HeatingUp" },
+	{ "mb", { 400589, 1326083, 467409 }, "MissileBarrage" },
+	{ "cc", { 12536 }, "Clearcasting" },
 }
 local TARGET = {
-	{ "wc", 12579 },     -- Winter's Chill
+	{ "wc", { 12579 } },     -- Winter's Chill
 }
 local SIZE = 30
 
@@ -52,9 +57,13 @@ local function make(unit, list, filter, x0)
 	local ok, c = pcall(CreateFrame, "AuraContainer", nil, root, "CustomAuraContainerTemplate")
 	if not ok or not c then return nil end
 	local made = 0
+	local seen = ME.root and ME.root.procIDs or {}
 	for i, e in ipairs(list) do
+		local ids = {}
+		for _, id in ipairs(e[2]) do ids[id] = true end
+		if e[3] and type(seen[e[3]]) == "number" then ids[seen[e[3]]] = true end
 		local okSlot, frame = pcall(c.AddAuraSlot, c, e[1], filter, {
-			candidateFilters = { includeSpellIDs = { [e[2]] = true } },
+			candidateFilters = { includeSpellIDs = ids },
 			initializeFrame = initButton,
 		})
 		if okSlot and frame then
@@ -72,7 +81,9 @@ end
 local function build()
 	root = CreateFrame("Frame", "MageEverythingProcs", UIParent)
 	root:SetSize(#PLAYER * (SIZE + 4) + 12 + #TARGET * (SIZE + 4), SIZE)
-	ME:MakeMovable(root, "procs", "Procs drawn by the game", "CENTER", 0, -105)
+	ME:MakeMovable(root, "procs", "Procs drawn by the game", "CENTER", 0, -30)
+	-- Sits just above the HUD (and moves with it) until dragged elsewhere.
+	ME:Dock(root, "BOTTOM", function() return rawget(_G, "MageEverythingHUD") end, "TOP", 0, 6)
 	containers.player = make("player", PLAYER, "HELPFUL", 0)
 	containers.target = make("target", TARGET, "HARMFUL|PLAYER", #PLAYER * (SIZE + 4) + 12)
 	Procs.available = containers.player ~= nil or containers.target ~= nil
@@ -86,8 +97,13 @@ end
 
 function Procs:Describe()
 	if db().gameProcs == false then return "off" end
-	return Procs.available and "on (the game draws Fingers of Frost, Heating Up, Missile Barrage, Clearcasting, Winter's Chill)"
-		or "not available on this client"
+	if not Procs.available then return "not available on this client" end
+	local seen, parts = ME.root and ME.root.procIDs or {}, {}
+	for _, e in ipairs(PLAYER) do
+		if type(seen[e[3]]) == "number" then parts[#parts + 1] = ("%s=%d"):format(e[3], seen[e[3]]) end
+	end
+	return "on (Fingers of Frost, Heating Up, Missile Barrage, Clearcasting, Winter's Chill); buff IDs seen: "
+		.. (#parts > 0 and table.concat(parts, ", ") or "none yet (get a proc out of combat)")
 end
 
 function Procs:OnLogin()

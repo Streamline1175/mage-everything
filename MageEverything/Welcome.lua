@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.20.3"] = {
+		"Fixed: the proc icon strip sat on top of the HUD's top row, and the Sheep button on the Dampen Magic icon. The strip now sits just above the HUD, the cooldowns just below it and the Sheep button to its left, and they follow the HUD when you move or resize it (until you drag one yourself; /mage reset puts everything back).",
+		"Fingers of Frost on the proc strip: the game has more than one spell by that name, and the strip only asked for one. It now accepts all of them and learns the one your client really uses (shown in /mage diag).",
+		"At most three proc banners at once, so they no longer climb into the reminders.",
+	},
 	["1.20.2"] = {
 		"Bags-full helper fixed: the game does not let addons destroy items, so clicking Destroy did nothing. It now puts the item on your cursor; click the ground and confirm the game's own destroy prompt, and what did not fit is looted. The window also sizes to its text now.",
 	},

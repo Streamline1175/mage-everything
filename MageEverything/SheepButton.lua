@@ -56,7 +56,9 @@ local function build()
 	button = CreateFrame("Button", "MageEverythingSheep", UIParent, "SecureActionButtonTemplate")
 	button:SetSize(SIZE, SIZE)
 	button:RegisterForClicks("AnyUp", "AnyDown")
-	ME:MakeMovable(button, "sheep", "Sheep", "CENTER", -84, -84)
+	ME:MakeMovable(button, "sheep", "Sheep", "CENTER", -230, -150)
+	-- Just left of the HUD, level with the main icon, until dragged elsewhere.
+	ME:Dock(button, "RIGHT", function() return rawget(_G, "MageEverythingHUD") end, "TOPLEFT", -6, -110)
 
 	local bg = button:CreateTexture(nil, "BACKGROUND")
 	bg:SetPoint("TOPLEFT", -1, 1)

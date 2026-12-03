@@ -106,6 +106,7 @@ function CDs:OnLogin()
 	root = CreateFrame("Frame", "MageEverythingCooldowns", UIParent)
 	root:SetSize(SIZE, SIZE)
 	ME:MakeMovable(root, "cooldowns", "Cooldowns", "CENTER", 0, -262)
+	ME:Dock(root, "TOP", function() return rawget(_G, "MageEverythingHUD") end, "BOTTOM", 0, -12)
 	self:ApplySettings()
 	self:Layout()
 

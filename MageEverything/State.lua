@@ -77,6 +77,18 @@ end
 ---------------------------------------------------------------------------
 -- Returns: true (present), false (known absent), nil (hidden by the client),
 -- plus the aura table when present.
+-- Remembers the real spell ID of a proc buff seen out of combat (the
+-- game-drawn proc strip asks for it by ID; shown by /mage diag).
+local PROC_KEYS = { FingersOfFrost = true, HeatingUp = true, MissileBarrage = true, Clearcasting = true }
+local function noteID(key, aura)
+	if not PROC_KEYS[key] or not ME.root or type(aura) ~= "table" then return end
+	local sid = Plain(aura.spellId)
+	if type(sid) == "number" then
+		ME.root.procIDs = ME.root.procIDs or {}
+		ME.root.procIDs[key] = sid
+	end
+end
+
 function ME.HasBuff(key)
 	local def = ME.Spells.DEFS[key]
 	if not def then return false end
@@ -95,7 +107,7 @@ function ME.HasBuff(key)
 		end
 		if UA.GetAuraDataBySpellName then
 			local aura = Try(UA.GetAuraDataBySpellName, "player", ME.SpellLabel(key), "HELPFUL")
-			if type(aura) == "table" then return true, aura end
+			if type(aura) == "table" then noteID(key, aura) return true, aura end
 		end
 		-- Walk your buffs and match by spell ID where the IDs are readable.
 		if UA.GetAuraDataByIndex then
@@ -107,7 +119,7 @@ function ME.HasBuff(key)
 				local aura = Try(UA.GetAuraDataByIndex, "player", i, "HELPFUL")
 				if type(aura) ~= "table" then break end
 				local sid, an = Plain(aura.spellId), Plain(aura.name)
-				if (sid and want[sid]) or (an and an == name) then return true, aura end
+				if (sid and want[sid]) or (an and an == name) then noteID(key, aura) return true, aura end
 			end
 		end
 	end

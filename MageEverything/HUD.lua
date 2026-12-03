@@ -124,14 +124,15 @@ local function build()
 	queue = {}
 	for i = 1, 2 do
 		local q = makeSlot(root, 34)
-		q:SetPoint("LEFT", i == 1 and main or queue[i - 1], "RIGHT", i == 1 and 10 or 4, 0)
+		-- Clear of the 90 px ring around the main icon.
+		q:SetPoint("LEFT", i == 1 and main or queue[i - 1], "RIGHT", i == 1 and 16 or 4, 0)
 		q:SetAlpha(0.8)
 		queue[i] = q
 	end
 
 	-- Reaction (interrupt / root / shield / evocation)
 	react = makeSlot(root, 42)
-	react:SetPoint("RIGHT", main, "LEFT", -12, 0)
+	react:SetPoint("RIGHT", main, "LEFT", -16, 0)
 	local rl = root:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	-- The reaction's text gets its own full-width line under the reason, so
 	-- it can never run into the icons or the reason text.

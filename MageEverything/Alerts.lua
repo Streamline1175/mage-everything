@@ -81,6 +81,15 @@ function Alerts:Show(id, icon, title, subtitle, r, g, b, sound)
 		if x.id == id then f = x break end
 	end
 	if not f then
+		-- At most three at once, so the stack never climbs into the
+		-- reminders above it: the oldest makes way.
+		while #active >= 3 do
+			local old = table.remove(active, 1)
+			old.anim:Stop()
+			old.spin:Stop()
+			old:Hide()
+			pool[#pool + 1] = old
+		end
 		f = table.remove(pool) or create()
 		active[#active + 1] = f
 	end
