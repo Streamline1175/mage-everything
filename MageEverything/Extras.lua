@@ -243,73 +243,146 @@ function X:Cheapest()
 	return best
 end
 
+-- Addons are not allowed to destroy items (the game blocks it), so the
+-- helper picks the item up and you click the ground: the game then asks to
+-- confirm the destroy itself. Once the item is gone, what did not fit is
+-- looted.
+local W, PAD, ICON = 330, 10, 32
+local waitingFor -- the item picked up for destroying, until it is gone
+
+local function lootRest()
+	local n = G("GetNumLootItems") and GetNumLootItems() or 0
+	for i = n, 1, -1 do pcall(LootSlot, i) end
+end
+
 local function buildHelper()
 	helper = CreateFrame("Frame", "MageEverythingBagsFull", UIParent)
-	helper:SetSize(300, 64)
+	helper:SetSize(W, 90)
 	helper:SetPoint("TOP", 0, -200)
 	helper:SetFrameStrata("DIALOG")
+	helper:SetClampedToScreen(true)
 	helper:EnableMouse(true)
+	helper:SetMovable(true)
+	helper:RegisterForDrag("LeftButton")
+	helper:SetScript("OnDragStart", helper.StartMoving)
+	helper:SetScript("OnDragStop", helper.StopMovingOrSizing)
 	local bg = helper:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(0.035, 0.04, 0.085, 0.97)
 	FX.Border(helper, 1, 1, 0.5, 0.2, 1)
 	helper.icon = helper:CreateTexture(nil, "ARTWORK")
-	helper.icon:SetSize(28, 28)
-	helper.icon:SetPoint("TOPLEFT", 8, -8)
+	helper.icon:SetSize(ICON, ICON)
+	helper.icon:SetPoint("TOPLEFT", PAD, -PAD)
 	helper.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	helper.title = helper:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	helper.title:SetPoint("TOPLEFT", helper.icon, "TOPRIGHT", 8, 0)
+	helper.title:SetPoint("RIGHT", -PAD, 0)
+	helper.title:SetJustifyH("LEFT")
+	helper.title:SetText("Bags full")
 	helper.text = helper:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	helper.text:SetPoint("TOPLEFT", helper.icon, "TOPRIGHT", 8, 0)
-	helper.text:SetPoint("RIGHT", -8, 0)
+	helper.text:SetPoint("TOPLEFT", helper.title, "BOTTOMLEFT", 0, -4)
+	helper.text:SetWidth(W - PAD * 2 - ICON - 8)
 	helper.text:SetJustifyH("LEFT")
+	helper.text:SetJustifyV("TOP")
+	if helper.text.SetWordWrap then helper.text:SetWordWrap(true) end
+	local BW, GAP = 140, 10
 	local function button(text, x, onClick)
 		local b = CreateFrame("Button", nil, helper)
-		b:SetSize(130, 20)
-		b:SetPoint("BOTTOMLEFT", x, 6)
+		b:SetSize(BW, 22)
+		b:SetPoint("BOTTOMLEFT", x, PAD)
 		local bbg = b:CreateTexture(nil, "BACKGROUND")
 		bbg:SetAllPoints()
 		bbg:SetColorTexture(0.12, 0.12, 0.18, 0.95)
 		FX.Border(b, 1, 0.5, 0.4, 0.3, 1)
+		local hl = b:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.1)
 		b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		b.text:SetPoint("CENTER")
 		b.text:SetText(text)
 		b:SetScript("OnClick", onClick)
 		return b
 	end
-	helper.destroy = button("Destroy and loot", 44, function()
+	local left = (W - BW * 2 - GAP) / 2
+	helper.destroy = button("Pick it up", left, function()
 		local it = helper.item
 		local C = G("C_Container")
-		helper:Hide()
-		if not it or InCombatLockdown() or not (C and C.PickupContainerItem) or not G("DeleteCursorItem") then return end
+		if not it or InCombatLockdown() or not (C and C.PickupContainerItem) then helper:Hide() return end
 		-- Only if the same item is still in that slot.
 		local now = ME.Try(C.GetContainerItemInfo, it.bag, it.slot)
-		if type(now) ~= "table" or now.hyperlink ~= it.link then return end
+		if type(now) ~= "table" or now.hyperlink ~= it.link then helper:Hide() return end
+		if G("ClearCursor") then ClearCursor() end
 		pcall(C.PickupContainerItem, it.bag, it.slot)
-		pcall(DeleteCursorItem)
-		ME:Print(("Destroyed %s%s (worth %s) to make room."):format(it.count > 1 and (it.count .. "x ") or "", it.link, Value.Money(it.worth)))
-		-- Loot what did not fit.
-		C_Timer.After(0.2, function()
-			local n = G("GetNumLootItems") and GetNumLootItems() or 0
-			for i = n, 1, -1 do pcall(LootSlot, i) end
-		end)
+		waitingFor = { bag = it.bag, slot = it.slot, link = it.link, at = GetTime() }
+		helper.title:SetText("Now click the ground")
+		helper.text:SetText(("%s is on your cursor. Click anywhere in the world and confirm to destroy it; what did not fit is then looted.\n|cff888888Right-click or Esc puts it back.|r"):format(it.link))
+		helper.destroy:Hide()
+		helper.close.text:SetText("Put it back")
+		X.FitHelper()
 	end)
-	helper.close = button("Not now", 180, function() helper:Hide() end)
-	helper.close:SetSize(110, 20)
+	helper.close = button("Not now", left + BW + GAP, function()
+		if waitingFor and G("ClearCursor") then ClearCursor() end
+		waitingFor = nil
+		helper:Hide()
+	end)
+	helper:SetScript("OnHide", function() waitingFor = nil end)
+	-- The item left its slot (destroyed after the game's confirm): loot the rest.
+	ME:On("BAG_UPDATE_DELAYED", function()
+		local w = waitingFor
+		if not w then return end
+		local C = G("C_Container")
+		local info = C and ME.Try(C.GetContainerItemInfo, w.bag, w.slot)
+		local cursor = G("GetCursorInfo") and GetCursorInfo()
+		if type(info) ~= "table" and not cursor then
+			waitingFor = nil
+			helper:Hide()
+			ME:Print(("Destroyed %s to make room."):format(w.link))
+			C_Timer.After(0.2, lootRest)
+		end
+	end)
+	-- Dropped back in the bags (or the cursor cleared): nothing to do.
+	ME:On("CURSOR_CHANGED", function()
+		local w = waitingFor
+		if not w or GetTime() - w.at < 0.3 then return end
+		local cursor = G("GetCursorInfo") and GetCursorInfo()
+		if not cursor then
+			C_Timer.After(0.3, function()
+				local C = G("C_Container")
+				local info = C and ME.Try(C.GetContainerItemInfo, w.bag, w.slot)
+				if waitingFor == w and type(info) == "table" then waitingFor = nil helper:Hide() end
+			end)
+		end
+	end)
 	helper:Hide()
+end
+
+-- Height follows the text, so long item names never run into the buttons.
+function X.FitHelper()
+	if not helper then return end
+	local th = tonumber(ME.Plain(ME.Try(helper.title.GetStringHeight, helper.title))) or 14
+	local bh = tonumber(ME.Plain(ME.Try(helper.text.GetStringHeight, helper.text))) or 28
+	local body = math.max(ICON, th + 4 + bh)
+	helper:SetHeight(PAD + body + 10 + 22 + PAD)
 end
 
 local offeredAt = 0
 function X:BagsFull(msg)
 	if not isFull(msg) or not db().bagsFull or yield("bagsFull") then return end
+	if waitingFor then return end
 	local lootOpen = G("GetNumLootItems") and (GetNumLootItems() or 0) > 0
-	if not lootOpen or GetTime() - offeredAt < 3 then return end
+	if not lootOpen or GetTime() - offeredAt < 3 or InCombatLockdown() then return end
 	local it = self:Cheapest()
 	if not it then return end
 	offeredAt = GetTime()
 	if not helper then buildHelper() end
 	helper.item = it
 	helper.icon:SetTexture(it.info.icon)
-	helper.text:SetText(("Bags full. Make room by destroying %s%s?\n|cff888888worth %s at a vendor|r"):format(
+	helper.title:SetText("Bags full")
+	helper.text:SetText(("Make room by destroying %s%s?\n|cff888888Worth %s at a vendor, the cheapest thing you carry.|r"):format(
 		it.count > 1 and (it.count .. "x ") or "", it.link, Value.Money(it.worth)))
+	helper.destroy:Show()
+	helper.close.text:SetText("Not now")
+	X.FitHelper()
 	helper:Show()
 end
 

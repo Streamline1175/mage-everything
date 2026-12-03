@@ -276,7 +276,7 @@ local function define()
 	head("Warnings and screen")
 	check(db.chores, "durability", "Durability warning", nil)
 	slider(db.chores, "durabilityAt", "Warn when the worst item is below", nil, 0.05, 0.5, 0.05, "%.2f")
-	check(db.chores, "bagsFull", "Bags-full helper", "When loot will not fit, offers to destroy your cheapest junk item (named, with its value). Nothing is destroyed without your click.")
+	check(db.chores, "bagsFull", "Bags-full helper", "When loot will not fit, names your cheapest junk item and puts it on your cursor; click the ground and the game asks to confirm the destroy, then the rest is looted.")
 	check(db.chores, "hideErrors", "Hide red error messages", "\"Spell is not ready yet\", \"Not enough mana\" and the like. Bags-full, money and quest-log messages still show.")
 	head("Other addons")
 	check(db.chores, "stepAside", "Step aside when another addon does the same job",
@@ -849,7 +849,7 @@ function Options:Diagnose(quiet)
 	p("  spec:", ME.spec, ("(Arcane %d / Fire %d / Frost %d, detected: %s)"):format(
 		ME.specPoints.ARCANE, ME.specPoints.FIRE, ME.specPoints.FROST, tostring(ME.specDetected)))
 	p("  in combat:", yn(ME.state.inCombat), "enemies:", ME.state.enemies,
-		"within 10 yd:", ME.state.closeKnown and ME.state.close or "unknown", "aggro:", yn(ME.state.aggro))
+		"within 10 yd:", (ME.state.enemies or 0) == 0 and "-" or (ME.state.closeKnown and ME.state.close or "unknown"), "aggro:", yn(ME.state.aggro))
 	p("  health readable:", yn(not ME.issecret(UnitHealth("player"))),
 		"mana readable:", yn(not ME.issecret(UnitPower("player", 0))))
 	if C_Secrets then

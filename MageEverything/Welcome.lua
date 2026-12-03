@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.20.2"] = {
+		"Bags-full helper fixed: the game does not let addons destroy items, so clicking Destroy did nothing. It now puts the item on your cursor; click the ground and confirm the game's own destroy prompt, and what did not fit is looted. The window also sizes to its text now.",
+	},
 	["1.20.1"] = {
 		"Fixed: a sheep was often counted as over the moment you cast it (the game re-creates the nameplate when the enemy turns into a sheep). The timer now follows it onto its new plate.",
 		"Cone of Cold, Arcane Explosion, Blast Wave and the Frost Nova prompt are only suggested when enemies are within 10 yards, not whenever enough enemies are in the fight.",
