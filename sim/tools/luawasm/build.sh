@@ -16,5 +16,5 @@ for e in lua_gettop lua_settop lua_type lua_typename lua_tonumber lua_toboolean 
          luaL_newstate luaL_openlibs luaL_loadbuffer malloc free; do exports="$exports -Wl,--export=$e"; done
 clang --target=wasm32-wasi --sysroot=/usr -O2 -DLUA_USE_JSEH -DL_tmpnam=32 -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_SIGNAL \
   -mexec-model=reactor -I"$src" $files "$here/glue.c" -lwasi-emulated-process-clocks -lwasi-emulated-signal \
-  -Wl,--export=__stack_pointer -Wl,--export-table -Wl,--strip-all $exports -Wno-everything -o "$out"
+  -Wl,-z,stack-size=1048576 -Wl,--export=__stack_pointer -Wl,--export-table -Wl,--strip-all $exports -Wno-everything -o "$out"
 ls -l "$out"
