@@ -1,0 +1,54 @@
+// Builds the simulator page into sim/dist/:
+//   index.html, fengari51.js, engine.js, app.js, bundle.js (add-on + sim Lua + data),
+//   art/sheet*.png and the client fonts.
+// usage: node sim/build.mjs            (from the repo root or anywhere)
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "..");
+const addonDir = path.join(root, "MageEverything");
+const dist = path.join(here, "dist");
+fs.rmSync(dist, { recursive: true, force: true });
+fs.mkdirSync(path.join(dist, "art"), { recursive: true });
+
+const read = (p) => fs.readFileSync(p, "utf8");
+// Game data as a Lua table (generated from sim/data/*.json).
+execFileSync("python3", [path.join(here, "tools", "json2lua.py"), here, path.join(here, "build", "data.lua")], { stdio: "inherit" });
+if (!fs.existsSync(path.join(here, "art", "sheet0.png"))) console.warn("sim/art is missing: run python3 sim/tools/art.py <scratch> . to fetch the client art (the page still works, with placeholders)");
+// Add-on files in TOC order.
+const toc = read(path.join(addonDir, "MageEverything.toc"));
+const version = (toc.match(/^## Version:\s*(.+)$/m) || [, "dev"])[1].trim();
+const addon = [];
+for (const line of toc.split(/\r?\n/)) {
+	const m = line.match(/^([\w]+\.lua)\s*$/);
+	if (m) addon.push([m[1], read(path.join(addonDir, m[1]))]);
+}
+const simFiles = ["ui", "framexml", "world", "api", "blizzui", "scenarios", "checks", "sim"]
+	.map((n) => [n + ".lua", read(path.join(here, "lua", n + ".lua"))]);
+const art = JSON.parse(read(path.join(here, "data", "art.json")));
+const bundle = {
+	version,
+	built: new Date().toISOString(),
+	data: read(path.join(here, "build", "data.lua")),
+	sim: simFiles,
+	addon,
+	atlasNames: read(path.join(here, "data", "atlasnames.txt")),
+	art: art.map,
+	sheets: art.sheets,
+};
+// JSON inside a script: "<" escaped so no "</script>" can end it early.
+fs.writeFileSync(path.join(dist, "bundle.js"), "window.SIMBUNDLE=" + JSON.stringify(bundle).replace(/</g, "\\u003c") + ";\n");
+for (const f of ["engine.js", "app.js", "index.html"]) fs.copyFileSync(path.join(here, "web", f), path.join(dist, f));
+fs.copyFileSync(path.join(here, "vendor", "fengari51.js"), path.join(dist, "fengari51.js"));
+for (const f of fs.existsSync(path.join(here, "art")) ? fs.readdirSync(path.join(here, "art")) : []) {
+	if (/\.(png|ttf)$/.test(f)) fs.copyFileSync(path.join(here, "art", f), path.join(dist, "art", f));
+}
+let total = 0;
+for (const f of fs.readdirSync(dist, { recursive: true })) {
+	const p = path.join(dist, f);
+	if (fs.statSync(p).isFile()) total += fs.statSync(p).size;
+}
+console.log(`built sim/dist: add-on ${version}, ${addon.length} files, ${(total / 1048576).toFixed(1)} MB`);

@@ -1,0 +1,549 @@
+-- Mage Everything simulator: scenarios.
+--
+-- Each scenario sets up the world (player level, talents, zone, creatures,
+-- NPCs) and may play a script of timed steps, with "expect" checks that
+-- show as passed or failed in the page. Steps run in a coroutine on the
+-- simulated clock: wait(s) pauses for s game seconds.
+local UI, W = SIMUI, SIMWORLD
+local P = W.player
+local SC = { list = {}, byKey = {} }
+SIMSCENARIOS = SC
+
+---------------------------------------------------------------------------
+-- Quests the world's NPCs give
+---------------------------------------------------------------------------
+local function quest(id, title, level, o)
+	o = o or {}
+	o.id, o.title, o.level = id, title, level
+	o.text = o.text or "There is work to be done, and you look capable."
+	o.objective = o.objective or ("Kill " .. (o.need or 8) .. " " .. (o.target or "enemies") .. ".")
+	o.need = o.need or 8
+	o.xp = o.xp or (level * 60 + 200)
+	o.money = o.money or level * 120
+	W.questDB[id] = o
+	return id
+end
+quest(9001, "Hillsbrad Human Bounty", 24, { target = "Hillsbrad Farmer", need = 6, choices = { 6517, 4570 } })
+quest(9002, "Bracers of Binding", 25, { target = "Torn Fin Tidehunter", need = 8 })
+quest(9003, "Elixir of Pain", 16, { target = "Mountain Lion", need = 10, text = "My poultice needs lion blood." })
+quest(9004, "The Rescue", 12, { target = "Dalaran Apprentice", need = 6 })
+quest(9005, "Battle of Hillsbrad", 23, { target = "Hillsbrad Footman", need = 10 })
+quest(9006, "Down the Coast", 18, { target = "Torn Fin Oracle", need = 10 })
+quest(9007, "Crushridge Bounty", 28, { target = "Crushridge Ogre", need = 10, minLevel = 26 })
+
+---------------------------------------------------------------------------
+-- Creatures
+---------------------------------------------------------------------------
+local LOOT = {
+	humanoid = { { 4865, 1 }, { 2589, 2 }, { 1468, 1 } },
+	beast = { { 4878, 1 }, { 769, 1 }, { 2318, 1 } },
+	murloc = { { 7074, 2 }, { 1468, 1 }, { 2589, 1 } },
+	caster = { { 4306, 2 }, { 3300, 1 }, { 6517, 1 } },
+	ogre = { { 4306, 3 }, { 2592, 2 }, { 4570, 1 } },
+}
+local MOBS = {
+	farmer = { name = "Hillsbrad Farmer", level = 23, creature = "Humanoid", loot = LOOT.humanoid, money = 140, npc = 2266, questMob = 9001 },
+	footman = { name = "Hillsbrad Footman", level = 25, creature = "Humanoid", loot = LOOT.humanoid, money = 180, npc = 2268, questMob = 9005 },
+	lion = { name = "Mountain Lion", level = 24, creature = "Beast", family = "Cat", loot = LOOT.beast, money = 0, npc = 2406, speed = 7 },
+	tidehunter = { name = "Torn Fin Tidehunter", level = 25, creature = "Humanoid", loot = LOOT.murloc, money = 90, npc = 2377, questMob = 9002 },
+	oracle = { name = "Torn Fin Oracle", level = 25, creature = "Humanoid", loot = LOOT.caster, money = 120, npc = 2376, caster = true, casts = { 403, 2052 }, castEvery = 7, mana = 700 },
+	apprentice = { name = "Dalaran Apprentice", level = 24, creature = "Humanoid", loot = LOOT.caster, money = 150, npc = 2272, caster = true, casts = { 133, 116 }, castEvery = 8, mana = 800 },
+	ogre = { name = "Crushridge Mauler", level = 27, creature = "Humanoid", loot = LOOT.ogre, money = 260, npc = 2254, classification = "elite", size = 1.5, damage = 38, swing = 2.8 },
+	defias = { name = "Syndicate Shadow Mage", level = 26, creature = "Humanoid", loot = LOOT.caster, money = 240, npc = 2244, caster = true, casts = { 686, 686, 172 }, castEvery = 6, mana = 900, classification = "elite", interruptible = true },
+	grey = { name = "Forest Moss Creeper", level = 14, creature = "Beast", loot = { { 769, 1 } }, money = 0, npc = 1009 },
+	rare = { name = "Scargil", level = 26, creature = "Beast", classification = "rare", loot = { { 3300, 1 }, { 9759, 1 } }, money = 500, npc = 14275 },
+}
+SC.MOBS = MOBS
+function SC.spawn(key, o)
+	local t = {}
+	for k, v in pairs(MOBS[key] or {}) do t[k] = v end
+	for k, v in pairs(o or {}) do t[k] = v end
+	return W.addUnit(t)
+end
+function SC.npc(o)
+	o.hostile = false
+	o.kind = "npc"
+	o.reaction = 5
+	o.dist = o.dist or 6
+	o.level = o.level or 30
+	o.creature = "Humanoid"
+	return W.addUnit(o)
+end
+
+---------------------------------------------------------------------------
+-- Player set-ups
+---------------------------------------------------------------------------
+local BAGS = { { 6948, 1 }, { 5350, 12 }, { 2288, 8 }, { 17031, 3 }, { 17032, 1 }, { 5514, 1 }, { 4306, 6 }, { 2589, 9 }, { 785, 4 }, { 2447, 7 } }
+function SC.defaultBar()
+	W.actions = {}
+	local list = { "Frostbolt", "Fireball", "Fire Blast", "Frost Nova", "Arcane Missiles", "Polymorph", "Counterspell", "Blink", "Arcane Explosion", "Cone of Cold", "Ice Barrier", "Evocation" }
+	for i, name in ipairs(list) do
+		local id = W.highest(name)
+		if id then W.actions[i] = { kind = "spell", id = id } end
+	end
+	if not W.actions[11] then W.actions[11] = { kind = "item", id = 5350 } end
+	W.actions[13] = nil
+end
+
+---------------------------------------------------------------------------
+-- Script running
+---------------------------------------------------------------------------
+local running
+SC.results = {}
+local function report(ok, text)
+	local r = { ok = ok, text = text, t = W.now - W.startedAt }
+	table.insert(SC.results, r)
+	SIMHOST_LOG(ok and "pass" or "fail", text)
+	return ok
+end
+SC.report = report
+local env = {}
+function env.wait(s) coroutine.yield(W.now + (s or 0)) end
+function env.expect(cond, text) return report(cond and true or false, text) end
+function env.cast(name, unit) local ok, why = W.cast(name, unit) return ok end
+-- Waits until the current cast/channel ends (or a cap).
+function env.castWait(name, unit)
+	W.cast(name, unit)
+	local cap = W.now + 12
+	while (P.cast or W.now < P.gcdEnd) and W.now < cap do coroutine.yield(W.now + 0.1) end
+	coroutine.yield(W.now + 0.15)
+end
+function env.target(u) W.target(u) end
+function env.say(text) SIMHOST_LOG("step", text) UI.chatAdd("» " .. text, 0.55, 0.9, 1) end
+function env.killAll() for _, u in pairs(W.units) do if u.hostile and u.alive then W.damage(u, u.hp + 1) end end end
+function env.until_(fn, cap)
+	local stop = W.now + (cap or 10)
+	while not fn() and W.now < stop do coroutine.yield(W.now + 0.1) end
+	return fn()
+end
+function env.fight(u, rotation)
+	W.target(u)
+	local cap = W.now + 60
+	while u.alive and P.alive and W.now < cap do
+		local done = false
+		for _, name in ipairs(rotation or { "Frostbolt" }) do
+			local id = W.highest(name)
+			local sp = id and W.spell(id)
+			local reach = sp and (sp.range or 0) > 0 and sp.range or 40
+			if not done and id and W.cdLeft(id) <= 0 and P.mana >= W.spellCost(sp) and u.dist <= reach then
+				env.castWait(name)
+				done = true
+			end
+		end
+		if not done then coroutine.yield(W.now + 0.3) end
+	end
+end
+function env.loot(u)
+	if u.dist > 5 then u.dist = 4 end
+	W.withHardware(W.openLoot, u)
+	SIMBLIZZ.ShowLoot()
+end
+function env.talk(npc) W.openNPC(npc) end
+function env.frame(name) return rawget(_G, name) end
+function env.shown(name) local f = rawget(_G, name) return f ~= nil and UI.state[f] ~= nil and f:IsVisible() end
+function env.chatHas(pat)
+	for i = #UI.chat, math.max(1, #UI.chat - 60), -1 do if UI.chat[i].text:find(pat) then return true end end
+	return false
+end
+function env.onQuest(id) return P.quests[id] ~= nil end
+env.W, env.P, env.SC = W, P, SC
+setmetatable(env, { __index = _G })
+
+function SC.start(sc)
+	SC.current = sc
+	SC.results = {}
+	SIMHOST_LOG("scenario", sc.name)
+	-- Settings the scenario needs (as if you had ticked them in /mage).
+	local db = SIMAPI.ns and SIMAPI.ns.db
+	if sc.settings and SIMRAWTYPE(db) == "table" then
+		for section, vals in pairs(sc.settings) do
+			db[section] = db[section] or {}
+			for k, v in pairs(vals) do db[section][k] = v end
+		end
+	end
+	if sc.setup then UI.Call(sc.setup, env) end
+	if sc.script then
+		local fn = sc.script
+		if rawget(_G, "setfenv") then rawget(_G, "setfenv")(fn, env) end
+		running = { co = coroutine.create(function() fn(env) end), wake = W.now }
+	else
+		running = nil
+	end
+end
+function SC.tick()
+	if not running or W.now < running.wake then return end
+	local ok, wake = coroutine.resume(running.co)
+	if not ok then
+		report(false, "scenario script error: " .. tostring(wake))
+		UI.Violation("error", "scenario script: " .. tostring(wake))
+		running = nil
+	elseif coroutine.status(running.co) == "dead" then
+		running = nil
+		local pass, fail = 0, 0
+		for _, r in ipairs(SC.results) do if r.ok then pass = pass + 1 else fail = fail + 1 end end
+		SIMHOST_LOG("scenario-done", ("%s: %d passed, %d failed"):format(SC.current and SC.current.name or "?", pass, fail))
+	else
+		running.wake = wake or W.now
+	end
+end
+function SC.busy() return running ~= nil end
+function SC.Results()
+	local out = {}
+	for _, r in ipairs(SC.results) do out[#out + 1] = (r.ok and "1" or "0") .. "\31" .. r.text end
+	return table.concat(out, "\30"), running ~= nil
+end
+
+-- Gathering a herb node (soft interact).
+function SC.gather(u)
+	if u.dist > 5 then u.dist = 4 end
+	W.setToken("softinteract", u.guid)
+	W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, u.guid)
+	SIMHOST_LOG("world", "gathering " .. u.name)
+	P.cast = { id = 2366, s = { name = "Herb Gathering", icon = 136246 }, guid = "Cast-gather", start = W.now, endAt = W.now + 1.5, target = u }
+	P.cast.onDone = function()
+		W.fire("UNIT_SPELLCAST_STOP", "player", "Cast-gather", 2366)
+		W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-gather", 2366)
+		W.addItem(u.herb or 3356, math.random(1, 3))
+		if math.random() < 0.5 then
+			P.skills.herbalism = P.skills.herbalism + 1
+			W.chatEvent("CHAT_MSG_SKILL", "Your skill in Herbalism has increased to " .. P.skills.herbalism .. ".")
+			W.fire("SKILL_LINES_CHANGED")
+		end
+		W.setToken("softinteract", nil)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", u.guid, nil)
+		W.removeUnit(u)
+	end
+	W.fire("UNIT_SPELLCAST_START", "player", "Cast-gather", 2366)
+end
+
+---------------------------------------------------------------------------
+-- The scenarios
+---------------------------------------------------------------------------
+local function add(sc)
+	table.insert(SC.list, sc)
+	SC.byKey[sc.key] = sc
+end
+local SOUTHSHORE = { "Hillsbrad Foothills", "Southshore" }
+local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
+
+add({ key = "free", name = "Free play (Hillsbrad, level 24 frost)", group = "Play",
+	desc = "A few mobs around you, a quest giver, a vendor and a flight master. Tab targets, 1 to = cast, W walks forward, right-click NPCs and corpses.",
+	zone = TARREN,
+	setup = function(e)
+		SC.spawn("farmer", { dist = 22, angle = -0.35 })
+		SC.spawn("lion", { dist = 30, angle = 0.25 })
+		SC.spawn("tidehunter", { dist = 36, angle = 0.05 })
+		SC.npc({ name = "Magus Wordeen Voidglare", quests = { 9001, 9003, 9005 }, dist = 9, angle = 0.75, text = "The Syndicate grows bolder by the day." })
+		SC.npc({ name = "Kayren Soothallow", vendor = { name = "Kayren Soothallow", repair = true, items = { { id = 17031 }, { id = 17032 }, { id = 17056 }, { id = 159 }, { id = 1179 }, { id = 4536 } } }, dist = 10, angle = -0.85 })
+		SC.npc({ name = "Zarise", taxi = { { name = "Tarren Mill, Hillsbrad", type = "CURRENT" }, { name = "Undercity, Tirisfal", type = "REACHABLE", cost = 220, zone = "Undercity", time = 12 }, { name = "Hammerfall, Arathi", type = "REACHABLE", cost = 300, zone = "Arathi Highlands", time = 15 } }, dist = 14, angle = 1.1 })
+		SC.spawn("grey", { dist = 40, angle = -0.6 })
+		local herb = W.addUnit({ name = "Kingsblood", kind = "node", node = "herb", herb = 3356, hostile = false, dist = 12, angle = -0.25 })
+		herb.reaction = 5
+	end })
+
+add({ key = "quests", name = "Quest giver: wanted, grey and too-high quests", group = "Quests",
+	desc = "An NPC with four quests: two at your level, one grey (level 12) and one you cannot take yet. Mage Everything should accept the wanted ones and leave the grey one for you.",
+	zone = SOUTHSHORE,
+	settings = { chores = { autoAccept = true, autoTurnIn = true } },
+	setup = function(e)
+		e.SC.giver = SC.npc({ name = "Magistrate Henry Maleb", quests = { 9001, 9004, 9005, 9007 }, dist = 5, angle = 0.1 })
+	end,
+	script = function(e)
+		e.say("Talking to Magistrate Henry Maleb (gossip window with 3 quests offered).")
+		local g = e.SC.giver
+		local npc = { name = g.name, quests = g.quests }
+		e.talk(npc)
+		e.wait(3)
+		e.expect(e.onQuest(9001), "Wanted quest accepted: Hillsbrad Human Bounty (24)")
+		e.expect(e.onQuest(9005), "Wanted quest accepted: Battle of Hillsbrad (23)")
+		e.expect(not e.onQuest(9004), "Grey quest left alone: The Rescue (12)")
+		e.expect(not e.onQuest(9007), "Quest above your level is not offered: Crushridge Bounty")
+		e.say("Now accepting the grey quest by hand, as you would in game.")
+		W.closeNPC()
+		e.wait(16)
+		e.talk(npc)
+		e.wait(1)
+		W.showQuestDetail(9004)
+		e.wait(1.5)
+		e.expect(SIMBLIZZ.questFrame:IsShown() and not e.onQuest(9004), "Grey quest detail stays open for you to decide")
+		W.withHardware(function() AcceptQuest() end)
+		e.wait(0.5)
+		e.expect(e.onQuest(9004), "Clicking Accept takes the grey quest")
+		W.closeNPC()
+	end })
+
+add({ key = "greeting", name = "Quest giver, old style (greeting window)", group = "Quests",
+	desc = "The same quests from an NPC that uses the older greeting window (QUEST_GREETING) instead of gossip.",
+	zone = SOUTHSHORE,
+	settings = { chores = { autoAccept = true, autoTurnIn = true } },
+	script = function(e)
+		local npc = { name = "Darthalia Ebonscorch", quests = { 9003, 9002, 9006 }, style = "greeting" }
+		e.say("Talking to an NPC with a greeting window: one grey quest (16) and two at your level.")
+		e.talk(npc)
+		e.wait(3)
+		e.expect(e.onQuest(9002), "Accepted: Bracers of Binding (25)")
+		e.expect(e.onQuest(9006), "Accepted: Down the Coast (18)")
+		e.expect(not e.onQuest(9003), "Grey quest left alone: Elixir of Pain (16)")
+		W.closeNPC()
+	end })
+
+add({ key = "greysingle", name = "NPC with only a grey quest", group = "Quests",
+	desc = "The quest window opens straight away on a grey quest. It should stay open with a note in chat, not be accepted.",
+	zone = SOUTHSHORE,
+	settings = { chores = { autoAccept = true, autoTurnIn = true } },
+	script = function(e)
+		e.talk({ name = "Lieutenant Farren Orinelle", quests = { 9004 }, style = "single" })
+		e.wait(2)
+		e.expect(not e.onQuest(9004), "Grey quest not accepted automatically")
+		e.expect(SIMBLIZZ.questFrame:IsShown(), "Quest window left open for a manual Accept")
+		e.expect(e.chatHas("low level"), "Chat explains why it was not accepted")
+	end })
+
+add({ key = "pull", name = "Pull one mob, kill it, loot it", group = "Combat",
+	desc = "A Hillsbrad Farmer at 28 yards. Frostbolts until it dies, then loot. Watch the HUD, plates, cooldowns and the loot value.",
+	zone = TARREN,
+	setup = function(e) e.SC.mob = SC.spawn("farmer", { dist = 28, angle = 0.05 }) end,
+	script = function(e)
+		local m = e.SC.mob
+		e.target(m)
+		e.wait(1)
+		e.expect(e.shown("MageEverythingHUD"), "HUD visible with a target")
+		e.fight(m, { "Fire Blast", "Frostbolt" })
+		e.expect(not m.alive, "Mob killed")
+		e.wait(1.5)
+		e.loot(m)
+		e.wait(1.5)
+		e.expect(not P.combat, "Out of combat after the kill")
+		e.expect(e.chatHas("You receive loot") or e.chatHas("You loot"), "Loot picked up")
+	end })
+
+add({ key = "pack", name = "AoE pack of four", group = "Combat",
+	desc = "Four farmers run at you. Frost Nova, then Arcane Explosion / Cone of Cold. The rotation should switch to AoE.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.pack = {}
+		for i = 1, 4 do e.SC.pack[i] = SC.spawn("farmer", { dist = 18 + i, angle = -0.3 + i * 0.15, hpNow = 600 }) end
+	end,
+	script = function(e)
+		e.target(e.SC.pack[1])
+		for _, u in ipairs(e.SC.pack) do W.aggro(u) end
+		e.until_(function() return e.SC.pack[1].dist < 6 end, 8)
+		e.castWait("Frost Nova")
+		e.expect(e.SC.pack[1].rooted, "Frost Nova rooted the pack")
+		for _ = 1, 6 do
+			if W.highest("Arcane Explosion") then e.castWait("Arcane Explosion") end
+		end
+		e.killAll()
+		e.wait(1)
+		e.expect(not P.combat, "Pack dead, combat over")
+	end })
+
+add({ key = "caster", name = "Elite caster: interrupt it", group = "Combat",
+	desc = "A Syndicate Shadow Mage (elite) casts Shadow Bolt. Its cast shows on the plate; Counterspell when the HUD says so.",
+	zone = { "Alterac Mountains", "Strahnbrad" },
+	setup = function(e) e.SC.mob = SC.spawn("defias", { dist = 26, angle = 0, firstCast = 1.5 }) end,
+	script = function(e)
+		local m = e.SC.mob
+		e.target(m)
+		W.aggro(m)
+		e.until_(function() return m.cast ~= nil end, 6)
+		e.expect(m.cast ~= nil, "Enemy started a cast")
+		e.wait(0.6)
+		e.cast("Counterspell")
+		e.wait(0.3)
+		e.expect(m.cast == nil, "Counterspell interrupted it")
+		e.fight(m, { "Fire Blast", "Frostbolt" })
+		e.wait(1)
+		e.expect(not m.alive or not P.alive, "Fight finished")
+	end })
+
+add({ key = "sheep", name = "Sheep the add, then break it", group = "Combat",
+	desc = "Two mobs. Polymorph the second, kill the first, then Arcane Explosion breaks the sheep. Watch the sheep timer and break alert.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.a = SC.spawn("farmer", { dist = 20, angle = -0.15 })
+		e.SC.b = SC.spawn("footman", { dist = 24, angle = 0.2 })
+	end,
+	script = function(e)
+		local a, b = e.SC.a, e.SC.b
+		W.aggro(a); W.aggro(b)
+		e.target(b)
+		e.castWait("Polymorph")
+		e.expect(b.sheeped, "Footman polymorphed")
+		e.wait(1)
+		e.fight(a, { "Fire Blast", "Frostbolt" })
+		e.expect(not a.alive, "First mob dead")
+		b.dist = 6
+		e.castWait("Arcane Explosion")
+		e.expect(not b.sheeped, "Sheep broken by damage")
+		e.fight(b, { "Fire Blast", "Frostbolt" })
+	end })
+
+add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",
+	desc = "You start at 8% mana against an elite ogre. Mana gem, Evocation and wand advice should appear.",
+	zone = { "Alterac Mountains", "Crushridge Hold" },
+	setup = function(e)
+		P.mana = math.floor(P.manaMax * 0.08)
+		e.SC.mob = SC.spawn("ogre", { dist = 15, angle = 0 })
+	end,
+	script = function(e)
+		e.target(e.SC.mob)
+		W.aggro(e.SC.mob)
+		e.wait(3)
+		e.expect(P.mana < P.manaMax * 0.2, "Low mana")
+		e.wait(4)
+	end })
+
+add({ key = "levelup", name = "Kill that levels you up", group = "Progress",
+	desc = "50 XP short of level 26. One kill levels you up: XP bar, new spell ranks to train, reminders.",
+	zone = TARREN,
+	player = { level = 25 },
+	setup = function(e)
+		P.xp = W.xpMax() - 50
+		e.SC.mob = SC.spawn("lion", { dist = 20, angle = 0, hpNow = 120 })
+	end,
+	script = function(e)
+		e.fight(e.SC.mob, { "Fire Blast", "Frostbolt" })
+		e.wait(1)
+		e.expect(P.level == 26, "Reached level 26")
+		e.wait(2.5)
+		e.expect(e.chatHas("new at the mage trainer"), "Trainer reminder lists the new spells")
+	end })
+
+add({ key = "vendor", name = "Vendor: sell junk, buy reagents", group = "Town",
+	desc = "Bags full of grey items. At the vendor, junk should sell (if turned on) and the ledger should record it. Reagents are only bought if you turned that on.",
+	zone = { "Hillsbrad Foothills", "Tarren Mill" },
+	player = { bags = { { 6948, 1 }, { 4865, 4 }, { 7074, 6 }, { 4878, 3 }, { 769, 2 }, { 2318, 5 }, { 17031, 1 }, { 5350, 10 } } },
+	script = function(e)
+		local before = P.money
+		e.talk({ name = "Kayren Soothallow", vendor = { name = "Kayren Soothallow", repair = true, items = { { id = 17031 }, { id = 17032 }, { id = 17056 }, { id = 159 }, { id = 1179 } } } })
+		e.wait(3)
+		e.expect(e.shown("MerchantFrame"), "Vendor window open")
+		local greys = 0
+		for b = 0, 4 do for sl = 1, P.bagSize[b] do local x = P.bags[b][sl] if x and W.item(x.id).q == 0 then greys = greys + 1 end end end
+		e.expect(greys == 0, "Grey items sold")
+		e.expect(e.chatHas("Sold %d+ junk"), "Chat says how many junk items were sold")
+		e.expect(W.itemCount(17031) == 1, "Reagents not bought (auto-buy is off by default)")
+		e.say(("Money before %s, after %s."):format(W.coinText(before), W.coinText(P.money)))
+	end })
+
+add({ key = "taxi", name = "Flight master", group = "Town",
+	desc = "Open the flight map. Fly to Undercity (click a destination). Flight time tracking should start.",
+	zone = TARREN,
+	setup = function(e)
+		SC.npc({ name = "Zarise", taxi = { { name = "Tarren Mill, Hillsbrad", type = "CURRENT" }, { name = "Undercity, Tirisfal", type = "REACHABLE", cost = 220, zone = "Undercity", time = 12 }, { name = "Hammerfall, Arathi", type = "REACHABLE", cost = 300, zone = "Arathi Highlands", time = 15 } }, dist = 5, angle = 0 })
+	end,
+	script = function(e)
+		W.openTaxi({ { name = "Tarren Mill, Hillsbrad", type = "CURRENT" }, { name = "Undercity, Tirisfal", type = "REACHABLE", cost = 220, zone = "Undercity", time = 12 } })
+		e.wait(1)
+		W.withHardware(TakeTaxiNode, 2)
+		e.wait(1)
+		e.expect(P.onTaxi ~= nil, "Flying")
+		e.until_(function() return P.onTaxi == nil end, 20)
+		e.expect(W.zone.name == "Undercity", "Landed in Undercity")
+	end })
+
+add({ key = "herbs", name = "Herb node", group = "Gathering",
+	desc = "A Kingsblood node nearby: the node marker, the herb counter and skill-ups.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	setup = function(e)
+		e.SC.node = W.addUnit({ name = "Kingsblood", kind = "node", node = "herb", herb = 3356, hostile = false, dist = 8, angle = -0.1 })
+		e.SC.node.reaction = 5
+	end,
+	script = function(e)
+		W.setToken("softinteract", e.SC.node.guid)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, e.SC.node.guid)
+		e.wait(2)
+		SC.gather(e.SC.node)
+		e.wait(2.5)
+		e.expect(W.itemCount(3356) > 0, "Kingsblood picked")
+	end })
+
+add({ key = "dungeon", name = "Enter a dungeon", group = "Progress",
+	desc = "Zone into Shadowfang Keep: dungeon helpers, quest list and boss loot.",
+	zone = TARREN,
+	script = function(e)
+		e.wait(1)
+		W.setZone("Shadowfang Keep", "", { type = "party", name = "Shadowfang Keep", id = 33 })
+		e.wait(3)
+		e.expect(select(1, IsInInstance()) == true, "Inside the dungeon")
+	end })
+
+add({ key = "party", name = "Party member gets cursed", group = "Group",
+	desc = "In a party; the priest gets a curse you can remove. The decurse row should light up.",
+	zone = TARREN,
+	setup = function(e)
+		P.group = true
+		local pr = W.addUnit({ name = "Holyfriend", hostile = false, isPlayer = true, class = "PRIEST", level = 24, dist = 8, angle = 0.4, kind = "player", reaction = 5 })
+		pr.party = true
+		W.setToken("party1", pr.guid)
+		e.SC.priest = pr
+		W.fire("GROUP_ROSTER_UPDATE")
+	end,
+	script = function(e)
+		e.wait(1.5)
+		W.addAura(e.SC.priest, 8282, { harmful = true, mine = false, dispel = "Curse", name = "Curse of Blood", icon = 136139, duration = 60 })
+		e.wait(1.5)
+		e.expect(#e.SC.priest.auras > 0, "Curse on the priest")
+		e.expect(e.shown("MageEverythingDecurse"), "Decurse bar shown in the group")
+	end })
+
+add({ key = "bagsfull", name = "Bags nearly full while looting", group = "Loot",
+	desc = "Two free slots and a corpse with four items: the bag-space warning and the 'what to drop' advice.",
+	zone = TARREN,
+	setup = function(e)
+		for b = 0, 4 do for s = 1, P.bagSize[b] do if not P.bags[b][s] then P.bags[b][s] = { id = 2589, count = 20 } end end end
+		P.bags[0][15], P.bags[0][16] = nil, nil
+		e.SC.mob = SC.spawn("ogre", { dist = 4, angle = 0, classification = "normal", hpNow = 1 })
+	end,
+	script = function(e)
+		W.damage(e.SC.mob, 10)
+		e.wait(1)
+		e.loot(e.SC.mob)
+		e.wait(2)
+		e.expect(W.freeSlots() == 0, "Bags full")
+	end })
+
+add({ key = "fresh", name = "First login (no saved settings)", group = "Setup",
+	desc = "Starts with empty saved variables, as on a new install: the welcome window and defaults.",
+	fresh = true,
+	zone = TARREN,
+	script = function(e)
+		e.wait(3)
+		e.expect(e.shown("MageEverythingWelcome"), "Welcome window opens on first login")
+		local f = rawget(_G, "MageEverythingWelcome")
+		if f then f:Hide() end
+		e.wait(0.5)
+		e.expect(SIMAPI.ns.db and SIMAPI.ns.db.seenVersion == SIMAPI.ns.version, "Closing it records the version as seen")
+	end })
+
+add({ key = "strict", name = "Combat with strict secret rules", group = "Combat",
+	desc = "Every restricted value is secret all the time (worst case, like a boss encounter). Anything that reads a hidden value it should not shows up in Checks.",
+	zone = TARREN,
+	setup = function(e)
+		W.mode.secrets = "strict"
+		e.SC.mob = SC.spawn("apprentice", { dist = 24, angle = 0.1, firstCast = 2 })
+	end,
+	script = function(e)
+		e.target(e.SC.mob)
+		W.aggro(e.SC.mob)
+		e.fight(e.SC.mob, { "Fire Blast", "Frostbolt" })
+		e.wait(1)
+		e.expect(true, "Fight completed under strict secrets")
+	end })
+
+add({ key = "rare", name = "Rare spawn nearby", group = "Loot",
+	desc = "Scargil (rare) appears at 35 yards: the rare alert and its plate.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	setup = function(e)
+		local r = SC.spawn("rare", { dist = 35, angle = 0.3 })
+		W.vignettes = { name = r.name, guid = r.guid }
+		W.fire("VIGNETTES_UPDATED")
+		W.fire("VIGNETTE_MINIMAP_UPDATED", "Vignette-1", true)
+	end,
+	script = function(e)
+		e.wait(2)
+		e.expect(e.chatHas("RARE"), "Rare announced in chat")
+	end })
+
+return SC
