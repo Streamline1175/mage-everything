@@ -217,12 +217,12 @@
 	// ------------------------------------------------------------ start
 	window.SIMAPP = {
 		ready: (async () => {
-			const art = await loadArt();
+			const [art, lua] = await Promise.all([loadArt(), SimEngine.loadLua("lua51.wasm")]);
 			engine = SimEngine.create({
-				canvas: $("game"), bundle: B, art,
+				lua, canvas: $("game"), bundle: B, art,
 				onLog: addLog, onChat: addChat, onEnter: openChat,
 				onSave: (s) => { saved = s; store.set("me-sim-saved", s); },
-				onFrame: (E) => { $("stat").textContent = `${Math.round(E.fps)} steps/s · game ${E.tickMs.toFixed(0)} ms · UI ${(E.layoutMs || 0).toFixed(0)} ms`; pollResults(); },
+				onFrame: (E) => { $("stat").textContent = `${Math.round(E.fps)} fps · game ${E.tickMs.toFixed(0)} ms · UI ${(E.layoutMs || 0).toFixed(0)} ms`; pollResults(); },
 			});
 			window.SIMAPP.engine = engine;
 			boot(current);

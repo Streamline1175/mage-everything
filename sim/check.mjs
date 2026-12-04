@@ -28,7 +28,7 @@ fs.mkdirSync(outDir, { recursive: true });
 if (!fs.existsSync(path.join(dist, "index.html"))) { console.error("sim/dist is missing: run node sim/build.mjs first"); process.exit(2); }
 
 // The page as the artifact viewer serves it: wrapped in a document skeleton.
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".ttf": "font/ttf", ".json": "application/json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".ttf": "font/ttf", ".json": "application/json", ".wasm": "application/wasm" };
 const server = http.createServer((req, res) => {
 	let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
 	if (p === "/") p = "/index.html";

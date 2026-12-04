@@ -1556,9 +1556,9 @@ function UI.Fire(obj, script, ...) return fire0(obj, script, ...) end
 local US, RS = "\31", "\30"
 -- Hot path (every field of every draw record): plain arithmetic, no format.
 local floor, tostr = math.floor, tostring
--- Integers only (Fengari formats floats slowly): pixels in tenths, colours,
+-- Integers only (short, exact strings): pixels in tenths, colours,
 -- alpha and texture coords in thousandths; the page scales them back.
--- math.tointeger (Lua 5.3, Fengari) makes them true integers, which format
+-- math.tointeger (Lua 5.3, where present) makes them true integers, which format
 -- fast; plain Lua 5.1 formats whole floats fast anyway.
 local toint = rawget(math, "tointeger") or function(v) return v end
 local function num(v) return "" .. (toint(floor(v * 10 + 0.5)) or 0) end

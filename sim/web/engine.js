@@ -1,14 +1,14 @@
-// Mage Everything simulator: runs the add-on's real Lua files in Fengari
-// (Lua in JavaScript), paints the UI they build on a canvas, and draws a
+// Mage Everything simulator: runs the add-on's real Lua files in Lua 5.1.5
+// compiled to WebAssembly (luawasm.js), paints the UI they build on a canvas, and draws a
 // small game world behind it.
 //
-// SimEngine.create({ canvas, bundle, art, onLog, onChat, onFrame }) -> engine
+// SimEngine.loadLua(url) -> Promise of the Lua API (once per page)
+// SimEngine.create({ lua, canvas, bundle, art, onLog, onChat, onFrame }) -> engine
 //   engine.boot({ scenario, secrets, saved, providers })   start (or restart)
 //   engine.call(name, ...args)                              SIMAPI.<name>(...)
 //   engine.reload()                                         /reload (keeps saved variables)
 (function () {
 	"use strict";
-	const { lua, lauxlib, lualib, to_luastring, to_jsstring } = fengari;
 	const W = 1600, H = 900;
 	const RS = "\x1e", US = "\x1f";
 	// Draw records carry integers: pixels in tenths, colours / alpha / coords in thousandths.
@@ -16,66 +16,33 @@
 	const clipOf = (s) => s ? s.split(",").map((v) => v / 10) : null;
 
 	// ---------------------------------------------------------------- Lua glue
+	// Lua is the WebAssembly Lua 5.1.5 API from luawasm.js, set by create().
+	let Lua = null;
 	function jsstr(L, i) {
-		const t = lua.lua_type(L, i);
-		if (t === lua.LUA_TSTRING) return to_jsstring(lua.lua_tostring(L, i), undefined, undefined, true);
-		if (t === lua.LUA_TNUMBER) return String(lua.lua_tonumber(L, i));
-		if (t === lua.LUA_TBOOLEAN) return lua.lua_toboolean(L, i) ? "true" : "false";
-		if (t === lua.LUA_TNIL || t === lua.LUA_TNONE) return null;
-		return to_jsstring(lauxlib.luaL_tolstring(L, i)), lua.lua_pop(L, 1), "<" + lua.lua_typename(L, t) + ">";
+		const t = Lua.type(L, i);
+		if (t === Lua.TSTRING || t === Lua.TNUMBER) return Lua.tostring(L, i);
+		if (t === Lua.TBOOLEAN) return Lua.toboolean(L, i) ? "true" : "false";
+		if (t === Lua.TNIL || t === Lua.TNONE) return null;
+		return "<" + Lua.typename(L, t) + ">";
 	}
 	function tojs(L, i) {
-		const t = lua.lua_type(L, i);
-		if (t === lua.LUA_TNUMBER) return lua.lua_tonumber(L, i);
-		if (t === lua.LUA_TBOOLEAN) return lua.lua_toboolean(L, i);
-		if (t === lua.LUA_TNIL || t === lua.LUA_TNONE) return null;
-		if (t === lua.LUA_TSTRING) return to_jsstring(lua.lua_tostring(L, i), undefined, undefined, true);
-		return "<" + to_jsstring(lua.lua_typename(L, t)) + ">";
+		const t = Lua.type(L, i);
+		if (t === Lua.TNUMBER) return Lua.tonumber(L, i);
+		if (t === Lua.TBOOLEAN) return Lua.toboolean(L, i);
+		if (t === Lua.TNIL || t === Lua.TNONE) return null;
+		if (t === Lua.TSTRING) return Lua.tostring(L, i);
+		return "<" + Lua.typename(L, t) + ">";
 	}
 	function push(L, v) {
-		if (v === null || v === undefined) lua.lua_pushnil(L);
-		else if (typeof v === "number") lua.lua_pushnumber(L, v);
-		else if (typeof v === "boolean") lua.lua_pushboolean(L, v);
-		else lua.lua_pushstring(L, to_luastring(String(v)));
+		if (v === null || v === undefined) Lua.pushnil(L);
+		else if (typeof v === "number") Lua.pushnumber(L, v);
+		else if (typeof v === "boolean") Lua.pushboolean(L, v);
+		else Lua.pushstring(L, String(v));
 	}
 
-	// Lua 5.1 behaviour on top of Fengari's 5.3 core.
+	// Host hooks the sim's Lua calls (the core is the client's own Lua 5.1.5).
 	const SHIM = `
-local _format, _floor, _ceil, _tostring = string.format, math.floor, math.ceil, tostring
-loadstring = loadstring or load
-unpack = unpack or table.unpack
-table.getn = table.getn or function(t) return #t end
-math.mod = math.mod or math.fmod
-math.pow = math.pow or function(a, b) return a ^ b end
-string.gfind = string.gfind or string.gmatch
-math.type = nil
-utf8 = nil
--- 5.1 casts the number for %d / %x / %c (truncating); 5.3 errors on fractions.
-local needs = setmetatable({}, { __mode = "k" })
-string.format = function(fmt, ...)
-	local n = select("#", ...)
-	if n == 0 or type(fmt) ~= "string" then return _format(fmt, ...) end
-	local nd = needs[fmt]
-	if nd == nil then nd = fmt:find("%%[-+ #0]*%d*%.?%d*[dixXocu]") ~= nil; needs[fmt] = nd end
-	if not nd then return _format(fmt, ...) end
-	local args = { ... }
-	local i = 0
-	for flags, conv in fmt:gmatch("%%([-+ #0]*%d*%.?%d*)([%a%%])") do
-		if conv ~= "%" then
-			i = i + 1
-			local v = args[i]
-			if (conv == "d" or conv == "i" or conv == "x" or conv == "X" or conv == "o" or conv == "c" or conv == "u") then
-				if type(v) == "string" then v = tonumber(v) or v end
-				if type(v) == "number" and v == v and v ~= 1/0 and v ~= -1/0 then args[i] = v >= 0 and _floor(v) or _ceil(v) end
-			end
-		end
-	end
-	return _format(fmt, unpack(args, 1, n))
-end
-tostring = function(v)
-	if v == 1/0 then return "inf" elseif v == -1/0 then return "-inf" elseif v ~= v then return "nan" end
-	return _tostring(v)
-end
+local _tostring = tostring
 SIMHOST = {
 	log = function(kind, text) SIMHOST_JSLOG(kind, _tostring(text)) end,
 	error = function(e) SIMHOST_JSERROR(_tostring(e)) end,
@@ -103,6 +70,8 @@ SIMHOST = {
 
 	// ---------------------------------------------------------------- engine
 	function create(opts) {
+		Lua = opts.lua;
+		if (!Lua) throw new Error("SimEngine.create needs opts.lua (SimEngine.loadLua)");
 		const canvas = opts.canvas;
 		const ctx = canvas.getContext("2d");
 		const meas = document.createElement("canvas").getContext("2d");
@@ -160,7 +129,7 @@ SIMHOST = {
 
 		function jsfn(fn) {
 			return function (L) {
-				const n = lua.lua_gettop(L);
+				const n = Lua.gettop(L);
 				const args = [];
 				for (let i = 1; i <= n; i++) args.push(tojs(L, i));
 				let r;
@@ -172,17 +141,17 @@ SIMHOST = {
 			};
 		}
 		function setGlobal(name, fn) {
-			lua.lua_pushjsfunction(E.L, jsfn(fn));
-			lua.lua_setglobal(E.L, to_luastring(name));
+			Lua.pushjsfunction(E.L, jsfn(fn));
+			Lua.setglobal(E.L, name);
 		}
 		function run(src, name) {
 			const L = E.L;
-			if (lauxlib.luaL_loadbuffer(L, to_luastring(src), null, to_luastring("@" + name)) !== 0) {
-				const err = jsstr(L, -1); lua.lua_pop(L, 1);
+			if (Lua.loadbuffer(L, src, "@" + name) !== 0) {
+				const err = jsstr(L, -1); Lua.pop(L, 1);
 				throw new Error(name + ": " + err);
 			}
-			if (lua.lua_pcall(L, 0, 0, 0) !== 0) {
-				const err = jsstr(L, -1); lua.lua_pop(L, 1);
+			if (Lua.pcall(L, 0, 0, 0) !== 0) {
+				const err = jsstr(L, -1); Lua.pop(L, 1);
 				throw new Error(name + ": " + err);
 			}
 		}
@@ -191,21 +160,21 @@ SIMHOST = {
 		E.call = function (name, ...args) {
 			const L = E.L;
 			if (!L) return [];
-			const top = lua.lua_gettop(L);
-			lua.lua_getglobal(L, to_luastring("SIMAPI"));
-			lua.lua_getfield(L, -1, to_luastring(name));
-			if (lua.lua_type(L, -1) !== lua.LUA_TFUNCTION) { lua.lua_settop(L, top); throw new Error("no SIMAPI." + name); }
+			const top = Lua.gettop(L);
+			Lua.getglobal(L, "SIMAPI");
+			Lua.getfield(L, -1, name);
+			if (Lua.type(L, -1) !== Lua.TFUNCTION) { Lua.settop(L, top); throw new Error("no SIMAPI." + name); }
 			for (const a of args) push(L, a);
-			const st = lua.lua_pcall(L, args.length, lua.LUA_MULTRET, 0);
+			const st = Lua.pcall(L, args.length, Lua.MULTRET, 0);
 			const res = [];
 			if (st !== 0) {
 				const err = jsstr(L, -1);
-				lua.lua_settop(L, top);
+				Lua.settop(L, top);
 				log("error", "SIMAPI." + name + ": " + err);
 				return res;
 			}
-			for (let i = top + 2; i <= lua.lua_gettop(L); i++) res.push(tojs(L, i));
-			lua.lua_settop(L, top);
+			for (let i = top + 2; i <= Lua.gettop(L); i++) res.push(tojs(L, i));
+			Lua.settop(L, top);
 			return res;
 		};
 		E.call1 = (name, ...a) => E.call(name, ...a)[0];
@@ -219,8 +188,9 @@ SIMHOST = {
 			E.opts = o;
 			const t0 = performance.now();
 			E.ready = false;
-			E.L = lauxlib.luaL_newstate();
-			lualib.luaL_openlibs(E.L);
+			if (E.L) Lua.close(E.L);
+			E.L = Lua.newstate();
+			Lua.openlibs(E.L);
 			setGlobal("SIMHOST_JSLOG", (k, t) => log(k, t));
 			setGlobal("SIMHOST_JSERROR", (e) => log("lua-error", e));
 			setGlobal("SIMHOST_JSRELOAD", () => setTimeout(() => E.reload(), 0));
@@ -235,30 +205,30 @@ SIMHOST = {
 			run("SIMUI.SetMeasure(SIMHOST_MEASURE, SIMHOST_LINES)", "measure");
 			// The add-on's files, in TOC order, as one Lua table of {name, source}.
 			const L = E.L;
-			lua.lua_getglobal(L, to_luastring("SIMAPI"));
-			lua.lua_getfield(L, -1, to_luastring("Boot"));
-			lua.lua_createtable(L, 0, 6);
-			lua.lua_createtable(L, bundle.addon.length, 0);
+			Lua.getglobal(L, "SIMAPI");
+			Lua.getfield(L, -1, "Boot");
+			Lua.createtable(L, 0, 6);
+			Lua.createtable(L, bundle.addon.length, 0);
 			bundle.addon.forEach(([name, src], i) => {
-				lua.lua_createtable(L, 2, 0);
-				push(L, name); lua.lua_rawseti(L, -2, 1);
-				push(L, src); lua.lua_rawseti(L, -2, 2);
-				lua.lua_rawseti(L, -2, i + 1);
+				Lua.createtable(L, 2, 0);
+				push(L, name); Lua.rawseti(L, -2, 1);
+				push(L, src); Lua.rawseti(L, -2, 2);
+				Lua.rawseti(L, -2, i + 1);
 			});
-			lua.lua_setfield(L, -2, to_luastring("files"));
-			const field = (k, v) => { if (v !== undefined && v !== null) { push(L, v); lua.lua_setfield(L, -2, to_luastring(k)); } };
+			Lua.setfield(L, -2, "files");
+			const field = (k, v) => { if (v !== undefined && v !== null) { push(L, v); Lua.setfield(L, -2, k); } };
 			field("scenario", o.scenario || "free");
 			field("secrets", o.secrets);
 			field("saved", o.saved);
 			field("version", bundle.version);
 			field("reload", o.reload ? true : null);
 			if (o.providers) {
-				lua.lua_createtable(L, 0, 4);
-				for (const k in o.providers) { push(L, !!o.providers[k]); lua.lua_setfield(L, -2, to_luastring(k)); }
-				lua.lua_setfield(L, -2, to_luastring("providers"));
+				Lua.createtable(L, 0, 4);
+				for (const k in o.providers) { push(L, !!o.providers[k]); Lua.setfield(L, -2, k); }
+				Lua.setfield(L, -2, "providers");
 			}
-			if (lua.lua_pcall(L, 1, 1, 0) !== 0) log("error", "Boot: " + jsstr(L, -1));
-			lua.lua_settop(L, 0);
+			if (Lua.pcall(L, 1, 1, 0) !== 0) log("error", "Boot: " + jsstr(L, -1));
+			Lua.settop(L, 0);
 			E.chatSeen = 0;
 			E.ready = true;
 			log("sim", `booted in ${Math.round(performance.now() - t0)} ms`);
@@ -755,23 +725,14 @@ SIMHOST = {
 				E.chatSeen = r[1] || E.chatSeen;
 			}
 		};
-		// The game and the add-on run in steps of about 50 ms (20 per second,
-		// fewer if a step takes longer); the world is repainted every frame.
-		let last = 0, running = false, frames = 0, fpsAt = 0, acc = 0, lastLayout = 0;
-		const STEP = 0.05;
+		// Like the client: the game, OnUpdate handlers and the UI layout run once
+		// per displayed frame, with the real elapsed time (capped at 0.1 s).
+		let last = 0, running = false, frames = 0, fpsAt = 0;
 		function loop(ts) {
 			if (!running) return;
-			const dt = last ? Math.min(0.25, (ts - last) / 1000) : 0.016;
+			const dt = last ? Math.min(0.1, (ts - last) / 1000) : 0.016;
 			last = ts;
-			acc += dt;
-			try {
-				if (acc >= STEP) {
-					// UI layout costs the most: redo it at most every 100 ms.
-					const relayout = ts - lastLayout >= 95;
-					if (relayout) lastLayout = ts;
-					E.step(Math.min(acc, 0.2), relayout); acc = 0; frames++;
-				} else E.paint(dt, false);
-			} catch (e) { log("error", String(e && e.stack || e)); }
+			try { E.step(dt, true); frames++; } catch (e) { log("error", String(e && e.stack || e)); }
 			if (ts - fpsAt > 1000) { E.fps = frames * 1000 / (ts - fpsAt); frames = 0; fpsAt = ts; if (opts.onFrame) opts.onFrame(E); }
 			requestAnimationFrame(loop);
 		}
@@ -861,5 +822,8 @@ SIMHOST = {
 		return E;
 	}
 
-	window.SimEngine = { create, plain };
+	// Fetches and starts the WebAssembly Lua once; the page shares it between boots.
+	let luaP = null;
+	function loadLua(url) { return luaP || (luaP = LuaWasm.load(fetch(url || "lua51.wasm"))); }
+	window.SimEngine = { create, plain, loadLua };
 })();

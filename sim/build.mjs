@@ -1,5 +1,5 @@
 // Builds the simulator page into sim/dist/:
-//   index.html, fengari51.js, engine.js, app.js, bundle.js (add-on + sim Lua + data),
+//   index.html, luawasm.js + lua51.wasm, engine.js, app.js, bundle.js (add-on + sim Lua + data),
 //   art/sheet*.png and the client fonts.
 // usage: node sim/build.mjs            (from the repo root or anywhere)
 import fs from "node:fs";
@@ -41,8 +41,9 @@ const bundle = {
 };
 // JSON inside a script: "<" escaped so no "</script>" can end it early.
 fs.writeFileSync(path.join(dist, "bundle.js"), "window.SIMBUNDLE=" + JSON.stringify(bundle).replace(/</g, "\\u003c") + ";\n");
-for (const f of ["engine.js", "app.js", "index.html"]) fs.copyFileSync(path.join(here, "web", f), path.join(dist, f));
-fs.copyFileSync(path.join(here, "vendor", "fengari51.js"), path.join(dist, "fengari51.js"));
+for (const f of ["luawasm.js", "engine.js", "app.js", "index.html"]) fs.copyFileSync(path.join(here, "web", f), path.join(dist, f));
+// Lua 5.1.5 as WebAssembly (rebuild with sim/tools/luawasm/build.sh).
+fs.copyFileSync(path.join(here, "vendor", "lua51.wasm"), path.join(dist, "lua51.wasm"));
 for (const f of fs.existsSync(path.join(here, "art")) ? fs.readdirSync(path.join(here, "art")) : []) {
 	if (/\.(png|ttf)$/.test(f)) fs.copyFileSync(path.join(here, "art", f), path.join(dist, "art", f));
 }
