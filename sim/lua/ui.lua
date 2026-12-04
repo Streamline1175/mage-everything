@@ -748,7 +748,9 @@ class("FontString", "Region", { "SimpleFontStringAPI" }, {
 		local text = reveal(st.text)
 		if not text or text == "" then return 0 end
 		local lines = 1
-		if r and lineCount and st.wrap ~= false then lines = lineCount(st.font or "F", size, tostring(text), (r[3] - r[1]) / escale(st)) end
+		local width = r and (r[3] - r[1]) / escale(st) or ((st.w or 0) > 0 and st.w or nil)
+		if width and lineCount and st.wrap ~= false then lines = lineCount(st.font or "F", size, tostring(text), width) end
+		if st.maxLines and st.maxLines > 0 then lines = math.min(lines, st.maxLines) end
 		return lines * size * 1.15
 	end,
 	GetNumLines = function(self)

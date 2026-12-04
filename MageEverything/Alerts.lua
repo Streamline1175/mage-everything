@@ -6,6 +6,9 @@ local FX = ME.FX
 
 local root
 local pool, active = {}, {}
+-- Banner text wraps at this width, so long notes (pace, records) stay readable.
+local TEXT_W = 320
+local GAP = 6
 
 local function soundKit(name, fallbackID)
 	return (SOUNDKIT and SOUNDKIT[name]) or fallbackID
@@ -14,9 +17,10 @@ end
 local function create()
 	local f = CreateFrame("Frame", nil, root)
 	f:SetSize(260, 44)
+	f.meHeight = 44
 
 	local icon = FX.Icon(f, 40)
-	icon:SetPoint("LEFT", 0, 0)
+	icon:SetPoint("TOPLEFT", 0, 0)
 	icon.cd:Hide()
 	icon.border = FX.Border(icon, 2, 1, 1, 1, 1)
 	f.icon = icon
@@ -34,10 +38,18 @@ local function create()
 	f.spin = spin
 
 	local text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-	text:SetPoint("LEFT", icon, "RIGHT", 10, 6)
+	text:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 3)
+	text:SetWidth(TEXT_W)
+	text:SetJustifyH("LEFT")
+	text:SetWordWrap(true)
+	text:SetMaxLines(2)
 	f.text = text
 	local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	sub:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -1)
+	sub:SetWidth(TEXT_W)
+	sub:SetJustifyH("LEFT")
+	sub:SetWordWrap(true)
+	sub:SetMaxLines(5)
 	f.sub = sub
 
 	-- Pop in, hold, float up and fade out.
@@ -49,6 +61,7 @@ local function create()
 	a1:SetFromAlpha(0); a1:SetToAlpha(1); a1:SetDuration(0.12); a1:SetOrder(1)
 	local hold = ag:CreateAnimation("Alpha")
 	hold:SetFromAlpha(1); hold:SetToAlpha(1); hold:SetDuration(1.6); hold:SetOrder(2)
+	f.hold = hold
 	local up = ag:CreateAnimation("Translation")
 	up:SetOffset(0, 36); up:SetDuration(0.6); up:SetSmoothing("IN"); up:SetOrder(3)
 	local a2 = ag:CreateAnimation("Alpha")
@@ -66,10 +79,14 @@ local function create()
 	return f
 end
 
+-- Stacked downwards from the anchor (away from the reminders above it),
+-- oldest on top; each banner as tall as its wrapped text.
 function Alerts:Restack()
-	for i, f in ipairs(active) do
+	local y = 0
+	for _, f in ipairs(active) do
 		f:ClearAllPoints()
-		f:SetPoint("BOTTOM", root, "BOTTOM", 0, (i - 1) * 50)
+		f:SetPoint("TOP", root, "TOP", 0, -y)
+		y = y + f.meHeight + GAP
 	end
 end
 
@@ -100,6 +117,20 @@ function Alerts:Show(id, icon, title, subtitle, r, g, b, sound)
 	f.text:SetText(title)
 	f.text:SetTextColor(r, g, b)
 	f.sub:SetText(subtitle or "")
+	f:SetWidth(50 + TEXT_W)
+	self:Restack()
+	-- Height from the wrapped text; long notes stay up a little longer.
+	local th = ME.Plain(f.text:GetStringHeight(), 22) or 22
+	local sh = (subtitle and subtitle ~= "") and (ME.Plain(f.sub:GetStringHeight(), 14) or 14) or 0
+	f.meHeight = math.max(44, math.ceil(th + sh + 6))
+	local function width(fs)
+		local get = fs.GetUnboundedStringWidth or fs.GetStringWidth
+		return ME.Plain(get(fs), TEXT_W) or TEXT_W
+	end
+	local tw = math.min(TEXT_W, math.max(width(f.text), (subtitle and subtitle ~= "") and width(f.sub) or 0))
+	f:SetSize(50 + math.ceil(tw), f.meHeight)
+	local len = type(subtitle) == "string" and not ME.issecret(subtitle) and #subtitle or 0
+	f.hold:SetDuration(math.min(6, 1.6 + math.max(0, len - 40) / 25))
 	f:Show()
 	f.anim:Stop()
 	f.anim:Play()

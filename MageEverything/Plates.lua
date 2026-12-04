@@ -756,10 +756,14 @@ function Plates.Restyle(o)
 	o.levelSeparate = anchorText(o, o.level, levelPos)
 	o.level:SetShown(o.levelSeparate)
 	o.pct:SetShown(anchorText(o, o.pct, hpPos))
-	-- Name width: the bar, less room for a text sharing its row.
+	-- Name width: the bar, less room for a text sharing its row. A name
+	-- alone on the row above or below may run past the bar's ends, like the
+	-- game's own names, so long ones ("Syndicate Shadow Mage") show whole.
 	local nameRow = rowOf(namePos)
 	local shared = (rowOf(hpPos) == nameRow) or (o.levelSeparate and rowOf(levelPos) == nameRow)
-	o.name:SetWidth(math.max(30, w - (shared and 40 or 0) - (nameRow == "inside" and 6 or 0)))
+	local nameW = math.max(30, w - (shared and 40 or 0) - (nameRow == "inside" and 6 or 0))
+	if not shared and (nameRow == "above" or nameRow == "below") then nameW = w + 90 end
+	o.name:SetWidth(nameW)
 	local uses = function(row) return rowOf(namePos) == row or (o.levelSeparate and rowOf(levelPos) == row) or rowOf(hpPos) == row end
 	o.top = uses("above") and o.aboveRow or o.health
 	o.bottom = uses("below") and o.belowRow or o.health

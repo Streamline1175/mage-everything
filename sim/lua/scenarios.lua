@@ -512,6 +512,29 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.wait(1)
 	end })
 
+add({ key = "alerts", name = "Long alert banners", group = "Progress",
+	desc = "Pace and record banners with long text: they wrap inside a fixed width and stack without overlapping.",
+	zone = TARREN,
+	script = function(e)
+		local ME = SIMAPI.ns
+		e.wait(1)
+		ME.Alerts:Show("pace", "Interface\\Icons\\INV_Misc_PocketWatch_01", "Pace dropping",
+			"Down 42% in the last 15 minutes (1g 20s/h against 2g 05s/h). Someone else farming here? Your next best: Torn Fin Tidehunter in Hillsbrad Foothills, 2g 40s/h.", 1, 0.6, 0.3)
+		ME.Alerts:Show("record", "Interface\\Icons\\INV_Misc_Trophy_Argent", "New record: best hour", "3g 10s in the last hour (was 2g 80s)", 1, 0.82, 0.2)
+		e.wait(0.5)
+		local root = rawget(_G, "MageEverythingAlerts")
+		local tallest, widest = 0, 0
+		for _, f in ipairs({ root:GetChildren() }) do
+			if f:IsShown() then
+				tallest = math.max(tallest, f:GetHeight())
+				widest = math.max(widest, f:GetWidth())
+			end
+		end
+		e.expect(tallest > 50, "The long banner wraps onto more lines")
+		e.expect(widest <= 380, "Banners stay within their width")
+		e.wait(1)
+	end })
+
 add({ key = "dungeon", name = "Enter a dungeon", group = "Progress",
 	desc = "Zone into Shadowfang Keep: dungeon helpers, quest list and boss loot.",
 	zone = TARREN,

@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.25.1"] = {
+		"On-screen banners wrap long text (the pace note, records and others) instead of running off in one long line, stay up a little longer when there is more to read, and stack downwards without overlapping each other or the reminders.",
+		"Gold bar: the second line (last kill, dungeon run) uses the whole width when the trend or unlooted note is not there, so it is no longer cut short with free space beside it.",
+		"Nameplates: a name alone on its row may run past the bar's ends, so long names show in full.",
+	},
 	["1.25.0"] = {
 		"New Herb routes window (/mage routes, or the minimap menu): the herbs that grow in your zone, most profitable first, with the price each brings after the auction cut and how often it sells (TSM or Auctionator), herbs per pick, spots known and an estimated gold per hour.",
 		"The best loop through the zone's herb spots (yours and GatherMate2's), drawn on a small map and on the world map. It leaves out spots that cost more time than they pay. Click a herb to leave it out of the loop.",

@@ -629,6 +629,7 @@ function Loot:Refresh()
 		bar.warn:SetText("")
 		bar.warn.pulse:Stop()
 	end
+	self:FitSubLine()
 	bar:SetScale(d.barScale or 1)
 	bar:Show()
 	-- Seconds played today, for the daily totals.
@@ -665,6 +666,36 @@ local function feedDraw()
 		end
 	end
 	feed:SetShown(any)
+end
+
+-- The second line (last kill, dungeon run) reaches the right edge, less
+-- the room the trend or unlooted note beside it takes, so it is only cut
+-- short when it really does not fit. If it still does not fit, the trend
+-- makes way (it is in the tooltip too), then the line steps down a size.
+local function textW(fs)
+	local get = fs.GetUnboundedStringWidth or fs.GetStringWidth
+	return ME.Plain(get(fs), 0) or 0
+end
+local function hasText(fs)
+	local t = fs:GetText()
+	return t ~= nil and not ME.issecret(t) and t ~= ""
+end
+function Loot:FitSubLine()
+	if not bar then return end
+	FX.Font(bar.sub, 10)
+	local beside = 0
+	if hasText(bar.warn) then beside = textW(bar.warn)
+	elseif hasText(bar.trend) then beside = textW(bar.trend) + (bar.trendArrow:IsShown() and 13 or 0) end
+	local left = 45 -- where the line starts (after the icon)
+	local avail = (bar:GetWidth() or 250) - left - 8 - (beside > 0 and beside + 6 or 0)
+	local need = textW(bar.sub)
+	if need > avail and not hasText(bar.warn) and hasText(bar.trend) then
+		bar.trend:SetText("")
+		bar.trendArrow:Hide()
+		beside, avail = 0, (bar:GetWidth() or 250) - left - 8
+	end
+	if need > avail then FX.Font(bar.sub, 9) end
+	bar.sub:SetPoint("RIGHT", bar, "RIGHT", -(8 + (beside > 0 and beside + 6 or 0)), 0)
 end
 
 -- merge: add to the newest line when it is the same kind (coin).
