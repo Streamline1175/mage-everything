@@ -9,6 +9,7 @@ local FX = ME.FX
 local root
 local buttons = {}
 local SIZE = 38
+local GAP = 8 -- between reminder slots
 local GEMS = { 8008, 8007, 5513, 5514 } -- Mana Ruby, Citrine, Jade, Agate
 local GEM_SPELLS = { "ConjureManaRuby", "ConjureManaCitrine", "ConjureManaJade", "ConjureManaAgate" }
 
@@ -274,7 +275,6 @@ local function acquire(i)
 	if b then return b end
 	b = CreateFrame("Button", "MageEverythingReminder" .. i, root, "SecureActionButtonTemplate")
 	b:SetSize(SIZE, SIZE)
-	b:SetPoint("LEFT", root, "LEFT", (i - 1) * (SIZE + 6), 0)
 	b:RegisterForClicks("AnyUp", "AnyDown")
 	local bg = b:CreateTexture(nil, "BACKGROUND")
 	bg:SetPoint("TOPLEFT", -2, 2)
@@ -316,6 +316,9 @@ function Rem:Update()
 	if not root or InCombatLockdown() then return end
 	local resting = ME.Bool(UnitIsDeadOrGhost("player")) or ME.Bool(UnitOnTaxi("player"))
 	local list = resting and {} or evaluate()
+	-- Each reminder gets a slot as wide as its icon or its caption, whichever
+	-- is wider, so long captions ("Cannibalize", "Reagents") never run together.
+	local x = 0
 	for i, item in ipairs(list) do
 		local b = acquire(i)
 		b.info = item.info
@@ -323,6 +326,10 @@ function Rem:Update()
 		b.title = item.item and item.label or (item.info and item.label or ME.SpellLabel(item.key))
 		b.tex:SetTexture(item.icon or (item.item and ME.SpellIcon("item:" .. item.item)) or ME.SpellIcon(item.key))
 		b.label:SetText(item.label)
+		local slot = math.max(SIZE, math.ceil(ME.Plain(b.label:GetStringWidth()) or 0) + 4)
+		b:ClearAllPoints()
+		b:SetPoint("LEFT", root, "LEFT", x + (slot - SIZE) / 2, 0)
+		x = x + slot + GAP
 		-- Secure attributes: exactly one action (spell, item or none).
 		b:SetAttribute("spell", nil)
 		b:SetAttribute("item", nil)
@@ -356,7 +363,7 @@ function Rem:Update()
 		buttons[i]:Hide()
 		buttons[i].pulse:Stop()
 	end
-	root:SetWidth(math.max(SIZE, #list * (SIZE + 6) - 6))
+	root:SetWidth(math.max(SIZE, x - GAP))
 end
 
 function Rem:OnLogin()

@@ -10,6 +10,13 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.25.0"] = {
+		"New Herb routes window (/mage routes, or the minimap menu): the herbs that grow in your zone, most profitable first, with the price each brings after the auction cut and how often it sells (TSM or Auctionator), herbs per pick, spots known and an estimated gold per hour.",
+		"The best loop through the zone's herb spots (yours and GatherMate2's), drawn on a small map and on the world map. It leaves out spots that cost more time than they pay. Click a herb to leave it out of the loop.",
+		"Start route: the arrow (TomTom, Polestar or the game's map pin) leads you from stop to stop, and a small bar shows the next stop, herbs picked and live gold per hour. The estimate learns your own herbs per pick, how often spots have a herb up, and your mount speed.",
+		"/mage routes best tells you the top herbs for your zone in chat.",
+		"Reminder icons are spaced by their captions, so long ones (Cannibalize, Reagents, No wand) no longer run together.",
+	},
 	["1.24.0"] = {
 		"Auto-accept leaves low quests to you: from an NPC with several quests it takes the ones worth doing, one after another, and skips the grey ones, telling you which it left. Click one to accept it yourself.",
 		"A grey quest's own page is no longer accepted for you (an NPC with only that quest, or one you clicked to read).",
@@ -547,6 +554,7 @@ local function buildPages()
 		"  /mage demo              sample content everywhere, for arranging the layout",
 		"  /mage portals           teleport and portal menu",
 		"  /mage herbs             Herbalism tracker",
+		"  /mage routes            Herb routes: best herbs here and a farming loop",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

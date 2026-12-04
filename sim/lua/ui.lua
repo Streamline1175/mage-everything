@@ -1669,6 +1669,32 @@ local function textCmd(out, st, r, a, clip)
 		clip and table.concat({ num(clip[1]), num(H - clip[4]), num(clip[3] - clip[1]), num(clip[4] - clip[2]) }, ",") or "" }, US)
 end
 
+-- A Line region: two anchor points (each on a region, with an offset) and a
+-- thickness, drawn with its colour texture.
+local function linePoint(rs, pt)
+	if not pt then return nil end
+	local rel = pt[2]
+	local rst = rel and (rawtype(rel) == "string" and ST[rawget(_G, rel)] or ST[rel]) or (rs.parent and ST[rs.parent])
+	local r = rst and resolve(rst)
+	if not r then return nil end
+	local p = (pt[1] or "CENTER"):upper()
+	local x = p:find("LEFT") and r[1] or p:find("RIGHT") and r[3] or (r[1] + r[3]) / 2
+	local y = p:find("TOP") and r[4] or p:find("BOTTOM") and r[2] or (r[2] + r[4]) / 2
+	local e = escale(rs)
+	return x + (pt[3] or 0) * e, y + (pt[4] or 0) * e
+end
+local function lineCmd(out, rs, a, clip)
+	local x1, y1 = linePoint(rs, rs.lineA)
+	local x2, y2 = linePoint(rs, rs.lineB)
+	if not x1 or not x2 then return nil end
+	local c = rs.color or { 1, 1, 1, 1 }
+	local H = UI.H
+	out[#out + 1] = table.concat({ "L", num(x1), num(H - y1), num(x2), num(H - y2), num((rs.thick or 2) * escale(rs)), col(a),
+		table.concat({ col(c[1] * (rs.vr or 1)), col(c[2] * (rs.vg or 1)), col(c[3] * (rs.vb or 1)), col(c[4] * (rs.va or 1)) }, ","),
+		clip and table.concat({ num(clip[1]), num(H - clip[4]), num(clip[3] - clip[1]), num(clip[4] - clip[2]) }, ",") or "" }, US)
+	return { math.min(x1, x2), math.min(y1, y2), math.max(x1, x2), math.max(y1, y2) }
+end
+
 local LAYER_ORDER = { "BACKGROUND", "BORDER", "ARTWORK", "OVERLAY", "HIGHLIGHT" }
 function UI.Draw()
 	UI.NewPass()
@@ -1706,7 +1732,10 @@ function UI.DrawInner()
 			end
 			local hover = UI.hover == fst.obj or fst.lockHL
 			for _, rs in ipairs(regs) do
-				if rs.layer ~= "HIGHLIGHT" or hover then
+				if rs.kind == "Line" then
+					local a = UI.EffAlpha(rs)
+					if a > 0.003 then lineCmd(out, rs, a, clip) end
+				elseif rs.layer ~= "HIGHLIGHT" or hover then
 					local rr = resolve(rs)
 					if rr then
 						local a = UI.EffAlpha(rs)

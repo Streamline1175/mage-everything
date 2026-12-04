@@ -58,6 +58,7 @@ local function here()
 	return map, x, y
 end
 HerbMap.Here = here
+HerbMap.MapSize = mapSize
 
 -- Saves a herb looted where you stand. Returns the node.
 function HerbMap:Record(id)
@@ -89,6 +90,7 @@ local function mainHerb(n)
 	end
 	return best
 end
+HerbMap.MainHerb = mainHerb
 
 -- Every known node on a map: your own, then GatherMate2's (marked .gm).
 -- GatherMate2 draws its own herb pins. While it is loaded, the addon's

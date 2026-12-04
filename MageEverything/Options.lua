@@ -239,6 +239,8 @@ local function define()
 	check(db.herbs, "pins", "Herb spots on the world map", "Every spot you have picked a herb at, coloured by its skill-up chance for you now.")
 	check(db.herbs, "minimapPins", "Herb spots on the minimap", nil)
 	check(db.herbs, "gatherMate", "Herb spots: include GatherMate2's data when installed", nil)
+	check(db.routes, "hud", "Herb routes: show the route bar while following a route", "Next stop, distance, herbs picked and live gold per hour (/mage routes).")
+	check(db.routes, "worldLine", "Herb routes: draw the loop on the world map", nil)
 	check(db.herbs, "pinsWithGatherMate", "Herb spots: draw mine even when GatherMate2 draws its own",
 		"Off by default: GatherMate2 already puts herb pins on both maps, so mine stay off to avoid doubles.")
 	button("Arrow to the nearest useful herb", "Nearest known herb that still gives you skill-ups (/mage way herb). Uses TomTom or Polestar when installed, the game's map pin otherwise.",
@@ -1061,6 +1063,7 @@ local function help()
 	print("  /mage profile - per-character settings: list, share, copy, reset")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
+	print("  /mage routes - Herb routes: most profitable herbs in this zone and the best loop to farm them")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
 	print("  /mage ranks - action buttons on an old spell rank (/mage ranks reset forgets the ones you kept)")
@@ -1117,6 +1120,10 @@ local function slash(msg)
 		Options:Diagnose()
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "routes" or msg == "route" or msg == "farm herbs" then
+		ME.Routes:Toggle()
+	elseif msg == "routes best" or msg == "herbs best" then
+		if not (ME.Routes.plan and ME.Routes.plan.z) then ME.Routes:Plan() C_Timer.After(1.5, function() ME.Routes:Announce() end) else ME.Routes:Announce() end
 	elseif msg == "plates" or msg == "plates test" then
 		ME.PlateEditor:Toggle()
 	elseif msg == "fct" then

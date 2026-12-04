@@ -882,7 +882,7 @@ A.GetTradePlayerItemLink = function() return nil end
 
 -- Maps.
 A["C_Map.GetBestMapForUnit"] = function() return W.zone.mapID or 1424 end
-A["C_Map.GetPlayerMapPosition"] = function() return CreateVector2D(0.52, 0.48) end
+A["C_Map.GetPlayerMapPosition"] = function() return CreateVector2D(P.mapX or 0.52, P.mapY or 0.48) end
 A["C_Map.GetMapInfo"] = function(id) return { mapID = id, name = W.zone.name, mapType = 3, parentMapID = 1415 } end
 A["C_Map.CanSetUserWaypointOnMap"] = function() return true end
 A["C_Map.SetUserWaypoint"] = function(p) W.waypoint = p; W.logf("world", "map pin set") end

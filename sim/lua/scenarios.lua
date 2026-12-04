@@ -459,6 +459,59 @@ add({ key = "herbs", name = "Herb node", group = "Gathering",
 		e.expect(W.itemCount(3356) > 0, "Kingsblood picked")
 	end })
 
+add({ key = "routes", name = "Herb route", group = "Gathering",
+	desc = "Herb spots known in Hillsbrad (yours and GatherMate2's): the most profitable herbs here, the best loop, and following it stop by stop.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME = SIMAPI.ns
+		local map = W.zone.mapID or 1424
+		-- 60 spots of your own (a fixed pseudo-random spread) and a few of GatherMate2's.
+		local herbs = { 2453, 3356, 3357, 3355, 2450 }
+		local seed = 7
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local list = {}
+		for i = 1, 60 do
+			list[#list + 1] = { x = 0.12 + rnd() * 0.76, y = 0.18 + rnd() * 0.64, n = 2, ids = { [herbs[i % #herbs + 1]] = 2 } }
+		end
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[map] = list
+		local function coord(x, y) return math.floor(x * 10000) * 1000000 + math.floor(y * 10000) * 100 end
+		rawset(_G, "GatherMate2", { GetNameForNode = function(_, kind, id) return ({ [401] = "Bruiseweed", [402] = "Briarthorn" })[id] end })
+		rawset(_G, "GatherMate2HerbDB", { [map] = { [coord(0.31, 0.22)] = 401, [coord(0.66, 0.74)] = 402, [coord(0.82, 0.41)] = 401 } })
+		P.mapX, P.mapY = 0.5, 0.5
+		ME.Routes:Toggle()
+		e.wait(3)
+		local plan = ME.Routes.plan
+		e.expect(plan and plan.z and #plan.z.spots >= 60, "Zone spots read (yours and GatherMate2's)")
+		e.expect(plan and plan.route and #plan.route >= 3, "A loop was built")
+		local top = plan and plan.z and plan.z.herbs[1]
+		e.expect(top and top.canPick and (top.gph or 0) > 0, "The top herb is one you can pick, with gold per hour")
+		local ordered = true
+		for i = 2, plan and plan.z and #plan.z.herbs or 0 do
+			local a, b = plan.z.herbs[i - 1], plan.z.herbs[i]
+			if a.canPick == b.canPick and (a.gph or 0) < (b.gph or 0) then ordered = false end
+			if b.canPick and not a.canPick then ordered = false end
+		end
+		e.expect(ordered, "Herbs sorted by gold per hour (ones you can pick first)")
+		ME.Routes:Announce()
+		e.expect(e.chatHas("Most profitable herbs here"), "Chat lists the most profitable herbs")
+		ME.Routes:Start()
+		e.expect(ME.Routes:Following(), "Following the route")
+		local passed0 = select(3, ME.Routes:Current()) or 0
+		for _ = 1, 4 do
+			local _, stop = ME.Routes:Current()
+			if stop then P.mapX, P.mapY = stop.x, stop.y end
+			e.wait(0.8)
+		end
+		e.expect((select(3, ME.Routes:Current()) or 0) >= passed0 + 4, "Walking to each stop moves the route on")
+		ME:Fire("HERB_LOOTED", 2453, 2)
+		e.wait(0.6)
+		e.expect((select(4, ME.Routes:Current()) or 0) == 1, "A pick on the route is counted")
+		e.expect(ME.root.herbStats and ME.root.herbStats[2453] and ME.root.herbStats[2453].qty == 2, "Herbs per pick are recorded")
+		e.wait(1)
+	end })
+
 add({ key = "dungeon", name = "Enter a dungeon", group = "Progress",
 	desc = "Zone into Shadowfang Keep: dungeon helpers, quest list and boss loot.",
 	zone = TARREN,

@@ -284,6 +284,18 @@ SIMHOST = {
 			ctx.restore();
 		}
 		const BLEND = { ADD: "lighter", MOD: "multiply", ALPHAKEY: "source-over", BLEND: "source-over", DISABLE: "source-over" };
+		function paintLine(f) {
+			const c = f[7].split(",").map(C);
+			ctx.save();
+			const clip = clipOf(f[8]);
+			if (clip) { ctx.beginPath(); ctx.rect(clip[0], clip[1], clip[2], clip[3]); ctx.clip(); }
+			ctx.globalAlpha = C(f[6]) * c[3];
+			ctx.strokeStyle = `rgb(${c[0] * 255},${c[1] * 255},${c[2] * 255})`;
+			ctx.lineWidth = Math.max(0.5, N(f[5]));
+			ctx.lineCap = "round";
+			ctx.beginPath(); ctx.moveTo(N(f[1]), N(f[2])); ctx.lineTo(N(f[3]), N(f[4])); ctx.stroke();
+			ctx.restore();
+		}
 		function paintTexture(f) {
 			const x = N(f[1]), y = N(f[2]), w = N(f[3]), h = N(f[4]), alpha = C(f[5]), kind = f[6], data = f[7], circle = f[8] === "1", clip = clipOf(f[9]);
 			withClip(clip, () => {
@@ -700,6 +712,7 @@ SIMHOST = {
 						case "T": paintTexture(f); break;
 						case "S": paintText(f); break;
 						case "D": paintCooldown(f); break;
+						case "L": paintLine(f); break;
 						case "E": paintEdit(f); break;
 					}
 				}
