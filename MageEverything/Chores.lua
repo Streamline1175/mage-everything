@@ -107,7 +107,7 @@ end
 -- page that opens next knows too. Keyed by quest ID and by title.
 local listed = {}
 local function remember(id, title, level, trivial)
-	local e = { level = ME.Plain(level), trivial = ME.Bool(trivial) or false, at = GetTime() }
+	local e = { level = ME.Plain(level), trivial = ME.Bool(trivial) or false, at = GetTime(), title = type(title) == "string" and not ME.issecret(title) and title or nil }
 	if id then listed[id] = e end
 	if type(title) == "string" then listed[title] = e end
 end
@@ -260,7 +260,77 @@ local function complete()
 	end)
 end
 
+---------------------------------------------------------------------------
+-- Polestar's auto-accept: no grey quests
+---------------------------------------------------------------------------
+-- Polestar accepts every quest its loaded guide lists at the NPC you talk
+-- to (its live step, later steps, later guides, While-you're-here pick-ups),
+-- grey ones too. With chores.polestarGrey on, its question "does the guide
+-- want this quest accepted?" (Polestar.Engine.WantsQuest("accept", id))
+-- answers no for a grey quest (or one under your "levels below" setting),
+-- so Polestar leaves it for you to click; everything else it does is as
+-- before.
+
+-- Level and grey flag of quest q from the open window (gossip, greeting),
+-- what an earlier list said, or the quest log API.
+local function offered(q)
+	local e = listed[q]
+	if e then return e.level, e.trivial end
+	local GI = G("C_GossipInfo")
+	if GI and GI.GetAvailableQuests then
+		for _, x in ipairs(ME.Try(GI.GetAvailableQuests) or {}) do
+			if x.questID == q then
+				remember(q, x.title, x.questLevel, x.isTrivial)
+				return ME.Plain(x.questLevel), ME.Bool(x.isTrivial)
+			end
+		end
+	end
+	if G("GetNumAvailableQuests") and G("GetAvailableQuestInfo") then
+		for i = 1, ME.Plain(ME.Try(GetNumAvailableQuests)) or 0 do
+			local trivial, _, _, _, id = GetAvailableQuestInfo(i)
+			if id == q then
+				local level = G("GetAvailableLevel") and ME.Plain(ME.Try(GetAvailableLevel, i))
+				remember(q, G("GetAvailableTitle") and ME.Try(GetAvailableTitle, i), level, trivial)
+				return level, ME.Bool(trivial)
+			end
+		end
+	end
+	local Q = G("C_QuestLog")
+	local trivial = Q and Q.IsQuestTrivial and ME.Bool(ME.Try(Q.IsQuestTrivial, q))
+	local level = Q and Q.GetQuestDifficultyLevel and ME.Plain(ME.Try(Q.GetQuestDifficultyLevel, q))
+	return level, trivial
+end
+
+local guarded
+local function guardPolestar()
+	if guarded then return end
+	local ps = G("Polestar")
+	local E = type(ps) == "table" and rawget(ps, "Engine")
+	if type(E) ~= "table" or type(E.WantsQuest) ~= "function" then return end
+	guarded = true
+	local wants = E.WantsQuest
+	E.WantsQuest = function(verb, q, ...)
+		local yes = wants(verb, q, ...)
+		if yes and verb == "accept" and q and q ~= 0 and db().polestarGrey and not held() then
+			local ok, level, trivial = pcall(offered, q)
+			if ok and grey(level, trivial) then
+				local e = listed[q]
+				local key = "ps:" .. q
+				if not (toldFor[key] and GetTime() - toldFor[key] < 300) then
+					toldFor[key] = GetTime()
+					ME:Print(("Polestar's guide wanted %s, but it is low level: left for you to accept by hand."):format(label(e and e.title, level)))
+				end
+				return false
+			end
+		end
+		return yes
+	end
+end
+Chores.GuardPolestar = guardPolestar
+
 function Chores:OnLogin()
+	guardPolestar()
+	ME:On("ADDON_LOADED", guardPolestar)
 	ME:On("LOOT_READY", fastLoot)
 	ME:On("LOOT_OPENED", fastLoot)
 	ME:On("LOOT_CLOSED", function() lootedAt = nil end)

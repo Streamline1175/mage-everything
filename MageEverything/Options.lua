@@ -281,6 +281,7 @@ local function define()
 	check(db.chores, "autoAccept", "Accept quests automatically", "Hold Shift while talking to an NPC to skip it. Skips repeatable, daily and grey quests: from an NPC with several quests it takes the ones worth doing and leaves the low ones, which you can still click and accept yourself.")
 	slider(db.chores, "questLowGap", "Auto-accept: also skip quests this many levels below you (0 = only grey ones)",
 		"Quests at least this many levels below you are left for you to accept by hand, like grey ones.", 0, 15, 1, "%d")
+	check(db.chores, "polestarGrey", "Polestar: do not let its guide auto-accept grey quests", "Polestar accepts every quest its guide lists, grey ones too. With this on it leaves grey quests (and ones under the levels-below setting above) for you to accept by hand; the rest of its guide is untouched.")
 	check(db.chores, "autoTurnIn", "Hand in finished quests automatically", "Never picks between several rewards for you. Hold Shift to skip.")
 	head("Getting around")
 	check(db.chores, "gossip", "Skip NPC chatter at service NPCs", "A vendor, banker, trainer, flight master or innkeeper with only that to offer opens it at once. Hold Shift to talk normally.")

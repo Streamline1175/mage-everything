@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.26.1"] = {
+		"Polestar no longer auto-accepts grey quests: its guide takes every quest it lists at an NPC, low ones too, so Mage Everything now has it leave grey quests (and ones under your levels-below setting) for you to accept by hand, with a note in chat. The rest of Polestar's guide works as before. Option: Polestar: do not let its guide auto-accept grey quests.",
+	},
 	["1.26.0"] = {
 		"Herb routes: the window draws the zone's real map (the game's own map art) with the spots and the loop on it, plus a live arrow for you that turns as you turn.",
 		"Herb routes: a guide arrow points at the next stop and turns as you turn, green when you are heading at it and red when it is behind you, with the distance and time to it. It moves on by itself when you get there or pick the herb. Click it to skip a stop, right-click to stop the route.",
