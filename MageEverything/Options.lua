@@ -241,6 +241,10 @@ local function define()
 	check(db.herbs, "gatherMate", "Herb spots: include GatherMate2's data when installed", nil)
 	check(db.routes, "hud", "Herb routes: show the route bar while following a route", "Next stop, distance, herbs picked and live gold per hour (/mage routes).")
 	check(db.routes, "worldLine", "Herb routes: draw the loop on the world map", nil)
+	slider(db.routes, "loopMinutes", "Herb routes: loop length in minutes (0 = the whole zone)",
+		"Routes cover the best area of the zone for a loop this long, so busy zones like Stranglethorn get a loop you can run, not one through every spot.", 0, 60, 5, "%d")
+	slider(db.routes, "cheapPercent", "Herb routes: leave out herbs under this % of the best herb's pick",
+		"Cheap herbs are left out of the loop (click one in the list to take it anyway). 0 takes every herb that sells.", 0, 60, 5, "%d%%")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn; click it to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
 	check(db.routes, "external", "Herb routes: also lead with TomTom, Polestar or the map pin", "Always used when the guide arrow is off.")

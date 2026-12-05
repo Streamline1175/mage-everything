@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.26.2"] = {
+		"Herb routes in crowded zones (Stranglethorn with GatherMate2's data): the loop now covers the best area of the zone for a 15-minute run instead of every spot in it, so it is one you can actually ride. It tries several dense spots, grows an area around each and keeps the one that pays best per hour. Loop length is an option (0 = the whole zone, as before).",
+		"Herb routes: cheap herbs (under 25% of what the zone's best herb brings a pick) are left out of the loop; click one in the list to take it anyway. The limit is an option.",
+		"Herb routes: spots that are not on the loop are drawn small and faint, so the map and the loop stay readable.",
+	},
 	["1.26.1"] = {
 		"Polestar no longer auto-accepts grey quests: its guide takes every quest it lists at an NPC, low ones too, so Mage Everything now has it leave grey quests (and ones under your levels-below setting) for you to accept by hand, with a note in chat. The rest of Polestar's guide works as before. Option: Polestar: do not let its guide auto-accept grey quests.",
 	},

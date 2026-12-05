@@ -5,9 +5,11 @@
 --     GatherMate2's database), most profitable first: auction price after
 --     the cut and how often it sells (TSM or Auctionator), herbs per pick,
 --     how many spots are known, and an estimated gold per hour on its own;
---   * the best loop through those spots: a nearest-neighbour tour,
---     straightened with 2-opt, then trimmed of spots that cost more time
---     than they pay, drawn on the zone's own map art (and on the world map);
+--   * the best loop: in the best area of the zone for a loop of about
+--     routes.loopMinutes (areas grown from dense, valuable spots; 0 = the
+--     whole zone), a nearest-neighbour tour straightened with 2-opt, then
+--     trimmed of spots that cost more time than they pay, drawn on the
+--     zone's own map art (and on the world map); cheap herbs are left out;
 --   * Start: a guide arrow points at the next stop and moves on by itself
 --     when you reach it or pick it (click it to skip a stop); the loop and
 --     the way to the next stop are drawn live on the minimap and on the
@@ -30,6 +32,9 @@ local DEFAULT_YIELD = 2.0     -- herbs per pick until you have picked a herb 5 t
 local DEFAULT_ACTIVE = 0.35   -- share of spots with a herb up when you pass
 local REACH = 25              -- yards: a stop counts as passed this close
 local MIN_STOPS = 3
+local AREA_RADIUS = 250       -- yards: the neighbourhood that rates a spot's area
+local AREA_SEEDS = 6          -- areas tried for the mixed loop (3 for one herb)
+local TOUR_PER_TREE = 1.3     -- a loop is about this much longer than the spanning tree
 
 ---------------------------------------------------------------------------
 -- Your own numbers: herbs per pick, how often a spot has a herb, speed
@@ -271,9 +276,70 @@ function Routes:Prune(z, route)
 	return route
 end
 
--- Best loop through the spots of these herbs (set: id -> true). Runs
--- inside a coroutine (yields now and then). Returns route, numbers.
-function Routes:Build(z, set, nearX, nearY)
+-- Areas worth a loop of about `target` seconds: up to n subsets of the
+-- spots, each grown from a dense, valuable spot (the most value within
+-- AREA_RADIUS, seeds kept apart) by adding the nearest spot until the loop
+-- through them would take about `target` seconds.
+function Routes:Areas(z, spots, target, n)
+	local f = self:Active(z.map)
+	local speed = self:Speed()
+	local pick = db().pickSeconds or 4
+	for _, a in ipairs(spots) do
+		local v = 0
+		for _, b in ipairs(spots) do
+			if math.abs(a.px - b.px) < AREA_RADIUS and math.abs(a.py - b.py) < AREA_RADIUS and dist(a, b) < AREA_RADIUS then v = v + b.ev end
+			tick()
+		end
+		a.nv = v
+	end
+	local order = {}
+	for i = 1, #spots do order[i] = i end
+	table.sort(order, function(i, j) return spots[i].nv > spots[j].nv end)
+	local seeds = {}
+	for _, i in ipairs(order) do
+		local far = true
+		for _, s in ipairs(seeds) do
+			if dist(spots[s], spots[i]) < AREA_RADIUS * 2 then far = false break end
+		end
+		if far then seeds[#seeds + 1] = i end
+		if #seeds >= n then break end
+	end
+	local areas = {}
+	for _, seed in ipairs(seeds) do
+		local inSet, attach = { [seed] = true }, {}
+		local area = { spots[seed] }
+		local tree, pp = 0, spots[seed].pp
+		for k, s in ipairs(spots) do attach[k] = dist(spots[seed], s) end
+		while #area < #spots do
+			local best, bd
+			for k = 1, #spots do
+				if not inSet[k] and (not bd or attach[k] < bd) then best, bd = k, attach[k] end
+				tick()
+			end
+			local s = spots[best]
+			local T = (tree + bd) * TOUR_PER_TREE / speed + f * (pp + s.pp) * pick
+			if T > target and #area >= MIN_STOPS then break end
+			inSet[best] = true
+			area[#area + 1] = s
+			tree, pp = tree + bd, pp + s.pp
+			for k, o in ipairs(spots) do
+				if not inSet[k] then
+					local d = dist(s, o)
+					if d < attach[k] then attach[k] = d end
+				end
+				tick()
+			end
+		end
+		areas[#areas + 1] = area
+	end
+	return areas
+end
+
+-- Best loop through the spots of these herbs (set: id -> true). With a
+-- loop length set (routes.loopMinutes), the best area of the zone for a loop
+-- that long, else the whole zone. Runs inside a coroutine (yields now and
+-- then). Returns route, numbers.
+function Routes:Build(z, set, nearX, nearY, seeds)
 	local spots = {}
 	for _, s in ipairs(z.spots) do
 		local ev, pp = spotValue(z, s, set)
@@ -282,18 +348,25 @@ function Routes:Build(z, set, nearX, nearY)
 		end
 	end
 	if #spots == 0 then return {}, 0, 0, 0, 0 end
-	local start = 1
-	if nearX then
-		local here, bestD = { px = nearX * z.w, py = nearY * z.h }, math.huge
-		for i, s in ipairs(spots) do
-			local d = dist(here, s)
-			if d < bestD then start, bestD = i, d end
+	local target = (db().loopMinutes or 15) * 60
+	local candidates = { spots }
+	if target > 0 and #spots > 12 then candidates = self:Areas(z, spots, target, seeds or AREA_SEEDS) end
+	local best
+	for _, area in ipairs(candidates) do
+		local start = 1
+		if nearX then
+			local here, bestD = { px = nearX * z.w, py = nearY * z.h }, math.huge
+			for i, s in ipairs(area) do
+				local d = dist(here, s)
+				if d < bestD then start, bestD = i, d end
+			end
 		end
+		local route = twoOpt(nearestNeighbour(area, start))
+		route = twoOpt(self:Prune(z, route))
+		local L, T, copper, gph = self:Measure(z, route)
+		if not best or gph > best[5] then best = { route, L, T, copper, gph } end
 	end
-	local route = twoOpt(nearestNeighbour(spots, start))
-	route = twoOpt(self:Prune(z, route))
-	local L, T, copper, gph = self:Measure(z, route)
-	return route, L, T, copper, gph
+	return best[1], best[2], best[3], best[4], best[5]
 end
 
 ---------------------------------------------------------------------------
@@ -333,7 +406,7 @@ function Routes:Plan(map)
 		-- Each herb on its own.
 		for _, row in ipairs(z.herbs) do
 			if row.canPick and row.perPick > 0 then
-				local _, _, _, _, gph = self:Build(z, { [row.id] = true }, px, py)
+				local _, _, _, _, gph = self:Build(z, { [row.id] = true }, px, py, 3)
 				row.gph = gph
 			end
 		end
@@ -342,11 +415,11 @@ function Routes:Plan(map)
 			if (a.gph or 0) ~= (b.gph or 0) then return (a.gph or 0) > (b.gph or 0) end
 			return a.perPick > b.perPick
 		end)
-		-- The mix: every herb you can pick and that sells, unless unticked.
-		local skip = db().skip[map] or {}
+		-- The mix: every herb you can pick and that sells, unless unticked or
+		-- cheap (under routes.cheapPercent of the best herb's pick, unless ticked).
 		local set = {}
 		for _, row in ipairs(z.herbs) do
-			if row.canPick and row.perPick > 0 and not skip[row.id] then set[row.id] = true end
+			if self:Included(z, row) then set[row.id] = true end
 		end
 		plan.set = set
 		plan.route, plan.L, plan.T, plan.copper, plan.gph = self:Build(z, set, px, py)
@@ -354,6 +427,26 @@ function Routes:Plan(map)
 		self:Refresh()
 		self:RefreshWorld()
 	end)
+end
+
+-- Whether a herb is cheap here: under routes.cheapPercent of what the best
+-- herb you can pick brings a pick.
+function Routes:Cheap(z, row)
+	local top = 0
+	for _, r in ipairs(z.herbs) do
+		if r.canPick and r.perPick > top then top = r.perPick end
+	end
+	return row.perPick < top * (db().cheapPercent or 25) / 100
+end
+
+-- Whether a herb goes in the mixed loop: one you can pick that sells, not
+-- left out by you, and not cheap unless you took it.
+function Routes:Included(z, row)
+	if not (row.canPick and row.perPick > 0) then return false end
+	local skip = db().skip[z.map] or {}
+	local take = db().take[z.map] or {}
+	if skip[row.id] then return false end
+	return take[row.id] or not self:Cheap(z, row)
 end
 
 -- The most profitable herbs here, best first: { {name, gph, perPick} } (for chat).
@@ -530,10 +623,17 @@ local function buildRow(i)
 	r.sub:SetJustifyH("RIGHT")
 	r:SetScript("OnClick", function(self)
 		local p = Routes.plan
-		if not (p and p.map and self.id) then return end
-		local skip = db().skip
-		skip[p.map] = skip[p.map] or {}
-		skip[p.map][self.id] = not skip[p.map][self.id] or nil
+		if not (p and p.map and p.z and self.row) then return end
+		local d = db()
+		d.skip[p.map] = d.skip[p.map] or {}
+		d.take[p.map] = d.take[p.map] or {}
+		local id = self.row.id
+		if Routes:Included(p.z, self.row) then
+			d.skip[p.map][id], d.take[p.map][id] = true, nil
+		else
+			d.skip[p.map][id] = nil
+			if Routes:Cheap(p.z, self.row) then d.take[p.map][id] = true end
+		end
 		Routes:Plan(p.map)
 	end)
 	r:SetScript("OnEnter", function(self)
@@ -548,6 +648,10 @@ local function buildRow(i)
 		GameTooltip:AddDoubleLine("Herbs per pick", ("%.1f%s"):format(row.yield, row.ownYield and "" or " (assumed)"), 1, 1, 1, 1, 1, 1)
 		GameTooltip:AddDoubleLine("Spots known here", ("%d"):format(row.spots + 0.5), 1, 1, 1, 1, 1, 1)
 		GameTooltip:AddDoubleLine("Skill needed", ("%d"):format(row.req), 1, 1, 1, 1, 1, 1)
+		local p = Routes.plan
+		if p and p.z and row.canPick and not Routes:Included(p.z, row) and Routes:Cheap(p.z, row) and not (db().skip[p.map] or {})[row.id] then
+			GameTooltip:AddLine(("Left out: it brings under %d%% of what the best herb here does a pick."):format(db().cheapPercent or 25), 1, 0.6, 0.3, true)
+		end
 		GameTooltip:AddLine("Click to leave it out of the route, or take it back.", 0.5, 1, 0.55, true)
 		GameTooltip:Show()
 	end)
@@ -707,8 +811,8 @@ local function drawMap(p)
 		for id, pr in pairs(s.probs) do if not bp or pr > bp then best, bp = id, pr end end
 		local row = z.byId[best]
 		local on = inRoute[s.x .. ":" .. s.y]
-		d:SetSize(on and 7 or 4, on and 7 or 4)
-		if row and row.r then d:SetVertexColor(row.r, row.g, row.b, on and 1 or 0.5) else d:SetVertexColor(0.6, 0.6, 0.6, 0.5) end
+		d:SetSize(on and 7 or 3, on and 7 or 3)
+		if row and row.r then d:SetVertexColor(row.r, row.g, row.b, on and 1 or 0.3) else d:SetVertexColor(0.6, 0.6, 0.6, 0.3) end
 		d:ClearAllPoints()
 		local mx, my = mapPoint(s.x, s.y)
 		d:SetPoint("CENTER", map.canvas, "TOPLEFT", mx, my)
@@ -793,7 +897,8 @@ function Routes:Refresh()
 	elseif p.busy then
 		win.summary:SetText("Working out the best route...")
 	elseif p.route and #p.route > 0 then
-		win.summary:SetText(("Best loop: %d stops, %.1f km, %s  -  about %s"):format(#p.route, p.L / 1094, minutes(p.T), perHour(p.gph)))
+		win.summary:SetText(("%s: %d stops, %.1f km, %s  -  about %s"):format((db().loopMinutes or 15) > 0 and "Best area loop" or "Best loop",
+			#p.route, p.L / 1094, minutes(p.T), perHour(p.gph)))
 	elseif z and #z.spots > 0 then
 		win.summary:SetText("No herb here you can pick and sell yet.")
 	else
@@ -803,7 +908,8 @@ function Routes:Refresh()
 		local f, ownF = self:Active(z.map)
 		local speed, how = self:Speed()
 		local src = #ME.Value:Sources() > 0 and table.concat(ME.Value:Sources(), "/") .. " prices" or "vendor prices only (install TSM or Auctionator for auction prices)"
-		win.note:SetText(("Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick."):format(src, f * 100 + 0.5,
+		local loop = (db().loopMinutes or 15) > 0 and ("the best %d-min area"):format(db().loopMinutes) or "the whole zone"
+		win.note:SetText(("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick."):format(loop, src, f * 100 + 0.5,
 			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4))
 	else
 		win.note:SetText("")
@@ -821,7 +927,7 @@ function Routes:Refresh()
 				r.name:SetText(row.name)
 				if row.r then r.name:SetTextColor(row.r, row.g, row.b) end
 				r.info:SetText(("%s each  x%.1f  -  %d spots"):format(money(row.cash), row.yield, row.spots + 0.5))
-				local included = row.canPick and row.perPick > 0 and not skip[row.id]
+				local included = self:Included(z, row)
 				r.check:SetTexture(included and "Interface\\Buttons\\UI-CheckBox-Check" or "Interface\\Buttons\\UI-CheckBox-Up")
 				r.check:SetAlpha(row.canPick and 1 or 0.3)
 				if not row.canPick then
@@ -1159,15 +1265,24 @@ function Routes:RefreshWorld()
 	end
 end
 
+local builtWith
 function Routes:ApplySettings()
 	self:RefreshHUD()
 	self:RefreshMinimap()
+	-- A new loop length or cheap-herb limit: work the route out again.
+	local key = (db().loopMinutes or 15) .. ":" .. (db().cheapPercent or 25)
+	if builtWith and builtWith ~= key then
+		if win and win:IsShown() then self:Plan() elseif self.plan and not follow then self.plan = nil end
+	end
+	builtWith = key
 	self:RefreshWorld()
 end
 
 function Routes:OnLogin()
 	local d = db()
+	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25)
 	d.skip = d.skip or {}
+	d.take = d.take or {}
 	ME:Listen("HERB_LOOTED", onHerb)
 	C_Timer.NewTicker(0.25, followTick)
 	C_Timer.NewTicker(0.1, liveTick)

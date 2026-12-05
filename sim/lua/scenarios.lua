@@ -547,6 +547,46 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.wait(1)
 	end })
 
+add({ key = "routesdense", name = "Herb route in a crowded zone", group = "Gathering",
+	desc = "680 herb spots across the zone (like Stranglethorn with GatherMate2_Data): the loop covers the best area for a 15-minute run, and cheap herbs are left out.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME = SIMAPI.ns
+		local map = W.zone.mapID or 1424
+		local herbs = { 2453, 3356, 3357, 3355, 2450, 2449 }
+		local seed = 11
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local list = {}
+		for i = 1, 680 do
+			list[#list + 1] = { x = 0.05 + rnd() * 0.9, y = 0.05 + rnd() * 0.9, n = 1, ids = { [herbs[i % #herbs + 1]] = 1 } }
+		end
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[map] = list
+		rawset(_G, "GatherMate2HerbDB", nil)
+		P.mapX, P.mapY = 0.5, 0.5
+		ME.db.routes.cheapPercent = 90 -- the test prices are close together: Earthroot counts as cheap
+		local t0 = os.clock()
+		ME.Routes:Toggle()
+		local plan
+		for _ = 1, 40 do
+			e.wait(0.5)
+			plan = ME.Routes.plan
+			if plan and plan.route and not plan.busy then break end
+		end
+		e.expect(plan and plan.route and not plan.busy, "The route is worked out")
+		e.expect(plan and plan.T and plan.T <= 16 * 60, ("The loop runs about 15 minutes, not the whole zone (%s s, %d stops)"):format(plan and plan.T and math.floor(plan.T) or "?", plan and plan.route and #plan.route or 0))
+		e.expect(plan and plan.route and #plan.route < 300, "The loop keeps to one area")
+		local cheapOut = false
+		for _, row in ipairs(plan and plan.z and plan.z.herbs or {}) do
+			if row.canPick and row.perPick > 0 and ME.Routes:Cheap(plan.z, row) and not plan.set[row.id] then cheapOut = true end
+		end
+		e.expect(cheapOut, "A cheap herb is left out of the loop")
+		print(("routesdense: built in %.2f s cpu"):format(os.clock() - t0))
+		ME.db.routes.cheapPercent = 25
+		e.wait(1)
+	end })
+
 add({ key = "alerts", name = "Long alert banners", group = "Progress",
 	desc = "Pace and record banners with long text: they wrap inside a fixed width and stack without overlapping.",
 	zone = TARREN,
