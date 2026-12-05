@@ -78,6 +78,15 @@ for it in game['items'].values():
         fids.add(str(it['icon']))
 for extra in ['134400', '136243', '136246', '133784', '134414', '132369']:
     fids.add(extra)
+# Zone map tiles (C_Map.GetMapArtLayerTextures) for the zones the scenarios use.
+MAP_ZONES = ['1424', '1418']
+map_tiles = set()
+mp = os.path.join(SIM, 'data', 'mapart.json')
+if os.path.exists(mp):
+    for z in MAP_ZONES:
+        for t in json.load(open(mp)).get(z, {}).get('tiles', []):
+            map_tiles.add(str(t))
+fids |= map_tiles
 
 def fid_of(path):
     for ext in ('.blp', '.tga', '.png', ''):
@@ -178,7 +187,10 @@ for key, (kind, ref) in want.items():
         im = load(local=ref)
     elif kind == 'fid':
         im = img_fid(ref)
-        if im is not None and (key.startswith('fid:') or key.startswith('interface/icons/')) and im.size[0] > 64:
+        if im is not None and key[4:] in map_tiles:
+            if im.size[0] > 128:
+                im = im.resize((128, max(1, im.size[1] * 128 // im.size[0])), Image.LANCZOS)
+        elif im is not None and (key.startswith('fid:') or key.startswith('interface/icons/')) and im.size[0] > 64:
             im = im.resize((64, 64), Image.LANCZOS)
     else:
         a = ATLAS[ref]

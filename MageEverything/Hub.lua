@@ -203,7 +203,8 @@ function MageEverything_Bind(what)
 	elseif what == "plates" then ME.PlateEditor:Toggle()
 	elseif what == "portals" then ME.Portals:Toggle()
 	elseif what == "herbs" then ME.Herbs:Toggle()
-	elseif what == "lock" then ME:SetLocked(not ME.db.locked) end
+	elseif what == "lock" then ME:SetLocked(not ME.db.locked)
+	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end end
 end
 
 BINDING_NAME_MAGEEVERYTHING_MENU = "Quick menu"
@@ -213,6 +214,7 @@ BINDING_NAME_MAGEEVERYTHING_PLATES = "Nameplate editor"
 BINDING_NAME_MAGEEVERYTHING_PORTALS = "Portal menu"
 BINDING_NAME_MAGEEVERYTHING_HERBS = "Herbalism tracker"
 BINDING_NAME_MAGEEVERYTHING_LOCK = "Unlock / lock the frames"
+BINDING_NAME_MAGEEVERYTHING_BAGSFULL = "Bags full: destroy the item offered"
 
 function Hub:OnLogin()
 	self:ApplySettings()

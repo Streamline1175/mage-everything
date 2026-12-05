@@ -22,4 +22,7 @@
 	<Binding name="MAGEEVERYTHING_LOCK" category="ADDONS">
 		MageEverything_Bind("lock")
 	</Binding>
+	<Binding name="MAGEEVERYTHING_BAGSFULL" category="ADDONS">
+		MageEverything_Bind("bagsfull")
+	</Binding>
 </Bindings>

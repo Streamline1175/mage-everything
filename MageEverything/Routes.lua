@@ -7,9 +7,14 @@
 --     how many spots are known, and an estimated gold per hour on its own;
 --   * the best loop through those spots: a nearest-neighbour tour,
 --     straightened with 2-opt, then trimmed of spots that cost more time
---     than they pay, drawn on a small map of the zone (and on the world map);
---   * Start: the arrow (TomTom, Polestar or the game's map pin) leads you
---     from stop to stop; a small bar shows the next stop and live gold/hour.
+--     than they pay, drawn on the zone's own map art (and on the world map);
+--   * Start: a guide arrow points at the next stop and moves on by itself
+--     when you reach it or pick it (click it to skip a stop); the loop and
+--     the way to the next stop are drawn live on the minimap and on the
+--     window's map; a small bar shows the next stop and live gold/hour.
+--     TomTom or Polestar can lead instead (an option).
+--
+-- The arrow points straight at the stop: it does not path around cliffs.
 --
 -- Gold per hour is an estimate: it assumes a share of the spots has a herb
 -- up when you pass (35% until your own runs say otherwise), a few seconds
@@ -374,9 +379,33 @@ local function stopName(s)
 end
 
 local function pointAt(i)
+	-- TomTom, Polestar or the map pin, when asked for (or the guide arrow is off).
+	if not (db().external or not db().arrow) then return end
 	local s = follow.route[i]
 	local ok = ME.Providers:Waypoint(follow.map, s.x, s.y, ("Route %d/%d: %s"):format(i, #follow.route, stopName(s)))
 	follow.arrow = ok
+end
+
+-- On to the next stop; `passed` when you reached this one (it counts
+-- towards how often a spot has a herb up).
+local function advance(passed)
+	if passed then
+		follow.passed = follow.passed + 1
+		local c = calib()
+		c[follow.map] = c[follow.map] or { passed = 0, found = 0 }
+		c[follow.map].passed = c[follow.map].passed + 1
+	end
+	follow.idx = follow.idx % #follow.route + 1
+	if follow.idx == 1 then follow.loops = follow.loops + 1 end
+	follow.dist = nil
+	pointAt(follow.idx)
+end
+
+-- Yards from you to a stop of the route being followed (nil when elsewhere).
+local function yardsTo(s)
+	local map, x, y = ME.HerbMap.Here()
+	if not follow or map ~= follow.map then return nil end
+	return dist({ px = x * follow.w, py = y * follow.h }, s), x, y
 end
 
 function Routes:Start()
@@ -393,7 +422,7 @@ function Routes:Start()
 	end
 	follow = { map = map, route = p.route, idx = idx, passed = 0, found = 0, loops = 0, started = GetTime(), earned = 0, w = w, h = h }
 	pointAt(idx)
-	ME:Print(("Herb route started: %d stops, about %s a loop. The arrow leads to each stop."):format(#p.route, minutes(p.T)))
+	ME:Print(("Herb route started: %d stops, about %s a loop. Follow the arrow; click it to skip a stop, right-click to stop."):format(#p.route, minutes(p.T)))
 	self:RefreshHUD()
 	self:Refresh()
 end
@@ -405,6 +434,12 @@ function Routes:Stop()
 	follow = nil
 	self:RefreshHUD()
 	self:Refresh()
+end
+
+function Routes:Skip()
+	if not follow then return end
+	advance(false)
+	self:RefreshHUD()
 end
 
 function Routes:Following() return follow ~= nil end
@@ -422,15 +457,7 @@ local function followTick()
 	local s = follow.route[follow.idx]
 	local d = dist({ px = x * follow.w, py = y * follow.h }, s)
 	follow.dist = d
-	if d <= REACH then
-		follow.passed = follow.passed + 1
-		local c = calib()
-		c[map] = c[map] or { passed = 0, found = 0 }
-		c[map].passed = c[map].passed + 1
-		follow.idx = follow.idx % #follow.route + 1
-		if follow.idx == 1 then follow.loops = follow.loops + 1 end
-		pointAt(follow.idx)
-	end
+	if d <= REACH then advance(true) end
 	Routes:RefreshHUD()
 end
 
@@ -446,6 +473,9 @@ local function onHerb(id, qty)
 		c[follow.map] = c[follow.map] or { passed = 0, found = 0 }
 		c[follow.map].found = c[follow.map].found + 1
 		follow.earned = follow.earned + (Routes:Price(id)) * (qty or 1)
+		-- Picked at the stop (spots from other sources sit a little off): on you go.
+		local d = yardsTo(follow.route[follow.idx])
+		if d and d <= 45 then advance(true) Routes:RefreshHUD() end
 	end
 end
 
@@ -453,8 +483,9 @@ end
 -- Window
 ---------------------------------------------------------------------------
 local win, map, rows = nil, nil, {}
-local W, MAPW, MAPH, ROW = 420, 396, 230, 30
-local dots, lines = {}, {}
+local W, MAPW, MAPH, ROW = 460, 436, 290, 30
+local dots, lines, shades = {}, {}, {}
+local view = { w = MAPW, h = MAPH } -- the zone's drawn size inside the map box
 
 local function fs(parent, size, r, g, b)
 	local t = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -535,7 +566,7 @@ local function build()
 	local w = FX.Window(win, { title = "Herb routes", subtitle = true, icon = "Interface\\Icons\\INV_Misc_Flower_02", header = 40, accent = { 0.35, 0.8, 0.45 } })
 	win.w = w
 
-	-- Zone map with the spots and the loop.
+	-- Zone map (the client's own map art) with the spots, the loop and you.
 	map = CreateFrame("Frame", nil, win)
 	map:SetSize(MAPW, MAPH)
 	map:SetPoint("TOP", win, "TOP", 0, -50)
@@ -543,10 +574,21 @@ local function build()
 	bg:SetAllPoints()
 	bg:SetColorTexture(0.05, 0.08, 0.06, 0.85)
 	FX.Border(map, 1, 0.35, 0.8, 0.45, 0.3)
-	map.me = map:CreateTexture(nil, "OVERLAY", nil, 2)
-	map.me:SetSize(9, 9)
-	map.me:SetTexture(FX.WHITE)
-	map.me:SetVertexColor(1, 1, 1)
+	map.canvas = CreateFrame("Frame", nil, map)
+	map.canvas:SetPoint("CENTER")
+	map.canvas:SetSize(MAPW, MAPH)
+	if map.canvas.SetClipsChildren then map.canvas:SetClipsChildren(true) end
+	map.tiles = {}
+	map.leg = map.canvas:CreateLine(nil, "OVERLAY", nil, 1)
+	map.leg:SetThickness(3)
+	map.leg:SetColorTexture(0.45, 1, 0.55, 0.95)
+	map.next = map.canvas:CreateTexture(nil, "OVERLAY", nil, 2)
+	map.next:SetSize(16, 16)
+	FX.SetAtlasOr(map.next, "plunderstorm-waypoint-ring", FX.WHITE)
+	map.next:SetVertexColor(0.45, 1, 0.55, 1)
+	map.me = map.canvas:CreateTexture(nil, "OVERLAY", nil, 3)
+	map.me:SetSize(20, 20)
+	map.me:SetTexture("Interface\\Minimap\\MinimapArrow")
 	map.empty = fs(map, 12, 0.75, 0.75, 0.75)
 	map.empty:SetPoint("CENTER")
 	map.empty:SetWidth(MAPW - 40)
@@ -580,27 +622,84 @@ local function build()
 	win:Hide()
 end
 
--- Map coordinates (0-1) to a point on the small map, keeping the zone's shape.
-local function mapPoint(z, x, y)
-	local aspect = z.w / z.h
-	local mw, mh = MAPW - 16, MAPH - 16
+-- The zone's map art: the client's tiles for this map (nil when the API is
+-- missing or the map has none), as { w, h, tw, th, cols, tiles }.
+local function mapArt(m)
+	local C = G("C_Map")
+	if not (C and C.GetMapArtLayers and C.GetMapArtLayerTextures) then return nil end
+	local layers = ME.Try(C.GetMapArtLayers, m)
+	local L = type(layers) == "table" and layers[1]
+	if type(L) ~= "table" then return nil end
+	local w, h = ME.Plain(L.layerWidth), ME.Plain(L.layerHeight)
+	local tw, th = ME.Plain(L.tileWidth), ME.Plain(L.tileHeight)
+	if not (w and h and tw and th) or w <= 0 or h <= 0 or tw <= 0 or th <= 0 then return nil end
+	local tiles = ME.Try(C.GetMapArtLayerTextures, m, 1)
+	if type(tiles) ~= "table" or #tiles == 0 then return nil end
+	return { w = w, h = h, tw = tw, th = th, cols = math.ceil(w / tw), tiles = tiles }
+end
+
+-- Sizes the map to the zone's shape and lays its art tiles out (once per zone).
+local function layoutMap(z)
+	if map.laidOut == z.map then return end
+	map.laidOut = z.map
+	local art = mapArt(z.map)
+	local aspect = art and art.w / art.h or z.w / z.h
+	local pad = art and 0 or 8
+	local mw, mh = MAPW - 2 * pad, MAPH - 2 * pad
 	if mw / mh > aspect then mw = mh * aspect else mh = mw / aspect end
-	local ox, oy = (MAPW - mw) / 2, (MAPH - mh) / 2
-	return ox + x * mw, -(oy + y * mh)
+	view.w, view.h = mw, mh
+	map.canvas:SetSize(mw, mh)
+	for _, t in ipairs(map.tiles) do t:Hide() end
+	map.hasArt = art ~= nil
+	if not art then return end
+	local k = mw / art.w
+	for i, file in ipairs(art.tiles) do
+		local col, row = (i - 1) % art.cols, math.floor((i - 1) / art.cols)
+		local x0, y0 = col * art.tw, row * art.th
+		-- Tiles run past the map's edge: draw only the part inside it.
+		local vw, vh = math.min(art.tw, art.w - x0), math.min(art.th, art.h - y0)
+		if vw > 0 and vh > 0 then
+			local t = map.tiles[i]
+			if not t then
+				t = map.canvas:CreateTexture(nil, "BACKGROUND", nil, 1)
+				map.tiles[i] = t
+			end
+			t:SetTexture(file)
+			t:SetTexCoord(0, vw / art.tw, 0, vh / art.th)
+			t:SetSize(vw * k, vh * k)
+			t:ClearAllPoints()
+			t:SetPoint("TOPLEFT", map.canvas, "TOPLEFT", x0 * k, -y0 * k)
+			t:SetVertexColor(0.8, 0.8, 0.8)
+			t:Show()
+		end
+	end
+end
+
+-- Map coordinates (0-1) to a point on the window's map.
+local function mapPoint(x, y)
+	return x * view.w, -y * view.h
 end
 
 local function drawMap(p)
 	for _, d in ipairs(dots) do d:Hide() end
 	for _, l in ipairs(lines) do l:Hide() end
+	for _, l in ipairs(shades) do l:Hide() end
 	map.me:Hide()
-	if not (p and p.z) then return end
+	map.next:Hide()
+	map.leg:Hide()
+	if not (p and p.z) then
+		for _, t in ipairs(map.tiles) do t:Hide() end
+		map.laidOut = nil
+		return
+	end
 	local z = p.z
+	layoutMap(z)
 	local inRoute = {}
 	for _, s in ipairs(p.route or {}) do inRoute[s.x .. ":" .. s.y] = true end
 	for i, s in ipairs(z.spots) do
 		local d = dots[i]
 		if not d then
-			d = map:CreateTexture(nil, "ARTWORK")
+			d = map.canvas:CreateTexture(nil, "ARTWORK", nil, 2)
 			d:SetTexture(FX.WHITE)
 			dots[i] = d
 		end
@@ -608,36 +707,67 @@ local function drawMap(p)
 		for id, pr in pairs(s.probs) do if not bp or pr > bp then best, bp = id, pr end end
 		local row = z.byId[best]
 		local on = inRoute[s.x .. ":" .. s.y]
-		d:SetSize(on and 6 or 4, on and 6 or 4)
-		if row and row.r then d:SetVertexColor(row.r, row.g, row.b, on and 1 or 0.35) else d:SetVertexColor(0.5, 0.5, 0.5, 0.35) end
+		d:SetSize(on and 7 or 4, on and 7 or 4)
+		if row and row.r then d:SetVertexColor(row.r, row.g, row.b, on and 1 or 0.5) else d:SetVertexColor(0.6, 0.6, 0.6, 0.5) end
 		d:ClearAllPoints()
-		local mx, my = mapPoint(z, s.x, s.y)
-		d:SetPoint("CENTER", map, "TOPLEFT", mx, my)
+		local mx, my = mapPoint(s.x, s.y)
+		d:SetPoint("CENTER", map.canvas, "TOPLEFT", mx, my)
 		d:Show()
 	end
 	local route = p.route or {}
 	local n = #route
 	for i = 1, (n >= 2) and n or 0 do
 		local a, b = route[i], route[i % n + 1]
-		local l = lines[i]
+		local l, sh = lines[i], shades[i]
 		if not l then
-			l = map:CreateLine(nil, "ARTWORK", nil, -1)
-			l:SetThickness(2)
+			-- A dark line under each so the loop reads on the map art.
+			sh = map.canvas:CreateLine(nil, "ARTWORK", nil, 0)
+			sh:SetThickness(5)
+			sh:SetColorTexture(0, 0, 0, 0.55)
+			shades[i] = sh
+			l = map.canvas:CreateLine(nil, "ARTWORK", nil, 1)
+			l:SetThickness(2.5)
 			lines[i] = l
 		end
-		local ax, ay = mapPoint(z, a.x, a.y)
-		local bx, by = mapPoint(z, b.x, b.y)
-		l:SetStartPoint("TOPLEFT", map, ax, ay)
-		l:SetEndPoint("TOPLEFT", map, bx, by)
-		l:SetColorTexture(1, 0.82, 0.25, 0.75)
+		local ax, ay = mapPoint(a.x, a.y)
+		local bx, by = mapPoint(b.x, b.y)
+		for _, x in ipairs({ sh, l }) do
+			x:SetStartPoint("TOPLEFT", map.canvas, ax, ay)
+			x:SetEndPoint("TOPLEFT", map.canvas, bx, by)
+		end
+		l:SetColorTexture(1, 0.82, 0.25, 0.9)
+		sh:Show()
 		l:Show()
 	end
+	Routes:UpdateLiveMap()
+end
+
+-- You, your facing and the way to the next stop, on the window's map (10 a second).
+function Routes:UpdateLiveMap()
+	if not (win and win:IsShown()) then return end
+	local p = self.plan
+	local z = p and p.z
+	if not z then return end
 	local m, x, y = ME.HerbMap.Here()
-	if m == z.map then
-		local mx, my = mapPoint(z, x, y)
-		map.me:ClearAllPoints()
-		map.me:SetPoint("CENTER", map, "TOPLEFT", mx, my)
-		map.me:Show()
+	if m ~= z.map then map.me:Hide() map.leg:Hide() map.next:Hide() return end
+	local mx, my = mapPoint(x, y)
+	map.me:ClearAllPoints()
+	map.me:SetPoint("CENTER", map.canvas, "TOPLEFT", mx, my)
+	local facing = G("GetPlayerFacing") and ME.Plain(GetPlayerFacing())
+	map.me:SetRotation(facing or 0)
+	map.me:Show()
+	if follow and follow.map == z.map then
+		local s = follow.route[follow.idx]
+		local sx, sy = mapPoint(s.x, s.y)
+		map.next:ClearAllPoints()
+		map.next:SetPoint("CENTER", map.canvas, "TOPLEFT", sx, sy)
+		map.next:Show()
+		map.leg:SetStartPoint("TOPLEFT", map.canvas, mx, my)
+		map.leg:SetEndPoint("TOPLEFT", map.canvas, sx, sy)
+		map.leg:Show()
+	else
+		map.next:Hide()
+		map.leg:Hide()
 	end
 end
 
@@ -740,6 +870,7 @@ end
 ---------------------------------------------------------------------------
 local hud
 function Routes:RefreshHUD()
+	self:RefreshArrow()
 	if not follow or not db().hud then if hud then hud:Hide() end return end
 	if not hud then
 		hud = CreateFrame("Button", "MageEverythingRouteBar", UIParent)
@@ -764,6 +895,241 @@ function Routes:RefreshHUD()
 	local mins = math.max(1 / 60, (GetTime() - follow.started) / 60)
 	hud.sub:SetText(("Loop %d  -  %d picked  -  %s (%s/h)"):format(follow.loops + 1, follow.found, money(follow.earned), money(follow.earned / mins * 60)))
 	hud:Show()
+end
+
+---------------------------------------------------------------------------
+-- Guide arrow: points at the next stop, turning as you turn
+---------------------------------------------------------------------------
+local arrow
+-- The arrow drawn with lines (shaft and head, pointing up, from its centre),
+-- so it stays sharp at any size.
+local SHAPE = { { 0, 24, 0, -20 }, { 0, 24, -15, 7 }, { 0, 24, 15, 7 } }
+
+local function buildArrow()
+	arrow = CreateFrame("Button", "MageEverythingRouteArrow", UIParent)
+	arrow:SetSize(170, 108)
+	ME:MakeMovable(arrow, "routearrow", "Herb route arrow", "TOP", 0, -260)
+	arrow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	arrow.pad = CreateFrame("Frame", nil, arrow)
+	arrow.pad:SetSize(64, 64)
+	arrow.pad:SetPoint("TOP", 0, -2)
+	arrow.back, arrow.front = {}, {}
+	for i = 1, #SHAPE do
+		local b = arrow.pad:CreateLine(nil, "ARTWORK")
+		b:SetThickness(10)
+		b:SetColorTexture(0, 0, 0, 0.65)
+		arrow.back[i] = b
+		local f = arrow.pad:CreateLine(nil, "OVERLAY")
+		f:SetThickness(5)
+		arrow.front[i] = f
+	end
+	arrow.dist = fs(arrow, 15, 1, 1, 1)
+	arrow.dist:SetPoint("TOP", arrow.pad, "BOTTOM", 0, -2)
+	arrow.dist:SetWidth(170)
+	arrow.dist:SetJustifyH("CENTER")
+	arrow.what = fs(arrow, 10, 0.85, 0.85, 0.85)
+	arrow.what:SetPoint("TOP", arrow.dist, "BOTTOM", 0, -2)
+	arrow.what:SetWidth(170)
+	arrow.what:SetJustifyH("CENTER")
+	arrow:SetScript("OnClick", function(_, button)
+		if button == "RightButton" then Routes:Stop() else Routes:Skip() end
+	end)
+	arrow:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Herb route arrow")
+		GameTooltip:AddLine("Points straight at the next stop; it moves on when you get there or pick the herb.", 1, 1, 1, true)
+		GameTooltip:AddLine("Click: skip this stop.  Right-click: stop the route.", 0.5, 1, 0.55, true)
+		GameTooltip:Show()
+	end)
+	arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	arrow:SetScript("OnUpdate", function() Routes:UpdateArrow() end)
+end
+
+-- Green when you are heading at the stop, yellow when it is to the side,
+-- red when it is behind you.
+local function arrowColour(off)
+	if off < 0.5 then return 0.35 + 1.3 * off, 1, 0.4 - 0.4 * off end
+	return 1, 1 - 1.2 * (off - 0.5), 0.2
+end
+
+function Routes:UpdateArrow()
+	if not (arrow and arrow:IsShown() and follow) then return end
+	local s = follow.route[follow.idx]
+	local d, x, y = yardsTo(s)
+	if not d then
+		for i = 1, #SHAPE do arrow.back[i]:Hide() arrow.front[i]:Hide() end
+		arrow.dist:SetText("Paused")
+		arrow.what:SetText("Back to the route's zone to go on")
+		return
+	end
+	local east, north = (s.x - x) * follow.w, -(s.y - y) * follow.h
+	-- Bearing to the stop, counter-clockwise from north (as GetPlayerFacing).
+	local bearing = math.atan2(-east, north)
+	local facing = G("GetPlayerFacing") and ME.Plain(GetPlayerFacing())
+	local rel = bearing - (facing or 0)
+	local r, g, b = 0.75, 0.75, 0.75 -- no facing (some places hide it): the arrow is north-up, grey
+	if facing then
+		local off = math.abs((rel + math.pi) % (2 * math.pi) - math.pi) / math.pi
+		r, g, b = arrowColour(off)
+	end
+	local c, sn = math.cos(rel), math.sin(rel)
+	for i, seg in ipairs(SHAPE) do
+		local x1, y1 = seg[1] * c - seg[2] * sn, seg[1] * sn + seg[2] * c
+		local x2, y2 = seg[3] * c - seg[4] * sn, seg[3] * sn + seg[4] * c
+		local bk, fr = arrow.back[i], arrow.front[i]
+		bk:SetStartPoint("CENTER", arrow.pad, x1, y1)
+		bk:SetEndPoint("CENTER", arrow.pad, x2, y2)
+		fr:SetStartPoint("CENTER", arrow.pad, x1, y1)
+		fr:SetEndPoint("CENTER", arrow.pad, x2, y2)
+		bk:Show()
+		fr:Show()
+		arrow.front[i]:SetColorTexture(r, g, b, 1)
+	end
+	local speed = self:Speed()
+	arrow.dist:SetText(d <= REACH and "Here" or ("%d yd  -  %s"):format(d + 0.5, minutes(d / speed)))
+	arrow.dist:SetTextColor(r, g, b)
+	arrow.what:SetText(("Stop %d/%d: %s"):format(follow.idx, #follow.route, stopName(s)))
+end
+
+function Routes:RefreshArrow()
+	if not follow or not db().arrow then if arrow then arrow:Hide() end return end
+	if not arrow then buildArrow() end
+	arrow:Show()
+	self:UpdateArrow()
+end
+
+---------------------------------------------------------------------------
+-- The loop on the minimap, live
+---------------------------------------------------------------------------
+local mini
+local miniLines = {}
+
+-- Part of the segment a-b (pixels from the minimap's centre) inside its
+-- round (radius R) or square (half-side R) face; nil when none of it is.
+local function clipSegment(ax, ay, bx, by, R, square)
+	local dx, dy = bx - ax, by - ay
+	local t0, t1 = 0, 1
+	if square then
+		local function edge(p, q)
+			if not t0 then return end
+			if p == 0 then
+				if q < 0 then t0 = nil end
+				return
+			end
+			local r = q / p
+			if p < 0 then
+				if r > t1 then t0 = nil elseif r > t0 then t0 = r end
+			else
+				if r < t0 then t0 = nil elseif r < t1 then t1 = r end
+			end
+		end
+		edge(-dx, ax + R) edge(dx, R - ax) edge(-dy, ay + R) edge(dy, R - ay)
+		if not t0 or t0 >= t1 then return nil end
+	else
+		local a = dx * dx + dy * dy
+		if a < 1e-6 then return nil end
+		local b = 2 * (ax * dx + ay * dy)
+		local c = ax * ax + ay * ay - R * R
+		local disc = b * b - 4 * a * c
+		if disc <= 0 then return nil end
+		local sq = math.sqrt(disc)
+		t0, t1 = math.max(0, (-b - sq) / (2 * a)), math.min(1, (-b + sq) / (2 * a))
+		if t0 >= t1 then return nil end
+	end
+	return ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy
+end
+
+local function miniLine(i)
+	local l = miniLines[i]
+	if not l then
+		l = mini:CreateLine(nil, "OVERLAY")
+		miniLines[i] = l
+	end
+	return l
+end
+
+-- While a route is followed, or the window is open: the loop, the stop
+-- you are heading to (on the rim when it is off the minimap) and a line to it.
+function Routes:RefreshMinimap()
+	local mm = G("Minimap")
+	local p = self.plan
+	local route = follow and follow.route or (win and win:IsShown() and p and p.route) or nil
+	local rmap = follow and follow.map or (p and p.map)
+	local m, px, py
+	local show = db().minimap and type(mm) == "table" and route and #route >= 2 and mm:IsVisible()
+	if show then
+		m, px, py = ME.HerbMap.Here()
+		show = m ~= nil and m == rmap
+	end
+	if not show then
+		if mini then mini:Hide() end
+		return
+	end
+	if not mini then
+		mini = CreateFrame("Frame", nil, mm)
+		mini:SetAllPoints(mm)
+		mini.next = mini:CreateTexture(nil, "OVERLAY", nil, 2)
+		mini.next:SetSize(14, 14)
+		FX.SetAtlasOr(mini.next, "plunderstorm-waypoint-ring", FX.WHITE)
+		mini.next:SetVertexColor(0.45, 1, 0.55, 1)
+	end
+	mini:SetFrameLevel((mm:GetFrameLevel() or 1) + 6)
+	mini:Show()
+	local radius, half, facing, square = ME.HerbMap.MinimapView(mm)
+	local w, h = ME.HerbMap.MapSize(m)
+	local k = half / radius
+	local cf, sf = 1, 0
+	if facing then cf, sf = math.cos(facing), math.sin(facing) end
+	local function proj(s)
+		local e, n = (s.x - px) * w, -(s.y - py) * h
+		return (e * cf + n * sf) * k, (-e * sf + n * cf) * k
+	end
+	local R = half * (square and 0.97 or 0.93)
+	local used, n = 0, #route
+	local nextIdx = follow and follow.idx
+	for i = 1, n do
+		local ax, ay = proj(route[i])
+		local bx, by = proj(route[i % n + 1])
+		local x1, y1, x2, y2 = clipSegment(ax, ay, bx, by, R, square)
+		if x1 then
+			used = used + 1
+			local l = miniLine(used)
+			l:SetThickness(2.5)
+			-- The leg into the stop you are heading to stands out.
+			if nextIdx and i % n + 1 == nextIdx then l:SetColorTexture(0.45, 1, 0.55, 0.95) else l:SetColorTexture(1, 0.82, 0.25, 0.7) end
+			l:SetStartPoint("CENTER", mini, x1, y1)
+			l:SetEndPoint("CENTER", mini, x2, y2)
+			l:Show()
+		end
+	end
+	if follow then
+		local sx, sy = proj(route[follow.idx])
+		-- A line from you to the stop.
+		local x1, y1, x2, y2 = clipSegment(0, 0, sx, sy, R, square)
+		if x1 then
+			used = used + 1
+			local l = miniLine(used)
+			l:SetThickness(2)
+			l:SetColorTexture(1, 1, 1, 0.85)
+			l:SetStartPoint("CENTER", mini, x1, y1)
+			l:SetEndPoint("CENTER", mini, x2, y2)
+			l:Show()
+		end
+		local far = square and math.max(math.abs(sx), math.abs(sy)) or math.sqrt(sx * sx + sy * sy)
+		if far > R then sx, sy = sx * R / far, sy * R / far end
+		mini.next:ClearAllPoints()
+		mini.next:SetPoint("CENTER", mini, "CENTER", sx, sy)
+		mini.next:Show()
+	else
+		mini.next:Hide()
+	end
+	for i = used + 1, #miniLines do miniLines[i]:Hide() end
+end
+
+-- 10 times a second: the minimap and the window's map follow you.
+local function liveTick()
+	Routes:RefreshMinimap()
+	Routes:UpdateLiveMap()
 end
 
 local worldLines = {}
@@ -795,6 +1161,7 @@ end
 
 function Routes:ApplySettings()
 	self:RefreshHUD()
+	self:RefreshMinimap()
 	self:RefreshWorld()
 end
 
@@ -802,7 +1169,8 @@ function Routes:OnLogin()
 	local d = db()
 	d.skip = d.skip or {}
 	ME:Listen("HERB_LOOTED", onHerb)
-	C_Timer.NewTicker(0.5, followTick)
+	C_Timer.NewTicker(0.25, followTick)
+	C_Timer.NewTicker(0.1, liveTick)
 	ME:On("ZONE_CHANGED_NEW_AREA", function()
 		if win and win:IsShown() then C_Timer.After(1, function() Routes:Plan() end) end
 	end)

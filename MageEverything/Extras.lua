@@ -226,27 +226,41 @@ local function isFull(msg)
 	return INV_FULL[msg]
 end
 
--- The cheapest stack you would not miss: junk or old gear, never quest
--- items, goals, ignored items or anything worth selling at auction.
+-- The cheapest stack you would not miss: junk or old gear first; with
+-- none, the lowest-value stack that would only be sold anyway (vendor,
+-- auction or disenchant, green at most). Never quest items, goals, ignored
+-- items, upgrades or things you use; an item never seen at auction only
+-- when it is white or grey and sells to a vendor.
+local SELLABLE = { Vendor = true, ["Old gear"] = true, Auction = true, Disenchant = true }
 function X:Cheapest()
 	if not ME.Bags then return nil end
-	local best
+	local junk, any, plain
 	for _, it in ipairs(ME.Bags:Scan()) do
-		if (it.verdict == "Vendor" or it.verdict == "Old gear") and it.info.quality <= 1 then
+		local q = it.info.quality or 1
+		if (it.verdict == "Vendor" or it.verdict == "Old gear") and q <= 1 then
 			local worth = it.vendor * it.count
-			if not best or worth < best.worth then
-				best = it
-				best.worth = worth
-			end
+			if not junk or worth < junk.worth then junk = it junk.worth = worth end
+		elseif SELLABLE[it.verdict] and q <= 2 then
+			local worth = it.value or 0
+			if not any or worth < any.worth then any = it any.worth = worth end
+		elseif it.verdict == "No price" and q <= 1 and it.vendor > 0 then
+			-- No auction data (no TSM/Auctionator): plain goods by vendor price.
+			local worth = it.vendor * it.count
+			if not plain or worth < plain.worth then plain = it plain.worth = worth end
 		end
 	end
-	return best
+	if junk then junk.junk = true end
+	return junk or any or plain
 end
 
--- Addons are not allowed to destroy items (the game blocks it), so the
--- helper picks the item up and you click the ground: the game then asks to
--- confirm the destroy itself. Once the item is gone, what did not fit is
--- looted.
+-- Destroying: DeleteCursorItem works only from a press (a click or a key
+-- binding), as the game's own delete dialog uses it, so "Destroy it" (or
+-- the "Bags full: destroy" binding) picks the item up and destroys it in
+-- that press, as Polestar's bag button does. If the game refuses (it once
+-- blocked this), the item is already on the cursor: you click the ground
+-- and the game asks to confirm, and from then on the helper goes that way.
+-- Once the item is gone, what did not fit is looted. Closing the loot,
+-- combat, Esc or 20 seconds put an item on the cursor back.
 local W, PAD, ICON = 330, 10, 32
 local waitingFor -- the item picked up for destroying, until it is gone
 
@@ -315,7 +329,14 @@ local function buildHelper()
 		return b
 	end
 	local left = (W - BW * 2 - GAP) / 2
-	helper.destroy = button("Pick it up", left, function()
+	helper.destroy = button("Destroy it", left, function() X.Destroy() end)
+	helper.close = button("Not now", left + BW + GAP, function()
+		if waitingFor and G("ClearCursor") then ClearCursor() end
+		waitingFor = nil
+		helper:Hide()
+	end)
+	-- Puts the item on your cursor (only if the same item is still in its slot).
+	function X.PickUp()
 		local it = helper.item
 		local C = G("C_Container")
 		if not it or InCombatLockdown() or not (C and C.PickupContainerItem) then helper:Hide() return end
@@ -334,18 +355,56 @@ local function buildHelper()
 			waitingFor = { bag = it.bag, slot = it.slot, link = it.link, at = GetTime() }
 			return
 		end
-		waitingFor = { bag = it.bag, slot = it.slot, link = it.link, at = GetTime() }
-		helper.title:SetText("Now click the ground")
-		helper.text:SetText(("%s is on your cursor. Click anywhere in the world and confirm to destroy it; what did not fit is then looted.\n|cff888888Right-click or Esc puts it back.|r"):format(it.link))
+		X.Ground(it)
+	end
+	-- The item is on the cursor: you click the ground and confirm.
+	function X.Ground(it)
+		local w = { bag = it.bag, slot = it.slot, link = it.link, at = GetTime() }
+		waitingFor = w
+		helper.title:SetText("Click the ground to destroy it")
+		helper.text:SetText(("%s%s is on your cursor%s. Click anywhere in the world and confirm; what did not fit is then looted.\n|cff888888Right-click, Esc or closing the loot puts it back.|r"):format(
+			it.count > 1 and (it.count .. "x ") or "", it.link, it.junk and "" or (" (no junk left: the cheapest thing you would sell, " .. Value.Money(it.worth) .. ")")))
 		helper.destroy:Hide()
 		helper.close.text:SetText("Put it back")
 		X.FitHelper()
-	end)
-	helper.close = button("Not now", left + BW + GAP, function()
-		if waitingFor and G("ClearCursor") then ClearCursor() end
+		-- Not taken up within 20 seconds: back into the bag.
+		C_Timer.After(20, function()
+			if waitingFor == w and G("GetCursorInfo") and GetCursorInfo() then
+				ClearCursor()
+				waitingFor = nil
+				helper:Hide()
+			end
+		end)
+	end
+	-- One press: pick it up and destroy it (only from a click or the binding).
+	function X.Destroy()
+		local it = helper.item
+		local C = G("C_Container")
+		if not (it and helper:IsShown()) or InCombatLockdown() or not (C and C.PickupContainerItem) then return end
+		if db().bagsFullBlocked or not G("DeleteCursorItem") then X.PickUp() return end
+		local now = ME.Try(C.GetContainerItemInfo, it.bag, it.slot)
+		if type(now) ~= "table" or now.hyperlink ~= it.link then helper:Hide() return end
+		local function onCursor() return (G("CursorHasItem") and CursorHasItem()) or (G("GetCursorInfo") and GetCursorInfo()) end
+		if onCursor() then ClearCursor() end
+		C.PickupContainerItem(it.bag, it.slot)
+		if not onCursor() then X.PickUp() return end
+		waitingFor = { bag = it.bag, slot = it.slot, link = it.link, at = GetTime() }
+		DeleteCursorItem()
+		if onCursor() then
+			-- The game would not let the add-on destroy it: click the ground instead.
+			db().bagsFullBlocked = true
+			X.Ground(it)
+		end
+	end
+	-- Loot closed or combat started while it is on the cursor: put it back.
+	local function putBack()
+		if not waitingFor then return end
+		if G("GetCursorInfo") and GetCursorInfo() and G("ClearCursor") then ClearCursor() end
 		waitingFor = nil
 		helper:Hide()
-	end)
+	end
+	ME:On("LOOT_CLOSED", function() C_Timer.After(0.5, function() if waitingFor and not (G("StaticPopup_Visible") and StaticPopup_Visible("DELETE_ITEM")) then putBack() end end) end)
+	ME:On("PLAYER_REGEN_DISABLED", putBack)
 	helper:SetScript("OnHide", function()
 		waitingFor = nil
 		helper.glow:Stop()
@@ -422,14 +481,17 @@ function X:BagsFull(msg)
 	helper.title:SetTextColor(1, 0.75, 0.4)
 	helper.close:Show()
 	helper.title:SetText("Bags full")
-	helper.text:SetText(("Make room by destroying %s%s?\n|cff888888Worth %s at a vendor, the cheapest thing you carry.|r"):format(
-		it.count > 1 and (it.count .. "x ") or "", it.link, Value.Money(it.worth)))
+	helper.text:SetText(("Make room by destroying %s%s?\n|cff888888%s|r"):format(
+		it.count > 1 and (it.count .. "x ") or "", it.link,
+		it.junk and ("Worth %s at a vendor, the cheapest junk you carry."):format(Value.Money(it.worth))
+			or ("No junk left: the cheapest thing you would sell (%s)."):format(Value.Money(it.worth))))
 	helper.destroy:Show()
 	helper.close.text:SetText("Not now")
 	X.FitHelper()
 	helper:Show()
 	FX.SlideIn(helper, 12)
 	helper.glow:Start(1, 0.6, 0.25)
+	helper.destroy.text:SetText(db().bagsFullBlocked and "Pick it up" or "Destroy it")
 end
 
 -- Glows the item's slot in the game's own bag windows (bag, slot), or

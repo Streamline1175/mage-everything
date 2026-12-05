@@ -630,6 +630,10 @@ do
 	b:SetPoint("TOPLEFT", -4, 4); b:SetPoint("BOTTOMRIGHT", 4, -4)
 	b:SetTexture("sim:ring")
 end
+local minimapZoom = 0
+function Minimap:GetZoom() return minimapZoom end
+function Minimap:SetZoom(z) minimapZoom = z end
+function Minimap:GetZoomLevels() return 6 end
 MinimapCluster = Minimap
 
 -- Floating red text in the top middle (game errors).

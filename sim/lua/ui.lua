@@ -669,6 +669,8 @@ class("MaskTexture", "TextureBase", { "SimpleMaskTextureAPI" }, {})
 class("Line", "TextureBase", { "SimpleLineAPI" }, {
 	SetStartPoint = function(self, p, rel, x, y) S(self).lineA = { p, rel, x or 0, y or 0 } end,
 	SetEndPoint = function(self, p, rel, x, y) S(self).lineB = { p, rel, x or 0, y or 0 } end,
+	GetStartPoint = function(self) local a = S(self).lineA if a then return a[1], a[2], a[3], a[4] end end,
+	GetEndPoint = function(self) local b = S(self).lineB if b then return b[1], b[2], b[3], b[4] end end,
 	SetThickness = function(self, t) S(self).thick = t end,
 })
 

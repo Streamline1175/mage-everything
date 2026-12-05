@@ -496,8 +496,43 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.expect(ordered, "Herbs sorted by gold per hour (ones you can pick first)")
 		ME.Routes:Announce()
 		e.expect(e.chatHas("Most profitable herbs here"), "Chat lists the most profitable herbs")
+		local win = rawget(_G, "MageEverythingRoutes")
+		local tiles = 0
+		local function count(f)
+			for _, r in ipairs({ f:GetRegions() }) do
+				if r:IsShown() and r.GetTextureFileID and (r:GetTextureFileID() or 0) > 1000000 then tiles = tiles + 1 end
+			end
+			for _, c in ipairs({ f:GetChildren() }) do count(c) end
+		end
+		count(win)
+		e.expect(tiles >= 6, "The route window shows the zone's own map art")
 		ME.Routes:Start()
 		e.expect(ME.Routes:Following(), "Following the route")
+		local arrow = rawget(_G, "MageEverythingRouteArrow")
+		e.expect(arrow and arrow:IsShown(), "The guide arrow shows while following")
+		local function tip()
+			local l = arrow and select(1, arrow.pad:GetRegions())
+			if not l then return 0, 0 end
+			local _, _, x, y = l:GetStartPoint()
+			return x or 0, y or 0
+		end
+		P.facing = 0
+		e.wait(0.2)
+		local ax, ay = tip()
+		P.facing = math.pi / 2
+		e.wait(0.2)
+		local bx, by = tip()
+		e.expect(math.abs(ax - bx) + math.abs(ay - by) > 5, "The arrow turns as you turn")
+		local lines = 0
+		for _, r in ipairs({ Minimap:GetChildren() }) do
+			for _, g in ipairs({ r:GetRegions() }) do
+				if g:IsShown() and g:GetObjectType() == "Line" then lines = lines + 1 end
+			end
+		end
+		e.expect(lines >= 1, "The loop is drawn on the minimap")
+		local idx0 = ME.Routes:Current()
+		ME.Routes:Skip()
+		e.expect(ME.Routes:Current() ~= idx0, "Clicking the arrow skips a stop")
 		local passed0 = select(3, ME.Routes:Current()) or 0
 		for _ = 1, 4 do
 			local _, stop = ME.Routes:Current()
@@ -578,6 +613,14 @@ add({ key = "bagsfull", name = "Bags nearly full while looting", group = "Loot",
 		e.loot(e.SC.mob)
 		e.wait(2)
 		e.expect(W.freeSlots() == 0, "Bags full")
+		e.expect(e.shown("MageEverythingBagsFull"), "The bags-full helper offers to make room")
+		local it = SIMAPI.ns.Extras and rawget(_G, "MageEverythingBagsFull").item
+		local bag, slot = it and it.bag, it and it.slot
+		-- One press of "Destroy it" (a click: a hardware event).
+		W.withHardware(SIMAPI.ns.Extras.Destroy)
+		e.expect(bag and not W.cursor, "One press destroys it (nothing left on the cursor)")
+		e.wait(1.5)
+		e.expect(bag and P.bags[bag][slot] ~= nil, "What did not fit is looted into the freed slot")
 	end })
 
 add({ key = "fresh", name = "First login (no saved settings)", group = "Setup",

@@ -241,6 +241,9 @@ local function define()
 	check(db.herbs, "gatherMate", "Herb spots: include GatherMate2's data when installed", nil)
 	check(db.routes, "hud", "Herb routes: show the route bar while following a route", "Next stop, distance, herbs picked and live gold per hour (/mage routes).")
 	check(db.routes, "worldLine", "Herb routes: draw the loop on the world map", nil)
+	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn; click it to skip a stop, right-click to stop the route.")
+	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
+	check(db.routes, "external", "Herb routes: also lead with TomTom, Polestar or the map pin", "Always used when the guide arrow is off.")
 	check(db.herbs, "pinsWithGatherMate", "Herb spots: draw mine even when GatherMate2 draws its own",
 		"Off by default: GatherMate2 already puts herb pins on both maps, so mine stay off to avoid doubles.")
 	button("Arrow to the nearest useful herb", "Nearest known herb that still gives you skill-ups (/mage way herb). Uses TomTom or Polestar when installed, the game's map pin otherwise.",
@@ -285,7 +288,7 @@ local function define()
 	head("Warnings and screen")
 	check(db.chores, "durability", "Durability warning", nil)
 	slider(db.chores, "durabilityAt", "Warn when the worst item is below", nil, 0.05, 0.5, 0.05, "%.2f")
-	check(db.chores, "bagsFull", "Bags-full helper", "When loot will not fit, names your cheapest junk item and puts it on your cursor; click the ground and the game asks to confirm the destroy, then the rest is looted.")
+	check(db.chores, "bagsFull", "Bags-full helper", "When loot will not fit, names your cheapest junk item (or, with no junk, the cheapest thing you would sell); Destroy it (or the Bags full key binding) destroys it in one press and loots the rest.")
 	check(db.chores, "hideErrors", "Hide red error messages", "\"Spell is not ready yet\", \"Not enough mana\" and the like. Bags-full, money and quest-log messages still show.")
 	head("Other addons")
 	check(db.chores, "stepAside", "Step aside when another addon does the same job",

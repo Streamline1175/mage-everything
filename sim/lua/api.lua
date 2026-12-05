@@ -194,6 +194,7 @@ A.SetRaidTarget = function(t, i) local u = U(t) if u then u.raid = i ~= 0 and i 
 A.CheckInteractDistance = function(t, i) local u = U(t) if not u then return false end return u.dist <= (({ 9.9, 11.1, 9.9, 28 })[i] or 10) end
 A.GetUnitSpeed = function(t) if t == "player" then local s = P.moving and 7 or 0 if P.onTaxi then s = 25 end return s, 7, 4.5, 4.7 end return 0, 7, 4.5, 4.7 end
 A.GetPlayerFacing = function() return P.facing end
+A.GetMinimapShape = function() return W.minimapShape or "ROUND" end
 A.IsMounted = function() return P.mounted end
 A.IsFlying = function() return P.onTaxi ~= nil end
 A.IsSwimming = function() return false end
@@ -883,6 +884,18 @@ A.GetTradePlayerItemLink = function() return nil end
 -- Maps.
 A["C_Map.GetBestMapForUnit"] = function() return W.zone.mapID or 1424 end
 A["C_Map.GetPlayerMapPosition"] = function() return CreateVector2D(P.mapX or 0.52, P.mapY or 0.48) end
+-- Zone map art: the client's own tiles (sim/data/mapart.json, from UiMapArt*).
+A["C_Map.GetMapArtLayers"] = function(map)
+	local a = SIMMAPART and SIMMAPART[map]
+	if not a then return {} end
+	return { { layerWidth = a.w, layerHeight = a.h, tileWidth = a.tw, tileHeight = a.th, minScale = 1, maxScale = 1, additionalZoomSteps = 0 } }
+end
+A["C_Map.GetMapArtLayerTextures"] = function(map, layer)
+	local a = SIMMAPART and SIMMAPART[map]
+	local out = {}
+	for i, f in ipairs(a and a.tiles or {}) do out[i] = f end
+	return out
+end
 A["C_Map.GetMapInfo"] = function(id) return { mapID = id, name = W.zone.name, mapType = 3, parentMapID = 1415 } end
 A["C_Map.CanSetUserWaypointOnMap"] = function() return true end
 A["C_Map.SetUserWaypoint"] = function(p) W.waypoint = p; W.logf("world", "map pin set") end

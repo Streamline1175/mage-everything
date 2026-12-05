@@ -60,6 +60,20 @@ end
 HerbMap.Here = here
 HerbMap.MapSize = mapSize
 
+-- The minimap's view: yards from its centre to its edge, half its size in
+-- pixels, the facing to turn by (nil while north stays up) and whether it
+-- is square (GetMinimapShape, set by minimap add-ons).
+function HerbMap.MinimapView(mm)
+	local zoom = ME.Plain((ME.Try(mm.GetZoom or function() return 0 end, mm))) or 0
+	local radius = MINIMAP_RADIUS[zoom] or MINIMAP_RADIUS[0]
+	local half = (mm:GetWidth() or 140) / 2
+	local facing
+	local get = (G("C_CVar") and C_CVar.GetCVar) or G("GetCVar")
+	if get and ME.Try(get, "rotateMinimap") == "1" and G("GetPlayerFacing") then facing = ME.Plain(GetPlayerFacing()) end
+	local shape = G("GetMinimapShape") and ME.Plain((ME.Try(GetMinimapShape)))
+	return radius, half, facing, shape == "SQUARE"
+end
+
 -- Saves a herb looted where you stand. Returns the node.
 function HerbMap:Record(id)
 	local map, x, y = here()
@@ -246,12 +260,7 @@ function HerbMap:RefreshMinimap()
 	self.cache, self.cacheMap = list, map
 	if #list == 0 then return end
 	local w, h = mapSize(map)
-	local zoom = (mm.GetZoom and mm:GetZoom()) or 0
-	local radius = MINIMAP_RADIUS[zoom] or MINIMAP_RADIUS[0]
-	local half = (mm:GetWidth() or 140) / 2
-	local facing
-	local get = (G("C_CVar") and C_CVar.GetCVar) or G("GetCVar")
-	if get and ME.Try(get, "rotateMinimap") == "1" and G("GetPlayerFacing") then facing = ME.Plain(GetPlayerFacing()) end
+	local radius, half, facing = HerbMap.MinimapView(mm)
 	local shown = 0
 	for _, n in ipairs(list) do
 		local east, north = (n.x - px) * w, -(n.y - py) * h

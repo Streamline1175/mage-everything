@@ -10,6 +10,13 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.26.0"] = {
+		"Herb routes: the window draws the zone's real map (the game's own map art) with the spots and the loop on it, plus a live arrow for you that turns as you turn.",
+		"Herb routes: a guide arrow points at the next stop and turns as you turn, green when you are heading at it and red when it is behind you, with the distance and time to it. It moves on by itself when you get there or pick the herb. Click it to skip a stop, right-click to stop the route.",
+		"Herb routes: the loop, the stop you are heading to and a line to it are drawn live on the minimap (round or square, and rotating minimaps too), while you follow a route or have the window open.",
+		"Herb routes: TomTom or Polestar can still lead too (an option, and always when the guide arrow is off). Options for the arrow and the minimap drawing are on the options page.",
+		"Bags full: Destroy it now destroys the item in one press (as Polestar's bag button does) and loots the rest; there is also a key binding for it (Key Bindings, AddOns). If the game refuses, the item stays on your cursor: click the ground and confirm, and the helper goes that way from then on. With no junk left it offers the cheapest thing you would sell anyway. The game only allows destroying from a press, so it cannot happen with no click at all.",
+	},
 	["1.25.1"] = {
 		"On-screen banners wrap long text (the pace note, records and others) instead of running off in one long line, stay up a little longer when there is more to read, and stack downwards without overlapping each other or the reminders.",
 		"Gold bar: the second line (last kill, dungeon run) uses the whole width when the trend or unlooted note is not there, so it is no longer cut short with free space beside it.",
