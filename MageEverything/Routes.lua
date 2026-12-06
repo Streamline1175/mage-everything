@@ -280,7 +280,7 @@ end
 -- spots, each grown from a dense, valuable spot (the most value within
 -- AREA_RADIUS, seeds kept apart) by adding the nearest spot until the loop
 -- through them would take about `target` seconds.
-function Routes:Areas(z, spots, target, n)
+function Routes:Areas(z, spots, target, n, nearIdx)
 	local f = self:Active(z.map)
 	local speed = self:Speed()
 	local pick = db().pickSeconds or 4
@@ -295,17 +295,18 @@ function Routes:Areas(z, spots, target, n)
 	local order = {}
 	for i = 1, #spots do order[i] = i end
 	table.sort(order, function(i, j) return spots[i].nv > spots[j].nv end)
-	local seeds = {}
+	-- The spot nearest you seeds an area of its own ("Near you").
+	local seeds = { nearIdx }
 	for _, i in ipairs(order) do
 		local far = true
 		for _, s in ipairs(seeds) do
 			if dist(spots[s], spots[i]) < AREA_RADIUS * 2 then far = false break end
 		end
 		if far then seeds[#seeds + 1] = i end
-		if #seeds >= n then break end
+		if #seeds >= n + (nearIdx and 1 or 0) then break end
 	end
 	local areas = {}
-	for _, seed in ipairs(seeds) do
+	for si, seed in ipairs(seeds) do
 		local inSet, attach = { [seed] = true }, {}
 		local area = { spots[seed] }
 		local tree, pp = 0, spots[seed].pp
@@ -330,16 +331,14 @@ function Routes:Areas(z, spots, target, n)
 				tick()
 			end
 		end
+		area.near = nearIdx ~= nil and si == 1
 		areas[#areas + 1] = area
 	end
 	return areas
 end
 
--- Best loop through the spots of these herbs (set: id -> true). With a
--- loop length set (routes.loopMinutes), the best area of the zone for a loop
--- that long, else the whole zone. Runs inside a coroutine (yields now and
--- then). Returns route, numbers.
-function Routes:Build(z, set, nearX, nearY, seeds)
+-- The spots worth something for a set of herbs (id -> true), with their value.
+local function valued(z, set)
 	local spots = {}
 	for _, s in ipairs(z.spots) do
 		local ev, pp = spotValue(z, s, set)
@@ -347,26 +346,151 @@ function Routes:Build(z, set, nearX, nearY, seeds)
 			spots[#spots + 1] = { x = s.x, y = s.y, px = s.px, py = s.py, probs = s.probs, ev = ev, pp = pp }
 		end
 	end
+	return spots
+end
+
+local function nearestIndex(z, spots, x, y)
+	if not x then return nil end
+	local here, best, bestD = { px = x * z.w, py = y * z.h }, nil, math.huge
+	for i, s in ipairs(spots) do
+		local d = dist(here, s)
+		if d < bestD then best, bestD = i, d end
+	end
+	return best
+end
+
+-- The loop through one area: { route, L, T, copper, gph, size, dropped, cx, cy }.
+function Routes:BuildArea(z, area, nearX, nearY)
+	local route = twoOpt(nearestNeighbour(area, nearestIndex(z, area, nearX, nearY) or 1))
+	local size = #route
+	route = twoOpt(self:Prune(z, route))
+	local L, T, copper, gph = self:Measure(z, route)
+	local cx, cy = 0, 0
+	for _, s in ipairs(route) do cx, cy = cx + s.x, cy + s.y end
+	local n = math.max(1, #route)
+	return { route = route, L = L, T = T, copper = copper, gph = gph, size = size, dropped = size - #route, cx = cx / n, cy = cy / n }
+end
+
+local function loopTarget() return (db().loopMinutes or 15) * 60 end
+
+-- Best loop through the spots of these herbs (set: id -> true). With a
+-- loop length set (routes.loopMinutes), the best area of the zone for a loop
+-- that long, else the whole zone. Runs inside a coroutine (yields now and
+-- then). Returns route, numbers.
+function Routes:Build(z, set, nearX, nearY, seeds)
+	local spots = valued(z, set)
 	if #spots == 0 then return {}, 0, 0, 0, 0 end
-	local target = (db().loopMinutes or 15) * 60
 	local candidates = { spots }
-	if target > 0 and #spots > 12 then candidates = self:Areas(z, spots, target, seeds or AREA_SEEDS) end
+	if loopTarget() > 0 and #spots > 12 then candidates = self:Areas(z, spots, loopTarget(), seeds or AREA_SEEDS) end
 	local best
 	for _, area in ipairs(candidates) do
-		local start = 1
-		if nearX then
-			local here, bestD = { px = nearX * z.w, py = nearY * z.h }, math.huge
-			for i, s in ipairs(area) do
-				local d = dist(here, s)
-				if d < bestD then start, bestD = i, d end
+		local v = self:BuildArea(z, area, nearX, nearY)
+		if not best or v.gph > best.gph then best = v end
+	end
+	return best.route, best.L, best.T, best.copper, best.gph
+end
+
+-- Where in the zone a loop is: "North-east", "Centre" and so on.
+local function compass(x, y)
+	local ns = y < 0.38 and "North" or (y > 0.62 and "South" or "")
+	local ew = x < 0.38 and "west" or (x > 0.62 and "east" or "")
+	if ns == "" and ew == "" then return "Centre" end
+	if ns == "" then return ew == "west" and "West" or "East" end
+	return ew == "" and ns or (ns .. "-" .. ew)
+end
+
+local MAX_VARIANTS = 4
+-- Different loops for the mix: the best few areas (best first), one near
+-- you, without near-copies (half their stops shared with a better one).
+-- Each: BuildArea's fields plus name and near.
+function Routes:Variants(z, set, nearX, nearY)
+	local spots = valued(z, set)
+	if #spots == 0 then return {} end
+	local nearIdx = nearestIndex(z, spots, nearX, nearY)
+	local areas = { spots }
+	local zoned = loopTarget() > 0 and #spots > 12
+	if zoned then areas = self:Areas(z, spots, loopTarget(), AREA_SEEDS, nearIdx) end
+	local all = {}
+	for _, area in ipairs(areas) do
+		local v = self:BuildArea(z, area, nearX, nearY)
+		v.near = area.near
+		all[#all + 1] = v
+	end
+	table.sort(all, function(a, b) return a.gph > b.gph end)
+	local kept = {}
+	for _, v in ipairs(all) do
+		local keys = {}
+		for _, s in ipairs(v.route) do keys[s.x .. ":" .. s.y] = true end
+		v.keys = keys
+		local copyOf
+		for _, k in ipairs(kept) do
+			local shared = 0
+			for key in pairs(keys) do if k.keys[key] then shared = shared + 1 end end
+			if shared > #v.route * 0.5 then copyOf = k break end
+		end
+		if copyOf then
+			if v.near then copyOf.near = true end
+		elseif #kept < MAX_VARIANTS or (v.near and not kept.hasNear) then
+			if #kept >= MAX_VARIANTS then table.remove(kept) end
+			kept[#kept + 1] = v
+			if v.near then kept.hasNear = true end
+		end
+	end
+	for i, v in ipairs(kept) do
+		v.keys = nil
+		v.place = zoned and compass(v.cx, v.cy) or "Whole zone"
+		v.name = (i == 1 and "Best") or (v.near and "Near you") or v.place
+	end
+	kept.hasNear = nil
+	return kept
+end
+
+-- What a loop brings, herb by herb, and how its time is spent.
+function Routes:Breakdown(z, v, set)
+	local f, ownF = self:Active(z.map)
+	local speed, how = self:Speed()
+	local pick = db().pickSeconds or 4
+	local respawn = (db().respawnMinutes or 5) * 60
+	local route = v.route
+	local pp = 0
+	for _, s in ipairs(route) do pp = pp + s.pp end
+	local T0 = v.L / speed + f * pp * pick
+	local grown = T0 < respawn and math.max(0.15, T0 / respawn) or 1
+	local up = f * grown
+	local travel = v.L / speed
+	local picking = v.T - travel
+	local loopsH = v.T > 0 and 3600 / v.T or 0
+	local herbs, byId = {}, {}
+	for _, s in ipairs(route) do
+		for id, p in pairs(s.probs) do
+			local row = z.byId[id]
+			if set[id] and row and row.canPick then
+				local h = byId[id]
+				if not h then
+					h = { row = row, stops = 0 }
+					byId[id] = h
+					herbs[#herbs + 1] = h
+				end
+				h.stops = h.stops + p
 			end
 		end
-		local route = twoOpt(nearestNeighbour(area, start))
-		route = twoOpt(self:Prune(z, route))
-		local L, T, copper, gph = self:Measure(z, route)
-		if not best or gph > best[5] then best = { route, L, T, copper, gph } end
 	end
-	return best[1], best[2], best[3], best[4], best[5]
+	local picksLoop, totalH = 0, 0
+	for _, h in ipairs(herbs) do
+		h.picksLoop = up * h.stops
+		h.picksH = h.picksLoop * loopsH
+		h.herbsH = h.picksH * h.row.yield
+		h.copperH = h.herbsH * h.row.cash
+		picksLoop = picksLoop + h.picksLoop
+		totalH = totalH + h.copperH
+	end
+	for _, h in ipairs(herbs) do h.share = totalH > 0 and h.copperH / totalH or 0 end
+	table.sort(herbs, function(a, b) return a.copperH > b.copperH end)
+	return {
+		herbs = herbs, f = f, ownF = ownF, grown = grown, up = up, speed = speed, how = how, pick = pick, respawn = respawn,
+		travel = travel, picking = picking, loopsH = loopsH, picksLoop = picksLoop, copperH = totalH,
+		gap = #route > 0 and v.L / #route or 0,
+	}
 end
 
 ---------------------------------------------------------------------------
@@ -399,6 +523,7 @@ function Routes:Plan(map)
 	local px, py = select(2, ME.HerbMap.Here())
 	self.plan = { busy = true, map = map }
 	self:Refresh()
+	self:RefreshDetails()
 	run(function()
 		local z = self:Analyze(map)
 		local plan = { map = map, z = z, busy = true }
@@ -422,11 +547,29 @@ function Routes:Plan(map)
 			if self:Included(z, row) then set[row.id] = true end
 		end
 		plan.set = set
-		plan.route, plan.L, plan.T, plan.copper, plan.gph = self:Build(z, set, px, py)
+		plan.variants = self:Variants(z, set, px, py)
+		local pickI = 1
+		if db().nearMe then
+			for i, v in ipairs(plan.variants) do if v.near then pickI = i break end end
+		end
 		plan.busy = false
-		self:Refresh()
-		self:RefreshWorld()
+		self:Pick(pickI)
 	end)
+end
+
+-- Shows variant i of the plan (its loop becomes the one Start follows).
+function Routes:Pick(i)
+	local p = self.plan
+	local v = p and p.variants and p.variants[i]
+	if v then
+		p.pick = i
+		p.route, p.L, p.T, p.copper, p.gph = v.route, v.L, v.T, v.copper, v.gph
+	elseif p then
+		p.pick, p.route, p.L, p.T, p.copper, p.gph = nil, {}, 0, 0, 0, 0
+	end
+	self:Refresh()
+	self:RefreshWorld()
+	self:RefreshDetails()
 end
 
 -- Whether a herb is cheap here: under routes.cheapPercent of what the best
@@ -699,8 +842,41 @@ local function build()
 	map.empty:SetWordWrap(true)
 	map.empty:SetJustifyH("CENTER")
 
+	-- The loops on offer: best, near you, other areas.
+	win.tabs = {}
+	local TW = (MAPW - 3 * 4) / 4
+	for i = 1, 4 do
+		local b = FX.Button(win, "", TW, 30, { tab = true, accent = { 0.35, 0.8, 0.45 } })
+		b:SetPoint("TOPLEFT", map, "BOTTOMLEFT", (i - 1) * (TW + 4), -4)
+		b.name = fs(b, 11)
+		b.name:SetPoint("TOPLEFT", 6, -3)
+		b.name:SetPoint("TOPRIGHT", -6, -3)
+		b.name:SetJustifyH("CENTER")
+		b.sub = fs(b, 10, 1, 0.82, 0.25)
+		b.sub:SetPoint("BOTTOMLEFT", 6, 4)
+		b.sub:SetPoint("BOTTOMRIGHT", -6, 4)
+		b.sub:SetJustifyH("CENTER")
+		b:SetScript("OnClick", function() if not follow then Routes:Pick(i) end end)
+		b:SetScript("OnEnter", function(self)
+			local p = Routes.plan
+			local v = p and p.variants and p.variants[i]
+			if not v then return end
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:AddLine(("%s  -  %s of the zone"):format(v.name, v.place))
+			GameTooltip:AddDoubleLine("Gold per hour", perHour(v.gph), 1, 1, 1, 1, 0.82, 0.25)
+			GameTooltip:AddDoubleLine("Stops", ("%d (%d left out as not worth the detour)"):format(#v.route, v.dropped), 1, 1, 1, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Loop", ("%.1f km, %s"):format(v.L / 1094, minutes(v.T)), 1, 1, 1, 1, 1, 1)
+			if v.near then GameTooltip:AddLine("Starts where you are.", 0.5, 1, 0.55) end
+			GameTooltip:AddLine(follow and "Stop the route to switch loops." or "Click to show this loop; Start follows the one shown.", 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		b:Hide()
+		win.tabs[i] = b
+	end
+
 	win.summary = fs(win, 13, 1, 0.82, 0.25)
-	win.summary:SetPoint("TOPLEFT", map, "BOTTOMLEFT", 2, -8)
+	win.summary:SetPoint("TOPLEFT", map, "BOTTOMLEFT", 2, -42)
 	win.summary:SetWidth(MAPW)
 	win.note = fs(win, 10, 0.65, 0.65, 0.65)
 	win.note:SetPoint("TOPLEFT", win.summary, "BOTTOMLEFT", 0, -3)
@@ -714,15 +890,19 @@ local function build()
 	win.list:SetPoint("TOPLEFT", win.head, "BOTTOMLEFT", -2, -4)
 	win.list:SetSize(W - 24, ROW * 8)
 
-	win.start = FX.Button(win, "Start route", 120, 24, { accent = { 0.35, 0.8, 0.45 } })
+	win.start = FX.Button(win, "Start route", 110, 24, { accent = { 0.35, 0.8, 0.45 } })
 	win.start:SetPoint("BOTTOMLEFT", 12, 12)
 	win.start:SetScript("OnClick", function() if follow then Routes:Stop() else Routes:Start() end end)
-	win.rebuild = FX.Button(win, "Rebuild", 90, 24)
+	win.rebuild = FX.Button(win, "Rebuild", 80, 24)
 	win.rebuild:SetPoint("LEFT", win.start, "RIGHT", 8, 0)
 	win.rebuild:SetScript("OnClick", function() Routes:Plan() end)
+	win.details = FX.Button(win, "Details", 90, 24)
+	win.details:SetPoint("LEFT", win.rebuild, "RIGHT", 8, 0)
+	win.details:SetScript("OnClick", function() Routes:ToggleDetails() end)
 	win.chat = FX.Button(win, "Tell me in chat", 120, 24)
-	win.chat:SetPoint("LEFT", win.rebuild, "RIGHT", 8, 0)
+	win.chat:SetPoint("LEFT", win.details, "RIGHT", 8, 0)
 	win.chat:SetScript("OnClick", function() Routes:Announce() end)
+	win:HookScript("OnHide", function() if Routes.detailsFrame then Routes.detailsFrame:Hide() end end)
 	win:Hide()
 end
 
@@ -897,7 +1077,8 @@ function Routes:Refresh()
 	elseif p.busy then
 		win.summary:SetText("Working out the best route...")
 	elseif p.route and #p.route > 0 then
-		win.summary:SetText(("%s: %d stops, %.1f km, %s  -  about %s"):format((db().loopMinutes or 15) > 0 and "Best area loop" or "Best loop",
+		local v = p.variants and p.variants[p.pick]
+		win.summary:SetText(("%s: %d stops, %.1f km, %s  -  about %s"):format(v and (v.name == v.place and v.name or (v.name .. ", " .. v.place)) or "Loop",
 			#p.route, p.L / 1094, minutes(p.T), perHour(p.gph)))
 	elseif z and #z.spots > 0 then
 		win.summary:SetText("No herb here you can pick and sell yet.")
@@ -945,10 +1126,213 @@ function Routes:Refresh()
 			end
 		end
 	end
+	local vs = p.variants or {}
+	for i, b in ipairs(win.tabs) do
+		local v = vs[i]
+		if v and #vs > 1 and not p.busy then
+			b.name:SetText(v.name)
+			b.sub:SetText(perHour(v.gph))
+			b:SetSelected(p.pick == i)
+			b:SetAlpha((follow and p.pick ~= i) and 0.45 or 1)
+			b:Show()
+		else
+			b:Hide()
+		end
+	end
+	win.summary:ClearAllPoints()
+	win.summary:SetPoint("TOPLEFT", map, "BOTTOMLEFT", 2, (#vs > 1 and not p.busy) and -42 or -8)
 	win.start:SetText(follow and "Stop route" or "Start route")
 	win.start:SetEnabled(follow ~= nil or (p.route ~= nil and #p.route > 0))
 	local listH = math.min(8, #list) * ROW
-	win:SetHeight(50 + MAPH + 8 + 16 + 30 + 18 + listH + 52)
+	win:SetHeight(50 + MAPH + 8 + 16 + 30 + 18 + listH + 52 + ((#vs > 1 and not p.busy) and 34 or 0))
+end
+
+---------------------------------------------------------------------------
+-- Details: the full breakdown of the loop shown
+---------------------------------------------------------------------------
+local DW = 400
+local det
+
+local function clockText(T)
+	T = math.floor((T or 0) + 0.5)
+	if T >= 3600 then return ("%dh %02dm"):format(T / 3600, T % 3600 / 60) end
+	if T >= 60 then return ("%dm %02ds"):format(T / 60, T % 60) end
+	return ("%ds"):format(T)
+end
+local function num(x) return x >= 100 and ("%d"):format(x + 0.5) or ("%.1f"):format(x) end
+
+-- Table columns: x, width, justify.
+local COLS = { { 12, 118, "LEFT" }, { 132, 44, "RIGHT" }, { 178, 50, "RIGHT" }, { 230, 52, "RIGHT" }, { 284, 70, "RIGHT" }, { 356, 34, "RIGHT" } }
+
+local function buildDetails()
+	det = CreateFrame("Frame", "MageEverythingRouteDetails", UIParent)
+	det:SetSize(DW, 300)
+	det:SetFrameStrata("HIGH")
+	det:SetClampedToScreen(true)
+	det.w = FX.Window(det, { title = "Route details", subtitle = true, icon = "Interface\\Icons\\INV_Misc_Note_01", header = 40, accent = { 0.35, 0.8, 0.45 } })
+	det.lines = {}
+	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingRouteDetails") end
+	det:Hide()
+	Routes.detailsFrame = det
+end
+
+local y, used
+local function line(kind, a, b2, ...)
+	used = used + 1
+	local l = det.lines[used]
+	if not l then
+		l = { cols = {} }
+		for c = 1, #COLS do l.cols[c] = fs(det, 11) end
+		det.lines[used] = l
+	end
+	for _, t in ipairs(l.cols) do t:Hide() t:ClearAllPoints() t:SetWordWrap(false) end
+	local h = 14
+	local c1, c2 = l.cols[1], l.cols[2]
+	if kind == "head" then
+		y = y - 6
+		FX.Font(c1, 10)
+		c1:SetTextColor(0.5, 0.85, 0.55)
+		c1:SetPoint("TOPLEFT", det, "TOPLEFT", 12, y)
+		c1:SetWidth(DW - 24)
+		c1:SetJustifyH("LEFT")
+		c1:SetText(a)
+		c1:Show()
+	elseif kind == "kv" then
+		FX.Font(c1, 11)
+		c1:SetTextColor(0.65, 0.65, 0.65)
+		c1:SetPoint("TOPLEFT", det, "TOPLEFT", 12, y)
+		c1:SetWidth(126)
+		c1:SetJustifyH("LEFT")
+		c1:SetText(a)
+		c1:Show()
+		FX.Font(c2, 11)
+		c2:SetTextColor(1, 1, 1)
+		c2:SetPoint("TOPLEFT", det, "TOPLEFT", 142, y)
+		c2:SetWidth(DW - 154)
+		c2:SetJustifyH("LEFT")
+		c2:SetWordWrap(true)
+		c2:SetText(b2)
+		c2:Show()
+		h = math.max(14, (tonumber(ME.Plain(ME.Try(c2.GetStringHeight, c2))) or 12) + 2)
+	elseif kind == "row" or kind == "rowhead" then
+		local vals = { a, b2, ... }
+		for c, spec in ipairs(COLS) do
+			local t = l.cols[c]
+			FX.Font(t, kind == "rowhead" and 10 or 11)
+			if kind == "rowhead" then t:SetTextColor(0.6, 0.6, 0.6)
+			elseif c == 1 and vals.r then t:SetTextColor(vals.r, vals.g, vals.b)
+			elseif c == 5 then t:SetTextColor(1, 0.82, 0.25)
+			else t:SetTextColor(1, 1, 1) end
+			t:SetPoint("TOPLEFT", det, "TOPLEFT", spec[1], y)
+			t:SetWidth(spec[2])
+			t:SetJustifyH(spec[3])
+			t:SetText(vals[c] or "")
+			t:Show()
+		end
+	else -- note
+		FX.Font(c1, 10)
+		c1:SetTextColor(0.7, 0.7, 0.7)
+		c1:SetPoint("TOPLEFT", det, "TOPLEFT", 12, y)
+		c1:SetWidth(DW - 24)
+		c1:SetJustifyH("LEFT")
+		c1:SetWordWrap(true)
+		c1:SetText(a)
+		c1:Show()
+		h = math.max(13, (tonumber(ME.Plain(ME.Try(c1.GetStringHeight, c1))) or 12) + 2)
+	end
+	y = y - h - 3
+	return l
+end
+
+function Routes:RefreshDetails()
+	if not (det and det:IsShown()) then return end
+	y, used = -50, 0
+	local p = self.plan
+	local v = p and p.variants and p.pick and p.variants[p.pick]
+	local zone = (G("GetZoneText") and GetZoneText()) or ""
+	if ME.issecret(zone) then zone = "" end
+	if not (v and p.z and #v.route > 0) then
+		det.w.subtitle:SetText(zone)
+		line("note", p and p.busy and "Working out the routes..." or "No loop here yet: open the routes window in a zone with herb spots you can pick.")
+	else
+		local z = p.z
+		local b = self:Breakdown(z, v, p.set)
+		det.w.subtitle:SetText(("%s  -  %s (%s)"):format(zone, v.name, v.place))
+		line("head", "THE LOOP")
+		line("kv", "Gold per hour", ("%s  (%s a loop)"):format(perHour(v.gph), money(v.copper)))
+		line("kv", "Stops", ("%d of %d spots in the zone; %d dropped as not worth the detour"):format(#v.route, #z.spots, v.dropped))
+		line("kv", "Length", ("%.2f km (%d yd); %d yd between stops on average"):format(v.L / 1094, v.L + 0.5, b.gap + 0.5))
+		line("kv", "Loop time", ("%s: %s moving at %.1f yd/s (%s), %s picking"):format(clockText(v.T), clockText(b.travel), b.speed, b.how, clockText(b.picking)))
+		line("kv", "Time split", ("%d%% moving, %d%% picking"):format(v.T > 0 and b.travel / v.T * 100 + 0.5 or 0, v.T > 0 and b.picking / v.T * 100 + 0.5 or 0))
+		line("kv", "Loops per hour", ("%.1f"):format(b.loopsH))
+		line("kv", "Picks per loop", ("%.1f of %d stops have a herb up (%d%%)%s"):format(b.picksLoop, #v.route, b.up * 100 + 0.5,
+			b.grown < 1 and (" - the loop is quicker than regrowth, so only %d%% of the usual"):format(b.grown * 100 + 0.5) or ""))
+		local picksH, herbsH = 0, 0
+		for _, h in ipairs(b.herbs) do picksH, herbsH = picksH + h.picksH, herbsH + h.herbsH end
+		line("kv", "Per hour", ("%s picks, %s herbs"):format(num(picksH), num(herbsH)))
+		line("kv", "Each pick", ("%s on average; each stop passed %s"):format(money(b.picksLoop > 0 and v.copper / b.picksLoop or 0), money(v.copper / #v.route)))
+		line("head", "BY HERB, PER HOUR")
+		line("rowhead", "Herb", "Stops", "Picks", "Herbs", "Gold", "Share")
+		local slow = {}
+		for _, h in ipairs(b.herbs) do
+			local l = line("row", h.row.name, num(h.stops), num(h.picksH), num(h.herbsH), money(h.copperH), ("%d%%"):format(h.share * 100 + 0.5))
+			if h.row.r then l.cols[1]:SetTextColor(h.row.r, h.row.g, h.row.b) end
+			local t = h.row.trust
+			if t and t.perDay and t.perDay > 0 then
+				slow[#slow + 1] = ("%s sells %s a day (TSM region); an hour here gathers %s.%s"):format(h.row.name, num(t.perDay), num(h.herbsH),
+					h.herbsH > t.perDay and " That is more than the market takes in a day: list a little at a time, or the price will drop." or "")
+			end
+		end
+		line("note", "Stops: loop stops where the herb grows (a spot shared by herbs counts by its share). Gold: cash after the auction cut, weighted by how often it sells.")
+		if #slow > 0 then
+			line("head", "THE MARKET")
+			for _, n in ipairs(slow) do line("note", n) end
+		end
+		line("head", "WHAT THE ESTIMATE ASSUMES")
+		local src = #ME.Value:Sources() > 0 and table.concat(ME.Value:Sources(), "/") or "vendor prices only (no TSM or Auctionator)"
+		line("kv", "Prices", ("%s; after the 5%% cut and a deposit, weighted by sale rate"):format(src))
+		local c = calib()[z.map]
+		line("kv", "Spots with a herb", ("%d%% %s"):format(b.f * 100 + 0.5, b.ownF and ("(your runs here: %d found at %d stops)"):format(c.found, c.passed)
+			or ("(assumed until you pass 15 stops here; so far %d)"):format(c and c.passed or 0)))
+		local own = {}
+		for _, h in ipairs(b.herbs) do if h.row.ownYield then own[#own + 1] = ("%s %.1f"):format(h.row.name, h.row.yield) end end
+		line("kv", "Herbs per pick", #own > 0 and ("yours: %s; others %.1f until you pick them 5 times"):format(table.concat(own, ", "), DEFAULT_YIELD)
+			or ("%.1f (assumed until you pick a herb 5 times)"):format(DEFAULT_YIELD))
+		line("kv", "Speed", ("%.1f yd/s %s (your fastest seen%s)"):format(b.speed, b.how, b.how == "on foot" and "; mounted speed is learned when you ride" or ""))
+		line("kv", "Picking", ("%d s a pick; spots regrow in about %d min"):format(b.pick, b.respawn / 60))
+		local cheap = {}
+		for _, row in ipairs(z.herbs) do
+			if row.canPick and row.perPick > 0 and not p.set[row.id] then cheap[#cheap + 1] = row.name end
+		end
+		line("kv", "Loop", ("%s; herbs under %d%% of the best pick left out%s"):format((db().loopMinutes or 15) > 0 and ("about %d min, best areas of the zone"):format(db().loopMinutes) or "the whole zone",
+			db().cheapPercent or 25, #cheap > 0 and (": " .. table.concat(cheap, ", ")) or " (none here)"))
+		if #p.variants > 1 then
+			line("head", "OTHER LOOPS HERE")
+			for i, o in ipairs(p.variants) do
+				if i ~= p.pick then
+					line("kv", o.name, ("%s  -  %d stops, %s, %s"):format(perHour(o.gph), #o.route, minutes(o.T), o.place))
+				end
+			end
+		end
+	end
+	for i = used + 1, #det.lines do for _, t in ipairs(det.lines[i].cols) do t:Hide() end end
+	det:SetHeight(-y + 10)
+end
+
+function Routes:ToggleDetails()
+	if not det then buildDetails() end
+	if det:IsShown() then det:Hide() return end
+	det:ClearAllPoints()
+	-- Beside the window, on the side with room.
+	local sw = (UIParent.GetWidth and UIParent:GetWidth()) or 1920
+	local ws = (win.GetEffectiveScale and win:GetEffectiveScale() or 1) / ((UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1)
+	if ((win:GetRight() or 0) * ws) + 6 + DW <= sw then
+		det:SetPoint("TOPLEFT", win, "TOPRIGHT", 6, 0)
+	else
+		det:SetPoint("TOPRIGHT", win, "TOPLEFT", -6, 0)
+	end
+	det:Show()
+	self:RefreshDetails()
 end
 
 function Routes:Announce()
@@ -958,8 +1342,12 @@ function Routes:Announce()
 	for i, row in ipairs(best) do parts[#parts + 1] = ("%d. %s (~%s, %s a pick)"):format(i, row.name, perHour(row.gph), money(row.perPick)) end
 	ME:Print("Most profitable herbs here: " .. table.concat(parts, "  "))
 	local p = self.plan
-	if p and p.route and #p.route > 0 then
-		ME:Print(("Best mixed loop: %d stops, about %s."):format(#p.route, perHour(p.gph)))
+	if p and p.variants and #p.variants > 0 then
+		local parts = {}
+		for _, v in ipairs(p.variants) do
+			parts[#parts + 1] = ("%s (%s, %d stops, %s, ~%s)"):format(v.name, v.place, #v.route, minutes(v.T), perHour(v.gph))
+		end
+		ME:Print("Loops here: " .. table.concat(parts, "; "))
 	end
 end
 
@@ -1275,6 +1663,14 @@ function Routes:ApplySettings()
 		if win and win:IsShown() then self:Plan() elseif self.plan and not follow then self.plan = nil end
 	end
 	builtWith = key
+	-- Near me switched: open the matching loop.
+	local p = self.plan
+	if p and p.variants and not follow and self.nearMeWas ~= nil and self.nearMeWas ~= (db().nearMe and true or false) then
+		local pickI = 1
+		if db().nearMe then for i, v in ipairs(p.variants) do if v.near then pickI = i break end end end
+		self:Pick(pickI)
+	end
+	self.nearMeWas = db().nearMe and true or false
 	self:RefreshWorld()
 end
 

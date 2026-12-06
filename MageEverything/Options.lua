@@ -243,6 +243,7 @@ local function define()
 	check(db.routes, "worldLine", "Herb routes: draw the loop on the world map", nil)
 	slider(db.routes, "loopMinutes", "Herb routes: loop length in minutes (0 = the whole zone)",
 		"Routes cover the best area of the zone for a loop this long, so busy zones like Stranglethorn get a loop you can run, not one through every spot.", 0, 60, 5, "%d")
+	check(db.routes, "nearMe", "Herb routes: open on the loop near me", "Busy zones offer several loops (best, near you, other areas); with this on the window opens on the one that starts where you stand, not the best-paying one.")
 	slider(db.routes, "cheapPercent", "Herb routes: leave out herbs under this % of the best herb's pick",
 		"Cheap herbs are left out of the loop (click one in the list to take it anyway). 0 takes every herb that sells.", 0, 60, 5, "%d%%")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn; click it to skip a stop, right-click to stop the route.")

@@ -582,6 +582,21 @@ add({ key = "routesdense", name = "Herb route in a crowded zone", group = "Gathe
 			if row.canPick and row.perPick > 0 and ME.Routes:Cheap(plan.z, row) and not plan.set[row.id] then cheapOut = true end
 		end
 		e.expect(cheapOut, "A cheap herb is left out of the loop")
+		e.expect(plan.variants and #plan.variants >= 2, ("Several loops on offer (%d)"):format(plan.variants and #plan.variants or 0))
+		local near
+		for i, v in ipairs(plan.variants or {}) do if v.near then near = i end end
+		e.expect(near ~= nil, "One of them starts near you")
+		if near then ME.Routes:Pick(near) end
+		e.expect(plan.pick == near and plan.route == plan.variants[near].route, "Picking a loop shows it")
+		ME.Routes:ToggleDetails()
+		local det = rawget(_G, "MageEverythingRouteDetails")
+		e.expect(det and det:IsShown() and det:GetHeight() > 200, "The details panel shows the full breakdown")
+		local v = plan.variants[plan.pick]
+		local b = ME.Routes:Breakdown(plan.z, v, plan.set)
+		e.expect(math.abs(b.copperH - v.gph) < math.max(1, v.gph * 0.01), "The herb-by-herb gold adds up to the loop's gold per hour")
+		ME:Print("dummy")
+		ME.Routes:Announce()
+		e.expect(e.chatHas("Loops here"), "Chat lists the loops")
 		print(("routesdense: built in %.2f s cpu"):format(os.clock() - t0))
 		ME.db.routes.cheapPercent = 25
 		e.wait(1)

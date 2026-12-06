@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.27.0"] = {
+		"Herb routes: busy zones offer up to four loops as tabs under the map: the best one, one that starts where you stand, and other areas of the zone (named by where they are, like North-east), each with its gold per hour. Click one to show it; Start follows the one shown.",
+		"Herb routes: new option to open on the loop near you instead of the best-paying one.",
+		"Herb routes: Details opens the full breakdown of the loop shown. It lists gold per hour and per loop, stops and how many were dropped as not worth the detour, length and the average gap between stops, loop time split into moving and picking, and loops per hour. It also gives picks and herbs per loop and per hour, and the value of a pick and of a stop.",
+		"Herb routes, Details, part two: a herb-by-herb table per hour (stops, picks, herbs, gold, share), how many of each herb the region sells a day against what you would gather, every assumption the estimate rests on and where it comes from, and the other loops in the zone. Tell me in chat lists the loops too.",
+	},
 	["1.26.2"] = {
 		"Herb routes in crowded zones (Stranglethorn with GatherMate2's data): the loop now covers the best area of the zone for a 15-minute run instead of every spot in it, so it is one you can actually ride. It tries several dense spots, grows an area around each and keeps the one that pays best per hour. Loop length is an option (0 = the whole zone, as before).",
 		"Herb routes: cheap herbs (under 25% of what the zone's best herb brings a pick) are left out of the loop; click one in the list to take it anyway. The limit is an option.",

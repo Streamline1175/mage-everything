@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.26.2"
+ME.version = "1.27.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ ME.defaults = {
 		showQuestXP = true, effects = true,
 	},
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
-	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, loopMinutes = 15, cheapPercent = 25 },
+	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, loopMinutes = 15, cheapPercent = 25, nearMe = false },
 	herbs = { mini = true, miniScale = 1.0, pins = true, minimapPins = true, gatherMate = true, pinsWithGatherMate = false },
 	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true,
 		container = true, threat = true, fade = true, style = 1, texture = 1, width = 128, height = 11,
