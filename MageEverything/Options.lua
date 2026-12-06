@@ -248,6 +248,9 @@ local function define()
 	check(db.routes, "nearMe", "Herb routes: open on the loop near me", "Busy zones offer several loops (best, near you, other areas); with this on the window opens on the one that starts where you stand, not the best-paying one.")
 	slider(db.routes, "cheapPercent", "Herb routes: leave out herbs under this % of the best herb's pick",
 		"Cheap herbs are left out of the loop (click one in the list to take it anyway). 0 takes every herb that sells.", 0, 60, 5, "%d%%")
+	slider(db.routes, "farmAbove", "Where to farm: zones may go up to this many levels above you",
+		"Zones that start at or below your level but whose mobs go higher are listed as Careful, up to this many levels above you. Zones whose mobs top out at most 2 above you are Safe.", 3, 15, 1, "%d")
+	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn; click it to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
 	check(db.routes, "external", "Herb routes: also lead with TomTom, Polestar or the map pin", "Always used when the guide arrow is off.")
@@ -1078,6 +1081,7 @@ local function help()
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
 	print("  /mage routes - Herb routes: most profitable herbs in this zone and the best loop to farm them")
+	print("  /mage farm - Where to farm herbs: every zone's best loop for your level, best gold per hour first")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
 	print("  /mage ranks - action buttons on an old spell rank (/mage ranks reset forgets the ones you kept)")
@@ -1134,7 +1138,11 @@ local function slash(msg)
 		Options:Diagnose()
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
-	elseif msg == "routes" or msg == "route" or msg == "farm herbs" then
+	elseif msg == "farm" or msg == "where" or msg == "farm herbs" or msg == "where to farm" then
+		ME.Routes:ToggleFarm()
+	elseif msg == "farm best" then
+		ME.Routes:AnnounceFarm()
+	elseif msg == "routes" or msg == "route" then
 		ME.Routes:Toggle()
 	elseif msg == "routes best" or msg == "herbs best" then
 		if not (ME.Routes.plan and ME.Routes.plan.z) then ME.Routes:Plan() C_Timer.After(1.5, function() ME.Routes:Announce() end) else ME.Routes:Announce() end

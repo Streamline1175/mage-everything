@@ -909,7 +909,12 @@ A["C_Map.GetMapArtLayerTextures"] = function(map, layer)
 	for i, f in ipairs(a and a.tiles or {}) do out[i] = f end
 	return out
 end
-A["C_Map.GetMapInfo"] = function(id) return { mapID = id, name = W.zone.name, mapType = 3, parentMapID = 1415 } end
+local MAPNAMES = { [1420] = "Tirisfal Glades", [1424] = "Hillsbrad Foothills", [1434] = "Stranglethorn Vale", [1436] = "Westfall",
+	[1443] = "Desolace", [1446] = "Tanaris", [1419] = "Blasted Lands", [1417] = "Arathi Highlands", [1435] = "Swamp of Sorrows" }
+A["C_Map.GetMapInfo"] = function(id)
+	local name = (id == W.zone.mapID and W.zone.name) or MAPNAMES[id] or W.zone.name
+	return { mapID = id, name = name, mapType = 3, parentMapID = 1415 }
+end
 A["C_Map.CanSetUserWaypointOnMap"] = function() return true end
 A["C_Map.SetUserWaypoint"] = function(p) W.waypoint = p; W.logf("world", "map pin set") end
 A["C_Map.ClearUserWaypoint"] = function() W.waypoint = nil end

@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.28.0"] = {
+		"Where to farm herbs (/mage farm, or the button at the top of Herb routes): every zone's best loop for your level, faction and Herbalism skill, best gold per hour first. Each zone is marked Safe (its mobs top out at most 2 levels above you) or Careful (it starts at your level, but parts go higher), with the herbs that carry the loop.",
+		"Where to farm: type the gold you need and each zone says how long it takes. Zones a few levels too high are listed apart, for later; enemy-side zones are left out (an option), and zones on the other continent are marked.",
+		"Where to farm: click a zone to open its loop in Herb routes; Start then reads Lead me there and puts a waypoint on the loop. When you arrive, the window works the loop out for where you stand.",
+	},
 	["1.27.1"] = {
 		"Fixed: clicking a reminder icon (the Mana gem, water, food, buffs) and clicking the sheep button did nothing. These buttons now act once when you let go of the mouse button, as Polestar's buttons do, whatever your 'cast on key down' setting. Portal menu and decurse bar buttons too. Keybinds to them act when the key comes up.",
 		"Polymorph always sets focus (new option, on): the keys that cast Polymorph from your action bars now make the sheep your focus, so the sheep button always re-sheeps the right mob. Clicking the action button with the mouse casts it as before.",

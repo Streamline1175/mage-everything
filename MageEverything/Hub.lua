@@ -23,6 +23,7 @@ local function entries()
 		{ "Interface\\Icons\\Spell_Arcane_PortalDalaran", "Portals and teleports", function() ME.Portals:Toggle() end, "Left-click teleports, right-click opens a portal" },
 		{ "Interface\\Icons\\INV_Misc_Flower_02", "Herbalism tracker", function() ME.Herbs:Toggle() end, "Skill, next herb and every node" },
 		{ "Interface\\Icons\\INV_Misc_Map_01", "Herb routes", function() ME.Routes:Toggle() end, "Best herbs in this zone and a farming loop" },
+		{ "Interface\\Icons\\INV_Misc_Flower_04", "Where to farm herbs", function() ME.Routes:ToggleFarm() end, "Every zone's best loop for your level, best gold per hour first" },
 		{ "Interface\\Icons\\INV_Misc_Note_01", "Session log", function() ME.Session:Show() end, "Everything since login, ready to copy" },
 		{ "Interface\\Icons\\INV_Misc_Map_01", "Arrow: nearest herb", function() ME.HerbMap:WaypointNearest() end,
 			"Nearest known herb that still gives you skill-ups (TomTom, Polestar or the map pin)" },

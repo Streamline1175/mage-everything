@@ -387,7 +387,7 @@ function Routes:Build(z, set, nearX, nearY, seeds)
 		local v = self:BuildArea(z, area, nearX, nearY)
 		if not best or v.gph > best.gph then best = v end
 	end
-	return best.route, best.L, best.T, best.copper, best.gph
+	return best.route, best.L, best.T, best.copper, best.gph, best
 end
 
 -- Where in the zone a loop is: "North-east", "Centre" and so on.
@@ -496,21 +496,34 @@ end
 ---------------------------------------------------------------------------
 -- Background job: analysis plus the routes (one per herb and the best mix)
 ---------------------------------------------------------------------------
-local job, runner
-local function run(fn)
+-- Jobs by name ("plan", "farm"): a new one replaces the job of that name.
+local jobs, runner = {}, nil
+local function run(fn, key)
 	if not runner then
 		runner = CreateFrame("Frame")
 		runner:SetScript("OnUpdate", function()
-			if not job then return end
-			sliceStart = clock()
-			local ok, err = coroutine.resume(job)
-			if coroutine.status(job) == "dead" then
-				job = nil
-				if not ok then ME:Print("Herb route failed: " .. tostring(err)) end
+			local keys = {}
+			for k in pairs(jobs) do keys[#keys + 1] = k end
+			for _, k in ipairs(keys) do
+				local co = jobs[k]
+				sliceStart = clock()
+				local ok, err = coroutine.resume(co)
+				if coroutine.status(co) == "dead" then
+					if jobs[k] == co then jobs[k] = nil end
+					if not ok then ME:Print("Herb route failed: " .. tostring(err)) end
+				end
 			end
 		end)
 	end
-	job = coroutine.create(fn)
+	jobs[key or "plan"] = coroutine.create(fn)
+end
+
+-- A zone's name from its map ID.
+local function zoneName(map)
+	local C_Map = G("C_Map")
+	local info = map and C_Map and C_Map.GetMapInfo and ME.Try(C_Map.GetMapInfo, map)
+	local n = type(info) == "table" and ME.Plain(info.name)
+	return type(n) == "string" and n or nil
 end
 
 function Routes:Plan(map)
@@ -520,7 +533,9 @@ function Routes:Plan(map)
 		self:Refresh()
 		return
 	end
-	local px, py = select(2, ME.HerbMap.Here())
+	-- Your position counts only on the zone you are in.
+	local hereMap, px, py = ME.HerbMap.Here()
+	if hereMap ~= map then px, py = nil, nil end
 	self.plan = { busy = true, map = map }
 	self:Refresh()
 	self:RefreshDetails()
@@ -648,7 +663,14 @@ function Routes:Start()
 	local p = self.plan
 	if not (p and p.route and #p.route >= 1) then ME:Print("No herb route here yet: open /mage routes first.") return end
 	local map, x, y = ME.HerbMap.Here()
-	if map ~= p.map then ME:Print("That route is for another zone.") return end
+	if map ~= p.map then
+		-- Another zone (picked from Where to farm): point the way to the loop.
+		local s = p.route[1]
+		local ok = ME.Providers:Waypoint(p.map, s.x, s.y, ("Herb loop: %s"):format(zoneName(p.map) or "zone"))
+		ME:Print(("That loop is in %s.%s Press Start again when you get there."):format(zoneName(p.map) or "another zone",
+			ok and " A waypoint marks its first stop." or ""))
+		return
+	end
 	-- Begin at the stop nearest to you.
 	local w, h = p.z.w, p.z.h
 	local idx, bestD = 1, math.huge
@@ -902,6 +924,16 @@ local function build()
 	win.chat = FX.Button(win, "Tell me in chat", 120, 24)
 	win.chat:SetPoint("LEFT", win.details, "RIGHT", 8, 0)
 	win.chat:SetScript("OnClick", function() Routes:Announce() end)
+	win.farm = FX.Button(win, "Where to farm", 104, 22, { accent = { 0.35, 0.8, 0.45 } })
+	win.farm:SetPoint("RIGHT", win, "TOPRIGHT", -34, -20)
+	win.farm:SetScript("OnClick", function() Routes:ToggleFarm() end)
+	win.farm:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Where to farm herbs")
+		GameTooltip:AddLine("Every zone's best loop for your level, side and Herbalism skill, best gold per hour first.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	win.farm:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	win:HookScript("OnHide", function() if Routes.detailsFrame then Routes.detailsFrame:Hide() end end)
 	win:Hide()
 end
@@ -1059,7 +1091,7 @@ function Routes:Refresh()
 	if not (win and win:IsShown()) then return end
 	local p = self.plan or {}
 	local z = p.z
-	local zone = (G("GetZoneText") and GetZoneText()) or ""
+	local zone = zoneName(p and p.map) or (G("GetZoneText") and GetZoneText()) or ""
 	if ME.issecret(zone) then zone = "" end
 	win.w.subtitle:SetText(z and ("%s  -  %d spots known (%d yours, %d GatherMate2)"):format(zone, #z.spots, z.mine, z.gm) or zone)
 	drawMap(p)
@@ -1141,7 +1173,7 @@ function Routes:Refresh()
 	end
 	win.summary:ClearAllPoints()
 	win.summary:SetPoint("TOPLEFT", map, "BOTTOMLEFT", 2, (#vs > 1 and not p.busy) and -42 or -8)
-	win.start:SetText(follow and "Stop route" or "Start route")
+	win.start:SetText(follow and "Stop route" or ((p.map and p.map ~= ME.HerbMap.Here()) and "Lead me there" or "Start route"))
 	win.start:SetEnabled(follow ~= nil or (p.route ~= nil and #p.route > 0))
 	local listH = math.min(8, #list) * ROW
 	win:SetHeight(50 + MAPH + 8 + 16 + 30 + 18 + listH + 52 + ((#vs > 1 and not p.busy) and 34 or 0))
@@ -1249,7 +1281,7 @@ function Routes:RefreshDetails()
 	y, used = -50, 0
 	local p = self.plan
 	local v = p and p.variants and p.pick and p.variants[p.pick]
-	local zone = (G("GetZoneText") and GetZoneText()) or ""
+	local zone = zoneName(p and p.map) or (G("GetZoneText") and GetZoneText()) or ""
 	if ME.issecret(zone) then zone = "" end
 	if not (v and p.z and #v.route > 0) then
 		det.w.subtitle:SetText(zone)
@@ -1357,6 +1389,345 @@ function Routes:Toggle()
 	win:Show()
 	local m = ME.HerbMap.Here()
 	if not self.plan or self.plan.map ~= m or not self.plan.z then self:Plan(m) else self:Refresh() end
+end
+
+---------------------------------------------------------------------------
+-- Where to farm: every zone's best loop, for your level, side and skill
+---------------------------------------------------------------------------
+-- uiMapID, name, zone level range, side ("A", "H"; nil = contested).
+-- Level ranges are the zones' usual ones; the loop can cross the higher end.
+local ZONES = {
+	{ 1420, "Tirisfal Glades", 1, 10, "H" }, { 1426, "Dun Morogh", 1, 10, "A" }, { 1429, "Elwynn Forest", 1, 10, "A" },
+	{ 1411, "Durotar", 1, 10, "H" }, { 1412, "Mulgore", 1, 10, "H" }, { 1438, "Teldrassil", 1, 10, "A" },
+	{ 1421, "Silverpine Forest", 10, 20, "H" }, { 1436, "Westfall", 10, 20, "A" }, { 1432, "Loch Modan", 10, 20, "A" },
+	{ 1439, "Darkshore", 10, 20, "A" }, { 1413, "The Barrens", 10, 25, "H" }, { 1433, "Redridge Mountains", 15, 25, "A" },
+	{ 1442, "Stonetalon Mountains", 15, 27 }, { 1431, "Duskwood", 18, 30, "A" }, { 1440, "Ashenvale", 18, 30 },
+	{ 1437, "Wetlands", 20, 30, "A" }, { 1424, "Hillsbrad Foothills", 20, 30 }, { 1441, "Thousand Needles", 25, 35 },
+	{ 1416, "Alterac Mountains", 30, 40 }, { 1417, "Arathi Highlands", 30, 40 }, { 1443, "Desolace", 30, 40 },
+	{ 1434, "Stranglethorn Vale", 30, 45 }, { 1435, "Swamp of Sorrows", 35, 45 }, { 1418, "Badlands", 35, 45 },
+	{ 1445, "Dustwallow Marsh", 35, 45 }, { 1425, "The Hinterlands", 40, 50 }, { 1444, "Feralas", 40, 50 },
+	{ 1446, "Tanaris", 40, 50 }, { 1427, "Searing Gorge", 43, 50 }, { 1419, "Blasted Lands", 45, 55 },
+	{ 1447, "Azshara", 45, 55 }, { 1448, "Felwood", 48, 55 }, { 1449, "Un'Goro Crater", 48, 55 },
+	{ 1428, "Burning Steppes", 50, 58 }, { 1422, "Western Plaguelands", 51, 58 }, { 1423, "Eastern Plaguelands", 53, 60 },
+	{ 1430, "Deadwind Pass", 55, 60 }, { 1451, "Silithus", 55, 60 }, { 1452, "Winterspring", 55, 60 },
+}
+Routes.ZONES = ZONES
+local KALIMDOR = { [1411] = true, [1412] = true, [1413] = true, [1438] = true, [1439] = true, [1440] = true, [1441] = true,
+	[1442] = true, [1443] = true, [1444] = true, [1445] = true, [1446] = true, [1447] = true, [1448] = true, [1449] = true,
+	[1450] = true, [1451] = true, [1452] = true }
+local function continent(map) if not map then return nil end return KALIMDOR[map] and "Kalimdor" or "Eastern Kingdoms" end
+
+-- How a zone suits your level: "safe" (its mobs top out at most 2 levels
+-- above you), "careful" (it starts at or below your level, but parts go up
+-- to routes.farmAbove levels above you) or "high".
+function Routes:Safety(lo, hi, level)
+	if hi <= level + 2 then return "safe" end
+	if lo <= level + 1 and hi <= level + (db().farmAbove or 10) then return "careful" end
+	return "high"
+end
+
+-- Ranks the zones (in the background). Each row: map, name, lo, hi, side,
+-- safety, enemy, other (continent), spots, gph, stops, T, place, herbs
+-- (names, best first) and locked (good herbs above your skill).
+function Routes:RankZones()
+	local level = ME.Plain(UnitLevel("player")) or 1
+	local faction = ME.Plain((UnitFactionGroup("player")))
+	local mine = faction == "Horde" and "H" or (faction == "Alliance" and "A" or nil)
+	local here = continent((ME.HerbMap.Here()))
+	local farm = { busy = true, rows = {}, level = level, skill = ME.Herbs:Skill(), done = 0, total = #ZONES }
+	self.farm = farm
+	self:RefreshFarm()
+	run(function()
+		for _, zd in ipairs(ZONES) do
+			local map = zd[1]
+			local row = { map = map, name = zoneName(map) or zd[2], lo = zd[3], hi = zd[4], side = zd[5], spots = 0, gph = 0 }
+			row.safety = self:Safety(row.lo, row.hi, level)
+			row.enemy = row.side ~= nil and mine ~= nil and row.side ~= mine
+			row.other = here ~= nil and continent(map) ~= here
+			local z = self:Analyze(map)
+			row.spots = #z.spots
+			if #z.spots > 0 then
+				local set = {}
+				for _, h in ipairs(z.herbs) do if self:Included(z, h) then set[h.id] = true end end
+				local route, _, T, _, gph, best = self:Build(z, set, nil, nil, 3)
+				row.gph, row.stops, row.T = gph or 0, #route, T or 0
+				row.place = best and best.cx and compass(best.cx, best.cy)
+				-- The herbs that carry the loop, and good ones you cannot pick yet.
+				local list, locked = {}, {}
+				for _, h in ipairs(z.herbs) do
+					if set[h.id] then list[#list + 1] = h
+					elseif not h.canPick and h.cash > 0 and h.spots >= 5 then locked[#locked + 1] = h end
+				end
+				table.sort(list, function(a, b) return a.perPick * a.spots > b.perPick * b.spots end)
+				row.herbs = {}
+				for i = 1, math.min(3, #list) do row.herbs[i] = list[i].name end
+				table.sort(locked, function(a, b) return a.cash * a.spots > b.cash * b.spots end)
+				row.locked = locked[1] and { name = locked[1].name, req = locked[1].req } or nil
+			end
+			farm.rows[#farm.rows + 1] = row
+			farm.done = farm.done + 1
+			if farm.done % 4 == 0 then self:RefreshFarm() end
+		end
+		local order = { safe = 1, careful = 1, high = 2 }
+		table.sort(farm.rows, function(a, b)
+			local oa, ob = (a.enemy and 3 or order[a.safety]), (b.enemy and 3 or order[b.safety])
+			if oa ~= ob then return oa < ob end
+			return a.gph > b.gph
+		end)
+		farm.busy = false
+		self:RefreshFarm()
+	end, "farm")
+end
+
+-- The zones worth showing: those you can farm (best first; enemy-side zones
+-- only with routes.enemyZones), then up to three for a few levels on.
+function Routes:FarmPicks()
+	local f = self.farm
+	local now, later = {}, {}
+	if not f then return now, later end
+	for _, r in ipairs(f.rows) do
+		if r.gph > 0 and (db().enemyZones or not r.enemy) then
+			if r.safety ~= "high" then
+				if #now < 10 then now[#now + 1] = r end
+			elseif #later < 3 then
+				later[#later + 1] = r
+			end
+		end
+	end
+	table.sort(later, function(a, b) return a.gph > b.gph end)
+	return now, later
+end
+
+local FW = 500
+local farmF
+local function goalCopper() return math.max(0, tonumber(db().goldGoal) or 0) * 10000 end
+
+local function buildFarm()
+	farmF = CreateFrame("Frame", "MageEverythingFarmZones", UIParent)
+	farmF:SetSize(FW, 300)
+	farmF:SetFrameStrata("HIGH")
+	farmF:SetClampedToScreen(true)
+	ME:MakeMovable(farmF, "farmzones", "Where to farm", "CENTER", -260, 20)
+	farmF.w = FX.Window(farmF, { title = "Where to farm herbs", subtitle = true, icon = "Interface\\Icons\\INV_Misc_Map_01", header = 40, accent = { 0.35, 0.8, 0.45 } })
+	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingFarmZones") end
+
+	-- Gold goal: each zone then says how long it takes.
+	local gl = fs(farmF, 11, 0.75, 0.75, 0.75)
+	gl:SetPoint("TOPLEFT", farmF, "TOPLEFT", 12, -50)
+	gl:SetText("Gold I need:")
+	local goal = CreateFrame("EditBox", "MageEverythingFarmGoal", farmF)
+	goal:SetSize(60, 20)
+	goal:SetPoint("LEFT", gl, "RIGHT", 6, 0)
+	goal:SetAutoFocus(false)
+	goal:SetNumeric(true)
+	goal:SetMaxLetters(5)
+	goal:SetFontObject("GameFontHighlightSmall")
+	goal:SetTextInsets(6, 6, 0, 0)
+	local gbg = goal:CreateTexture(nil, "BACKGROUND")
+	gbg:SetAllPoints()
+	gbg:SetColorTexture(1, 1, 1, 0.05)
+	FX.Border(goal, 1, 1, 1, 1, 0.12)
+	local function setGoal(self)
+		db().goldGoal = tonumber(self:GetText()) or 0
+		Routes:RefreshFarm()
+	end
+	goal:SetScript("OnEnterPressed", function(self) setGoal(self) self:ClearFocus() end)
+	goal:SetScript("OnEditFocusLost", setGoal)
+	goal:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	farmF.goal = goal
+	farmF.goalNote = fs(farmF, 10, 0.6, 0.6, 0.6)
+	farmF.goalNote:SetPoint("LEFT", goal, "RIGHT", 8, 0)
+
+	farmF.refresh = FX.Button(farmF, "Check again", 96, 20)
+	farmF.refresh:SetPoint("TOPRIGHT", farmF, "TOPRIGHT", -12, -50)
+	farmF.refresh:SetScript("OnClick", function() Routes:RankZones() end)
+
+	farmF.status = fs(farmF, 10, 0.7, 0.7, 0.7)
+	farmF.status:SetPoint("TOPLEFT", farmF, "TOPLEFT", 12, -76)
+	farmF.status:SetWidth(FW - 24)
+	farmF.status:SetWordWrap(true)
+	farmF.status:SetJustifyH("LEFT")
+	farmF.rows = {}
+	farmF.later = fs(farmF, 10, 0.5, 0.85, 0.55)
+	farmF.foot = fs(farmF, 10, 0.55, 0.55, 0.55)
+	farmF.foot:SetWidth(FW - 24)
+	farmF.foot:SetWordWrap(true)
+	farmF.foot:SetJustifyH("LEFT")
+	farmF:Hide()
+end
+
+local SAFETY = { safe = { 0.45, 1, 0.5, "Safe" }, careful = { 1, 0.82, 0.25, "Careful" }, high = { 0.6, 0.6, 0.6, "Too high" } }
+
+local function farmRow(i)
+	local r = farmF.rows[i]
+	if r then return r end
+	r = CreateFrame("Button", nil, farmF)
+	r:SetSize(FW - 16, 34)
+	r:RegisterForClicks("LeftButtonUp")
+	local hl = r:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetColorTexture(1, 1, 1, 0.06)
+	r.rank = fs(r, 12, 0.6, 0.6, 0.6)
+	r.rank:SetPoint("TOPLEFT", 4, -3)
+	r.rank:SetWidth(18)
+	r.rank:SetJustifyH("RIGHT")
+	r.name = fs(r, 12)
+	r.name:SetPoint("TOPLEFT", 28, -3)
+	r.name:SetWidth(200)
+	r.name:SetJustifyH("LEFT")
+	r.gph = fs(r, 12, 1, 0.82, 0.25)
+	r.gph:SetPoint("TOPRIGHT", -6, -3)
+	r.gph:SetJustifyH("RIGHT")
+	r.tag = fs(r, 10)
+	r.tag:SetPoint("RIGHT", r.gph, "LEFT", -10, 0)
+	r.sub = fs(r, 10, 0.65, 0.65, 0.65)
+	r.sub:SetPoint("TOPLEFT", 28, -18)
+	r.sub:SetWidth(FW - 16 - 28 - 140)
+	r.sub:SetJustifyH("LEFT")
+	r.goal = fs(r, 10, 0.85, 0.75, 0.45)
+	r.goal:SetPoint("TOPRIGHT", -6, -18)
+	r.goal:SetWidth(134)
+	r.goal:SetJustifyH("RIGHT")
+	r:SetScript("OnClick", function(self)
+		if not self.row then return end
+		Routes:Show(self.row.map)
+	end)
+	r:SetScript("OnEnter", function(self)
+		local z = self.row
+		if not z then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(z.name)
+		GameTooltip:AddDoubleLine("Zone levels", ("%d-%d"):format(z.lo, z.hi), 1, 1, 1, 1, 1, 1)
+		local s = SAFETY[z.safety]
+		GameTooltip:AddDoubleLine("For you", s[4], 1, 1, 1, s[1], s[2], s[3])
+		if z.safety == "careful" then
+			GameTooltip:AddLine(("Parts of the zone go up to level %d; the loop may cross them. Mind elites and big pulls."):format(z.hi), 1, 0.82, 0.25, true)
+		end
+		GameTooltip:AddDoubleLine("Best loop", ("%s, %d stops, %s"):format(z.place or "whole zone", z.stops or 0, minutes(z.T or 0)), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Gold per hour", perHour(z.gph), 1, 1, 1, 1, 0.82, 0.25)
+		GameTooltip:AddDoubleLine("Spots known", z.spots, 1, 1, 1, 1, 1, 1)
+		if #z.herbs > 0 then GameTooltip:AddDoubleLine("Herbs in the loop", table.concat(z.herbs, ", "), 1, 1, 1, 1, 1, 1) end
+		if z.locked then GameTooltip:AddLine(("%s grows here too, from Herbalism %d."):format(z.locked.name, z.locked.req), 0.6, 0.8, 1, true) end
+		if z.enemy then GameTooltip:AddLine("Enemy territory: their guards and towns.", 1, 0.4, 0.4, true) end
+		if z.other then GameTooltip:AddLine("On the other continent.", 0.7, 0.7, 0.7) end
+		GameTooltip:AddLine("Click to open this zone's loop in Herb routes.", 0.5, 1, 0.55)
+		GameTooltip:Show()
+	end)
+	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	farmF.rows[i] = r
+	return r
+end
+
+local function fillRow(r, i, z, y)
+	r.row = z
+	r:ClearAllPoints()
+	r:SetPoint("TOPLEFT", farmF, "TOPLEFT", 8, y)
+	r.rank:SetText(i and tostring(i) or "")
+	local s = SAFETY[z.safety]
+	r.name:SetText(("%s  |cff999999%d-%d|r"):format(z.name, z.lo, z.hi))
+	r.name:SetTextColor(z.safety == "high" and 0.7 or 1, z.safety == "high" and 0.7 or 1, z.safety == "high" and 0.7 or 1)
+	r.tag:SetText(z.enemy and "|cffff6060Enemy|r" or s[4])
+	r.tag:SetTextColor(s[1], s[2], s[3])
+	r.gph:SetText(perHour(z.gph))
+	-- The two herbs that pay most here (all of them in the tooltip).
+	r.sub:SetText(table.concat({ z.herbs[1], z.herbs[2] }, ", ") .. (z.other and "  ·  other continent" or ""))
+	local goal = goalCopper()
+	if goal > 0 and z.gph > 0 then
+		local m = goal / z.gph * 60
+		r.goal:SetText(m >= 60 and ("%dh %02dm to your gold"):format(m / 60, m % 60) or ("%d min to your gold"):format(m + 0.5))
+	else
+		r.goal:SetText("")
+	end
+	r:Show()
+end
+
+function Routes:RefreshFarm()
+	if not (farmF and farmF:IsShown()) then return end
+	local f = self.farm
+	local skill = f and f.skill
+	farmF.w.subtitle:SetText(f and ("Level %d%s"):format(f.level, skill and (", Herbalism " .. skill) or ", no Herbalism") or "")
+	if not farmF.goal:HasFocus() then
+		local g = tonumber(db().goldGoal) or 0
+		farmF.goal:SetText(g > 0 and tostring(g) or "")
+	end
+	local have = ME.Plain(G("GetMoney") and GetMoney()) or 0
+	farmF.goalNote:SetText(("you have %s"):format(money(have)))
+	local now, later = self:FarmPicks()
+	if not f then
+		farmF.status:SetText("")
+	elseif f.busy then
+		farmF.status:SetText(("Working out every zone's best loop... %d of %d"):format(f.done, f.total))
+	elseif not skill then
+		farmF.status:SetText("You need Herbalism to farm herbs: learn it from a herbalism trainer in a capital.")
+	elseif #now == 0 then
+		farmF.status:SetText("No zone for your level has herb spots known yet. Install GatherMate2 with GatherMate2_Data for every zone's spots.")
+	else
+		farmF.status:SetText("Best loops for your level, gold per hour, best first. Click a zone to open its loop.")
+	end
+	local y = -76 - math.max(14, (tonumber(ME.Plain(ME.Try(farmF.status.GetStringHeight, farmF.status))) or 12)) - 6
+	local used = 0
+	for i, z in ipairs(now) do
+		used = used + 1
+		fillRow(farmRow(used), i, z, y)
+		y = y - 36
+	end
+	farmF.later:ClearAllPoints()
+	if #later > 0 and not (f and f.busy) then
+		farmF.later:SetPoint("TOPLEFT", farmF, "TOPLEFT", 12, y - 4)
+		farmF.later:SetText("A FEW LEVELS ON")
+		farmF.later:Show()
+		y = y - 22
+		for _, z in ipairs(later) do
+			used = used + 1
+			fillRow(farmRow(used), nil, z, y)
+			y = y - 36
+		end
+	else
+		farmF.later:Hide()
+	end
+	for i = used + 1, #farmF.rows do farmF.rows[i]:Hide() end
+	farmF.foot:ClearAllPoints()
+	farmF.foot:SetPoint("TOPLEFT", farmF, "TOPLEFT", 12, y - 6)
+	farmF.foot:SetText(("Safe: the zone's mobs top out at most 2 levels above you. Careful: it starts at your level, but parts go up to %d levels above. Gold per hour is each zone's best %s loop, estimated as in Herb routes.%s"):format(
+		db().farmAbove or 10, (db().loopMinutes or 15) > 0 and ("%d-minute"):format(db().loopMinutes) or "whole-zone",
+		db().enemyZones and "" or " Enemy-side zones are left out (an option)."))
+	local fh = (tonumber(ME.Plain(ME.Try(farmF.foot.GetStringHeight, farmF.foot))) or 24)
+	farmF:SetHeight(-y + 14 + fh)
+end
+
+function Routes:ToggleFarm()
+	if not farmF then buildFarm() end
+	if farmF:IsShown() then farmF:Hide() return end
+	farmF:Show()
+	local f = self.farm
+	local level = ME.Plain(UnitLevel("player")) or 1
+	if not f or (not f.busy and (f.level ~= level or f.skill ~= ME.Herbs:Skill())) then self:RankZones() else self:RefreshFarm() end
+end
+
+-- Opens Herb routes on a zone's loop (from Where to farm).
+function Routes:Show(map)
+	if not win then build() end
+	win:Show()
+	self:Plan(map)
+end
+
+-- The top zones in chat.
+function Routes:AnnounceFarm()
+	local f = self.farm
+	if not f or f.busy then
+		if not f then self:RankZones() end
+		ME:Print("Working out where to farm; ask again in a moment (or open /mage farm).")
+		return
+	end
+	local now = self:FarmPicks()
+	if #now == 0 then ME:Print("No zone for your level has herb spots known yet.") return end
+	local parts = {}
+	for i = 1, math.min(3, #now) do
+		local z = now[i]
+		parts[#parts + 1] = ("%d. %s (%d-%d, %s) ~%s%s"):format(i, z.name, z.lo, z.hi, SAFETY[z.safety][4]:lower(), perHour(z.gph),
+			#z.herbs > 0 and (": " .. table.concat(z.herbs, ", ")) or "")
+	end
+	ME:Print("Where to farm herbs at level " .. f.level .. ": " .. table.concat(parts, "  "))
 end
 
 ---------------------------------------------------------------------------

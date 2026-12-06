@@ -453,6 +453,66 @@ add({ key = "sheepclick", name = "Click to cast: reminder and re-sheep", group =
 		e.expect(W.unit("target") == a, "...and switches back to your target")
 	end })
 
+add({ key = "farmzones", name = "Where to farm (level 40)", group = "Gathering",
+	desc = "Level 40 Horde with Herbalism 230 and GatherMate2 data for six zones: Where to farm ranks each zone's best loop by gold per hour, leaves out enemy-side and too-high zones, and opens the chosen zone's loop.",
+	zone = TARREN,
+	player = { level = 40, herbalism = 230, money = 52000 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME = SIMAPI.ns
+		local NAMES = { [501] = "Khadgar's Whisker", [502] = "Purple Lotus", [503] = "Liferoot", [504] = "Kingsblood", [505] = "Wild Steelbloom",
+			[506] = "Goldthorn", [507] = "Sungrass", [508] = "Peacebloom", [509] = "Silverleaf", [510] = "Fadeleaf" }
+		local ZONES = { [1434] = { 501, 502, 503, 506, 510 }, [1443] = { 504, 503, 505 }, [1446] = { 502, 506 },
+			[1419] = { 507, 502 }, [1436] = { 504, 501 }, [1420] = { 508, 509 } }
+		local seed = 11
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local function coord(x, y) return math.floor(x * 10000) * 1000000 + math.floor(y * 10000) * 100 end
+		local db = {}
+		for map, ids in pairs(ZONES) do
+			db[map] = {}
+			for i = 1, 70 do db[map][coord(0.15 + rnd() * 0.7, 0.15 + rnd() * 0.7)] = ids[i % #ids + 1] end
+		end
+		rawset(_G, "GatherMate2", { GetNameForNode = function(_, kind, id) return NAMES[id] end })
+		rawset(_G, "GatherMate2HerbDB", db)
+		ME.Routes:ToggleFarm()
+		e.expect(e.shown("MageEverythingFarmZones"), "Where to farm opens")
+		e.until_(function() return ME.Routes.farm and not ME.Routes.farm.busy end, 30)
+		local f = ME.Routes.farm
+		e.expect(f and not f.busy and #f.rows == #ME.Routes.ZONES, "Every zone checked")
+		local now, later = ME.Routes:FarmPicks()
+		local names, laterNames = {}, {}
+		for _, z in ipairs(now) do names[z.name] = z end
+		for _, z in ipairs(later) do laterNames[z.name] = z end
+		e.expect(#now >= 3, "Several zones offered for level 40")
+		e.expect(names["Westfall"] == nil, "Enemy-side zone (Westfall) left out")
+		e.expect(names["Blasted Lands"] == nil and laterNames["Blasted Lands"] ~= nil, "Too-high zone (Blasted Lands, 45-55) listed for later, not now")
+		e.expect(names["Stranglethorn Vale"] and names["Stranglethorn Vale"].safety == "careful", "Stranglethorn (30-45) is Careful at 40")
+		e.expect(names["Desolace"] and names["Desolace"].safety == "safe", "Desolace (30-40) is Safe at 40")
+		local sorted = true
+		for i = 2, #now do if now[i].gph > now[i - 1].gph then sorted = false end end
+		e.expect(sorted and now[1].gph > 0, "Best gold per hour first")
+		e.expect(names["Tirisfal Glades"] == nil or names["Tirisfal Glades"].gph < now[1].gph, "Low-level zone's cheap herbs rank below")
+		-- A gold goal: each zone says how long it takes.
+		ME.db.routes.goldGoal = 30
+		ME.Routes:RefreshFarm()
+		local sub = rawget(_G, "MageEverythingFarmZones").rows[1].goal:GetText() or ""
+		e.expect(sub:find("to your gold") ~= nil, "Time to the 30g goal shown per zone")
+		e.wait(1)
+		ME.Routes:AnnounceFarm()
+		e.expect(e.chatHas("Where to farm herbs at level 40"), "Top zones in chat")
+		-- Pick the top zone: its loop opens in Herb routes, and Start leads there.
+		local top = now[1]
+		ME.Routes:Show(top.map)
+		e.until_(function() local p = ME.Routes.plan return p and p.map == top.map and not p.busy end, 20)
+		local p = ME.Routes.plan
+		e.expect(p and p.map == top.map and p.route and #p.route > 0, "The chosen zone's loop opens in Herb routes")
+		e.expect(rawget(_G, "MageEverythingRoutes").start:GetText() == "Lead me there", "Start reads 'Lead me there' for another zone")
+		W.waypoint = nil
+		ME.Routes:Start()
+		e.expect(W.waypoint ~= nil or e.chatHas("That loop is in"), "Start points the way to the loop")
+		ME.db.routes.goldGoal = 0
+	end })
+
 add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",
 	desc = "You start at 8% mana against an elite ogre. Mana gem, Evocation and wand advice should appear.",
 	zone = { "Alterac Mountains", "Crushridge Hold" },
