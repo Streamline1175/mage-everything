@@ -16,7 +16,9 @@
 --     window's map; a small bar shows the next stop and live gold/hour.
 --     TomTom or Polestar can lead instead (an option).
 --
--- The arrow points straight at the stop: it does not path around cliffs.
+-- The legs follow the ground where it is known (Terrain.lua): Polestar's
+-- walking maps when Polestar is installed, round cliffs, drops and hills;
+-- and round the drops and stuck places you have run into on a route.
 --
 -- Gold per hour is an estimate: it assumes a share of the spots has a herb
 -- up when you pass (35% until your own runs say otherwise), a few seconds
@@ -30,7 +32,9 @@ local function G(name) return rawget(_G, name) end
 
 local DEFAULT_YIELD = 2.0     -- herbs per pick until you have picked a herb 5 times
 local DEFAULT_ACTIVE = 0.35   -- share of spots with a herb up when you pass
-local REACH = 25              -- yards: a stop counts as passed this close
+-- A stop counts as passed this close (routes.passYards): herbs show on the
+-- minimap from well off, so there is no need to walk onto each spot.
+local function reach() return math.max(10, tonumber(db().passYards) or 45) end
 local MIN_STOPS = 3
 local AREA_RADIUS = 250       -- yards: the neighbourhood that rates a spot's area
 local AREA_SEEDS = 6          -- areas tried for the mixed loop (3 for one herb)
@@ -210,10 +214,38 @@ local function sums(route)
 	return ev, pp
 end
 
--- Loop numbers for a route: length (yards), seconds, copper per loop, gold/hour.
-function Routes:Measure(z, route)
+-- Yards a loop saves by passing each stop at reach() instead of walking
+-- onto it: the corner cut at a turn of angle th is 2R(1 - sin(th/2)), less
+-- the times the herb is up there (then you go in to pick it).
+local function cornerSavings(z, route)
+	local n = #route
+	if n < 3 then return 0 end
+	local R = reach()
+	local f = Routes:Active(z.map)
+	local save = 0
+	for i = 1, n do
+		local a, s, b = route[(i - 2) % n + 1], route[i], route[i % n + 1]
+		local la, lb = dist(a, s), dist(s, b)
+		local r = math.min(R, la / 2, lb / 2)
+		if r > 1 then
+			local ux, uy = (a.px - s.px) / la, (a.py - s.py) / la
+			local vx, vy = (b.px - s.px) / lb, (b.py - s.py) / lb
+			local cos = math.max(-1, math.min(1, ux * vx + uy * vy))
+			local cut = 2 * r * (1 - math.sin(math.acos(cos) / 2))
+			local up = s.via and 0 or math.min(1, f * (s.pp or 0))
+			save = save + cut * (1 - up)
+		end
+	end
+	return save
+end
+Routes.CornerSavings = cornerSavings
+
+-- Loop numbers for a route: length (yards, as walked), seconds, copper per
+-- loop, gold/hour.
+function Routes:Measure(z, route, L)
 	if #route == 0 then return 0, 0, 0, 0 end
-	local L = loopLength(route)
+	L = L or loopLength(route)
+	L = math.max(L * 0.5, L - cornerSavings(z, route))
 	local T, copper, gph = self:Numbers(z.map, L, sums(route))
 	return L, T, copper, gph
 end
@@ -855,6 +887,7 @@ function Routes:Pick(i)
 	if v then
 		p.pick = i
 		p.route, p.L, p.T, p.copper, p.gph = v.route, v.L, v.T, v.copper, v.gph
+		self:Ground(p, v)
 	elseif p then
 		p.pick, p.route, p.L, p.T, p.copper, p.gph = nil, {}, 0, 0, 0, 0
 	end
@@ -897,7 +930,157 @@ end
 ---------------------------------------------------------------------------
 -- Following a route
 ---------------------------------------------------------------------------
-local follow -- { map, route, idx, passed, found, loops, started, earned }
+local follow -- { map, route, legs, idx, wp, live, passed, found, loops, started, earned }
+
+---------------------------------------------------------------------------
+-- The ground: each leg's walk round cliffs and drops (Terrain.lua)
+---------------------------------------------------------------------------
+-- Leg i runs from stop i to stop i + 1 (the last one back to the first);
+-- v.legs[i] = { ok, pts = { {x, y}, ... } between them, yards, source, risky }.
+local function legPoly(route, legs, i)
+	local n = #route
+	local out = { route[i] }
+	local leg = legs and legs[i]
+	if leg and leg.pts then for _, q in ipairs(leg.pts) do out[#out + 1] = q end end
+	out[#out + 1] = route[i % n + 1]
+	return out
+end
+Routes.LegPoly = legPoly
+
+local function withYards(z, q) return { px = q.x * z.w, py = q.y * z.h } end
+-- Highest threat along a walk a -> pts -> b.
+local function pathThreat(z, a, pts, b)
+	if not z.grid then return 0 end
+	local top, prev = 0, withYards(z, a)
+	for k = 1, #pts + 1 do
+		local cur = withYards(z, pts[k] or b)
+		local t = threatOn(z.grid, prev, cur)
+		if t > top then top = t end
+		prev = cur
+	end
+	return top
+end
+
+-- The walk a -> b; one that wanders into danger goes by a turning point beside it.
+function Routes:LegPath(z, a, b, cb)
+	local T = ME.Terrain
+	T:Path(z.map, a, b, function(res)
+		if not (z.grid and res.ok and #res.pts > 0) or not unsafe(z, pathThreat(z, a, res.pts, b)) then cb(res) return end
+		local around = goAround(z, a, b)
+		if not around then
+			res.risky = true
+			cb(res)
+			return
+		end
+		local stops = { a }
+		for _, m in ipairs(around) do stops[#stops + 1] = m end
+		stops[#stops + 1] = b
+		local parts, left = {}, #stops - 1
+		for k = 1, #stops - 1 do
+			T:Path(z.map, stops[k], stops[k + 1], function(r2)
+				parts[k] = r2
+				left = left - 1
+				if left > 0 then return end
+				local pts, yards, ok = {}, 0, true
+				for j, part in ipairs(parts) do
+					for _, q in ipairs(part.pts) do pts[#pts + 1] = q end
+					if j < #parts then pts[#pts + 1] = { x = stops[j + 1].x, y = stops[j + 1].y } end
+					yards = yards + (part.yards or 0)
+					ok = ok and part.ok
+				end
+				local out = { ok = ok, pts = pts, yards = yards, source = parts[1].source, around = true }
+				out.risky = unsafe(z, pathThreat(z, a, pts, b))
+				cb(out)
+			end)
+		end
+	end)
+end
+
+-- Works out the walks of a loop's legs (in the background) and then its
+-- numbers again from the walking yards. Only on your continent: Polestar
+-- keeps one continent's walking maps in memory.
+function Routes:Ground(p, v)
+	if not (p and p.z and v and #v.route >= 2) or v.legs or db().terrain == false then return end
+	local here = ME.HerbMap.Here()
+	local b1, b2 = ME.Terrain.Bounds(p.map), here and ME.Terrain.Bounds(here)
+	if not (b1 and b2 and b1.c == b2.c) then return end
+	ME.Terrain:Cancel()
+	local legs, route = {}, v.route
+	v.legs, v.groundBusy = legs, true
+	local n, left = #route, #route
+	for i = 1, n do
+		self:LegPath(p.z, route[i], route[i % n + 1], function(res)
+			if v.legs ~= legs then return end
+			legs[i] = res
+			left = left - 1
+			if left == 0 then self:GroundDone(p, v) end
+		end)
+	end
+end
+
+function Routes:GroundDone(p, v)
+	v.groundBusy = false
+	local z, route, legs = p.z, v.route, v.legs
+	local n = #route
+	-- A stop no walk reaches from either side (on a peak, in a closed
+	-- valley) is left out, once, before the loop is started.
+	if not v.trimmed and not (follow and follow.route == route) then
+		local out = {}
+		for i = 1, n do
+			local into, from = legs[(i - 2) % n + 1], legs[i]
+			if not (into and into.ok == false and from and from.ok == false and not route[i].via) then out[#out + 1] = route[i] end
+		end
+		if #out < n and herbStops(out) >= MIN_STOPS then
+			v.trimmed = n - #out
+			v.route, v.legs = out, nil
+			if p.variants and p.variants[p.pick] == v then p.route = out end
+			self:Ground(p, v)
+			return
+		end
+	end
+	local L, bent, cut, risky, src = 0, 0, 0, 0, nil
+	for i = 1, n do
+		local leg = legs[i]
+		L = L + (leg and leg.yards or dist(route[i], route[i % n + 1]))
+		if leg then
+			if #leg.pts > 0 then bent = bent + 1 end
+			if leg.ok == false then cut = cut + 1 end
+			if leg.risky then risky = risky + 1 end
+			if leg.source ~= "straight" then src = leg.source end
+		end
+	end
+	v.straightL = v.straightL or v.L
+	v.L, v.T, v.copper, v.gph = self:Measure(z, route, L)
+	v.bent, v.cut, v.riskyPaths, v.ground = bent, cut, risky, src or "straight"
+	if risky > 0 and v.safety ~= "unchecked" then v.safety = "risky" end
+	if p.variants and p.variants[p.pick] == v then
+		p.route, p.L, p.T, p.copper, p.gph = v.route, v.L, v.T, v.copper, v.gph
+	end
+	self:Refresh()
+	self:RefreshWorld()
+	self:RefreshDetails()
+end
+
+-- One line on the ground the loop follows.
+function Routes:GroundText(z, v)
+	local T = ME.Terrain
+	local drops, stuck = T:Marks(z.map)
+	local learnt = (drops + stuck > 0) and (" %d drop%s and %d stuck place%s you hit here are kept away from."):format(drops, drops == 1 and "" or "s", stuck, stuck == 1 and "" or "s") or ""
+	if db().terrain == false then return "Ground: straight lines (option off)." end
+	if not v or v.groundBusy then return "Ground: working out the walks round cliffs..." end
+	if not v.legs then
+		return "Ground: straight lines until you are on this continent." .. learnt
+	end
+	local bits = {}
+	if (v.bent or 0) > 0 then bits[#bits + 1] = ("%d leg%s bend round cliffs or hills"):format(v.bent, v.bent == 1 and "" or "s") end
+	if (v.trimmed or 0) > 0 then bits[#bits + 1] = ("%d stop%s no walk reaches left out"):format(v.trimmed, v.trimmed == 1 and "" or "s") end
+	if (v.cut or 0) > 0 then bits[#bits + 1] = ("%d leg%s with no walk found (straight, take care)"):format(v.cut, v.cut == 1 and "" or "s") end
+	local extra = #bits > 0 and (": " .. table.concat(bits, "; ")) or ""
+	if v.ground == "polestar" or T:Source() == "polestar" then
+		return ("Ground: walks from Polestar's walking maps%s.%s"):format(extra, learnt)
+	end
+	return ("Ground: straight lines (install Polestar for real walking paths round cliffs)%s.%s"):format(extra, learnt)
+end
 
 local function stopName(s)
 	if s.via then return "go around (danger)" end
@@ -925,9 +1108,64 @@ local function advance(passed)
 	end
 	follow.idx = follow.idx % #follow.route + 1
 	if follow.idx == 1 then follow.loops = follow.loops + 1 end
-	follow.dist = nil
+	follow.dist, follow.live, follow.wp, follow.ptsRef, follow.stuck, follow.stray = nil, nil, 1, nil, nil, nil
 	pointAt(follow.idx)
 end
+
+-- Steering along the walk: the corner to head for now (follow.wp) on the
+-- walk into the stop you are heading to, or a walk from where you stand
+-- (follow.live) after a drop, getting stuck or wandering off.
+local CORNER = 9      -- yards: a corner counts as passed this close
+local STRAY = 40      -- yards off the walk before it is worked out again from you
+local function yd(x1, y1, x2, y2)
+	local dx, dy = (x2 - x1) * follow.w, (y2 - y1) * follow.h
+	return math.sqrt(dx * dx + dy * dy)
+end
+local function curPts()
+	if follow.live then return follow.live end
+	local n = #follow.route
+	local leg = follow.legs and follow.legs[(follow.idx - 2) % n + 1]
+	return leg and leg.pts or nil
+end
+local function syncWp(x, y)
+	local pts = curPts()
+	follow.ptsRef, follow.wp = pts, 1
+	if not pts or #pts == 0 then return end
+	local best, bd = 1, math.huge
+	for i, q in ipairs(pts) do
+		local d = yd(x, y, q.x, q.y)
+		if d < bd then best, bd = i, d end
+	end
+	-- Past the nearest corner already (nearer the next one than it is)?
+	local nxt = pts[best + 1] or follow.route[follow.idx]
+	if yd(x, y, nxt.x, nxt.y) < yd(pts[best].x, pts[best].y, nxt.x, nxt.y) then best = best + 1 end
+	follow.wp = best
+end
+local function stepWp(x, y)
+	local pts = curPts()
+	if pts ~= follow.ptsRef then syncWp(x, y) pts = follow.ptsRef end
+	if not pts then return end
+	local wp = follow.wp or 1
+	for i = math.min(#pts, wp + 4), wp, -1 do
+		if yd(x, y, pts[i].x, pts[i].y) < CORNER then wp = i + 1 break end
+	end
+	follow.wp = wp
+end
+-- Where to head now, and the yards left to the stop along the walk.
+local function aim(x, y)
+	local s = follow.route[follow.idx]
+	local pts = curPts()
+	local wp = follow.wp or 1
+	local target = (pts and pts[wp]) or s
+	if not x then return target end
+	local left = yd(x, y, target.x, target.y)
+	if pts and pts[wp] then
+		for i = wp, #pts - 1 do left = left + yd(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) end
+		left = left + yd(pts[#pts].x, pts[#pts].y, s.x, s.y)
+	end
+	return target, left
+end
+Routes.Aim = function() if follow then return aim() end end
 
 -- Yards from you to a stop of the route being followed (nil when elsewhere).
 local function yardsTo(s)
@@ -955,10 +1193,14 @@ function Routes:Start()
 		local d = dist({ px = x * w, py = y * h }, s)
 		if d < bestD then idx, bestD = i, d end
 	end
-	follow = { map = map, route = p.route, idx = idx, passed = 0, found = 0, loops = 0, started = GetTime(), earned = 0, w = w, h = h }
-	pointAt(idx)
-	ME:Print(("Herb route started: %d stops, about %s a loop. Follow the arrow; click it to skip a stop, right-click to stop."):format(herbStops(p.route), minutes(p.T)))
 	local v = p.variants and p.variants[p.pick]
+	if v and v.route == p.route and not v.legs then self:Ground(p, v) end
+	follow = { map = map, route = p.route, legs = v and v.route == p.route and v.legs or nil, idx = idx, passed = 0, found = 0, loops = 0,
+		started = GetTime(), earned = 0, w = w, h = h }
+	syncWp(x, y)
+	pointAt(idx)
+	ME:Print(("Herb route started: %d stops, about %s a loop. Follow the arrow; a stop counts once you are within %d yd (herbs that are up show on your minimap). Click the arrow to skip a stop, right-click to stop."):format(
+		herbStops(p.route), minutes(p.T), reach()))
 	if v and (v.safety == "risky" or v.safety == "unchecked") then ME:Print(self:SafetyText(p.z, v)) end
 	self:RefreshHUD()
 	self:Refresh()
@@ -976,6 +1218,8 @@ end
 function Routes:Skip()
 	if not follow then return end
 	advance(false)
+	local map, x, y = ME.HerbMap.Here()
+	if map == follow.map then syncWp(x, y) end
 	self:RefreshHUD()
 end
 
@@ -986,15 +1230,115 @@ function Routes:Current()
 	return follow.idx, follow.route[follow.idx], follow.passed, follow.found
 end
 
+-- The walk into the stop worked out again from where you stand (after a
+-- drop, getting stuck or wandering off); legs near a new drop or stuck
+-- place are worked out again too.
+local said = {}
+local function sayOnce(key, text, gap)
+	local now = GetTime()
+	if said[key] and now - said[key] < (gap or 30) then return end
+	said[key] = now
+	ME:Print(text)
+end
+local function reroute()
+	local now = GetTime()
+	if follow.rerouteAt and now - follow.rerouteAt < 8 then return end
+	follow.rerouteAt = now
+	local map, x, y = ME.HerbMap.Here()
+	local f, idx = follow, follow.idx
+	ME.Terrain:Path(map, { x = x, y = y }, follow.route[idx], function(res)
+		if follow ~= f or follow.idx ~= idx or not res.ok then return end
+		follow.live = res.pts
+		local m, px, py = ME.HerbMap.Here()
+		if m == follow.map then syncWp(px, py) end
+		Routes:RefreshHUD()
+	end, true)
+end
+local function redoLegsNear(mx, my)
+	if not follow.legs then return end
+	local p = Routes.plan
+	local z = p and p.z
+	if not (z and z.map == follow.map) then return end
+	local route, legs, f = follow.route, follow.legs, follow
+	for i = 1, #route do
+		local poly = legPoly(route, legs, i)
+		local near = false
+		for k = 1, #poly - 1 do
+			local a, b = poly[k], poly[k + 1]
+			local dx, dy = (b.x - a.x) * f.w, (b.y - a.y) * f.h
+			local dd = dx * dx + dy * dy
+			local t = dd > 0 and math.max(0, math.min(1, (((mx - a.x) * f.w) * dx + ((my - a.y) * f.h) * dy) / dd)) or 0
+			if yd(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, mx, my) < 30 then near = true break end
+		end
+		if near then
+			Routes:LegPath(z, route[i], route[i % #route + 1], function(res)
+				if follow == f and f.legs == legs then legs[i] = res end
+			end)
+		end
+	end
+end
+local function onDrop(fx, fy)
+	sayOnce("drop", "You dropped off a ledge there: it is remembered, and routes here keep away from it from now on.")
+	redoLegsNear(fx, fy)
+	reroute()
+end
+local function watchStuck(map, x, y, target)
+	local now = GetTime()
+	local speed = G("GetUnitSpeed") and tonumber(ME.Plain(GetUnitSpeed("player"))) or 0
+	local fighting = G("UnitAffectingCombat") and ME.Plain(UnitAffectingCombat("player"))
+	local d = yd(x, y, target.x, target.y)
+	local st = follow.stuck
+	if speed <= 0 or fighting or not st or st.target ~= target then
+		follow.stuck = { target = target, best = d, at = now }
+		return
+	end
+	if d < st.best - 4 then st.best, st.at = d, now return end
+	if now - st.at > 10 then
+		follow.stuck = nil
+		if db().learnGround ~= false then ME.Terrain:Stuck(map, x, y) end
+		sayOnce("stuck", "No way through there: remembered, and the way on is worked out again.")
+		redoLegsNear(x, y)
+		reroute()
+	end
+end
+-- Off the walk for a while: work it out again from you (Polestar only).
+local function watchStray(x, y, pts)
+	if not (pts and #pts > 0 and ME.Terrain:Engine()) then follow.stray = nil return end
+	local wp = follow.wp or 1
+	local s = follow.route[follow.idx]
+	local prev = pts[wp - 1] or follow.route[(follow.idx - 2) % #follow.route + 1]
+	local nxt = pts[wp] or s
+	local dx, dy = (nxt.x - prev.x) * follow.w, (nxt.y - prev.y) * follow.h
+	local dd = dx * dx + dy * dy
+	local t = dd > 0 and math.max(0, math.min(1, (((x - prev.x) * follow.w) * dx + ((y - prev.y) * follow.h) * dy) / dd)) or 0
+	local off = yd(prev.x + (nxt.x - prev.x) * t, prev.y + (nxt.y - prev.y) * t, x, y)
+	local now = GetTime()
+	if off < STRAY then follow.stray = nil return end
+	follow.stray = follow.stray or now
+	if now - follow.stray > 4 then follow.stray = nil reroute() end
+end
+
 local function followTick()
 	watchSpeed()
 	if not follow then return end
 	local map, x, y = ME.HerbMap.Here()
 	if map ~= follow.map then Routes:RefreshHUD() return end
+	local ev, fx, fy = ME.Terrain:Track(map, x, y, follow.w, follow.h)
+	if ev == "drop" then onDrop(fx, fy) end
+	stepWp(x, y)
 	local s = follow.route[follow.idx]
+	local target, left = aim(x, y)
 	local d = dist({ px = x * follow.w, py = y * follow.h }, s)
-	follow.dist = d
-	if d <= REACH then advance(true) end
+	follow.dist = left
+	-- Close enough to see whether its herb is up; not across a ravine
+	-- (the walk there much longer than the gap).
+	if d <= reach() and left <= reach() * 1.6 then
+		advance(true)
+		syncWp(x, y)
+	else
+		watchStuck(map, x, y, target)
+		watchStray(x, y, curPts())
+	end
 	Routes:RefreshHUD()
 end
 
@@ -1012,7 +1356,7 @@ local function onHerb(id, qty)
 		follow.earned = follow.earned + (Routes:Price(id)) * (qty or 1)
 		-- Picked at the stop (spots from other sources sit a little off): on you go.
 		local d = yardsTo(follow.route[follow.idx])
-		if d and d <= 45 then advance(true) Routes:RefreshHUD() end
+		if d and d <= math.max(45, reach()) then advance(true) Routes:RefreshHUD() end
 	end
 end
 
@@ -1336,28 +1680,38 @@ local function drawMap(p)
 	end
 	local route = p.route or {}
 	local n = #route
+	local v = p.variants and p.variants[p.pick]
+	local legs = v and v.route == route and v.legs or nil
+	local used = 0
 	for i = 1, (n >= 2) and n or 0 do
-		local a, b = route[i], route[i % n + 1]
-		local l, sh = lines[i], shades[i]
-		if not l then
-			-- A dark line under each so the loop reads on the map art.
-			sh = map.canvas:CreateLine(nil, "ARTWORK", nil, 0)
-			sh:SetThickness(5)
-			sh:SetColorTexture(0, 0, 0, 0.55)
-			shades[i] = sh
-			l = map.canvas:CreateLine(nil, "ARTWORK", nil, 1)
-			l:SetThickness(2.5)
-			lines[i] = l
+		-- Each leg as walked: round cliffs where the ground is known.
+		local poly = legPoly(route, legs, i)
+		local leg = legs and legs[i]
+		for k = 1, #poly - 1 do
+			local a, b = poly[k], poly[k + 1]
+			used = used + 1
+			local l, sh = lines[used], shades[used]
+			if not l then
+				-- A dark line under each so the loop reads on the map art.
+				sh = map.canvas:CreateLine(nil, "ARTWORK", nil, 0)
+				sh:SetThickness(5)
+				sh:SetColorTexture(0, 0, 0, 0.55)
+				shades[used] = sh
+				l = map.canvas:CreateLine(nil, "ARTWORK", nil, 1)
+				l:SetThickness(2.5)
+				lines[used] = l
+			end
+			local ax, ay = mapPoint(a.x, a.y)
+			local bx, by = mapPoint(b.x, b.y)
+			for _, x in ipairs({ sh, l }) do
+				x:SetStartPoint("TOPLEFT", map.canvas, ax, ay)
+				x:SetEndPoint("TOPLEFT", map.canvas, bx, by)
+			end
+			-- No walk found (or one still passing danger): red, take care.
+			if leg and (leg.ok == false or leg.risky) then l:SetColorTexture(1, 0.35, 0.3, 0.9) else l:SetColorTexture(1, 0.82, 0.25, 0.9) end
+			sh:Show()
+			l:Show()
 		end
-		local ax, ay = mapPoint(a.x, a.y)
-		local bx, by = mapPoint(b.x, b.y)
-		for _, x in ipairs({ sh, l }) do
-			x:SetStartPoint("TOPLEFT", map.canvas, ax, ay)
-			x:SetEndPoint("TOPLEFT", map.canvas, bx, by)
-		end
-		l:SetColorTexture(1, 0.82, 0.25, 0.9)
-		sh:Show()
-		l:Show()
 	end
 	Routes:UpdateLiveMap()
 end
@@ -1382,8 +1736,11 @@ function Routes:UpdateLiveMap()
 		map.next:ClearAllPoints()
 		map.next:SetPoint("CENTER", map.canvas, "TOPLEFT", sx, sy)
 		map.next:Show()
+		-- To the next corner of the walk (or the stop).
+		local t = aim()
+		local tx, ty = mapPoint(t.x, t.y)
 		map.leg:SetStartPoint("TOPLEFT", map.canvas, mx, my)
-		map.leg:SetEndPoint("TOPLEFT", map.canvas, sx, sy)
+		map.leg:SetEndPoint("TOPLEFT", map.canvas, tx, ty)
 		map.leg:Show()
 	else
 		map.next:Hide()
@@ -1449,8 +1806,8 @@ function Routes:Refresh()
 		local speed, how = self:Speed()
 		local src = #ME.Value:Sources() > 0 and table.concat(ME.Value:Sources(), "/") .. " prices" or "vendor prices only (install TSM or Auctionator for auction prices)"
 		local loop = (db().loopMinutes or 15) > 0 and ("the best %d-min area"):format(db().loopMinutes) or "the whole zone"
-		win.note:SetText(Routes:SafetyText(z, p.variants and p.variants[p.pick]) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick."):format(loop, src, f * 100 + 0.5,
-			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4))
+		win.note:SetText(Routes:SafetyText(z, p.variants and p.variants[p.pick]) .. "\n" .. Routes:GroundText(z, p.variants and p.variants[p.pick]) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick; stops passed within %d yd."):format(loop, src, f * 100 + 0.5,
+			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4, reach()))
 	else
 		win.note:SetText("")
 	end
@@ -1623,7 +1980,8 @@ function Routes:RefreshDetails()
 		line("kv", "Gold per hour", ("%s  (%s a loop)"):format(perHour(v.gph), money(v.copper)))
 		line("kv", "Stops", ("%d of %d spots in the zone; %d dropped as not worth the detour"):format(herbStops(v.route), #z.spots, v.dropped))
 		line("kv", "Safety", Routes:SafetyText(z, v))
-		line("kv", "Length", ("%.2f km (%d yd); %d yd between stops on average"):format(v.L / 1094, v.L + 0.5, b.gap + 0.5))
+		line("kv", "Ground", Routes:GroundText(z, v))
+		line("kv", "Length", ("%.2f km (%d yd) as walked, passing stops within %d yd; %d yd between stops on average"):format(v.L / 1094, v.L + 0.5, reach(), b.gap + 0.5))
 		line("kv", "Loop time", ("%s: %s moving at %.1f yd/s (%s), %s picking"):format(clockText(v.T), clockText(b.travel), b.speed, b.how, clockText(b.picking)))
 		line("kv", "Time split", ("%d%% moving, %d%% picking"):format(v.T > 0 and b.travel / v.T * 100 + 0.5 or 0, v.T > 0 and b.picking / v.T * 100 + 0.5 or 0))
 		line("kv", "Loops per hour", ("%.1f"):format(b.loopsH))
@@ -2166,13 +2524,15 @@ function Routes:UpdateArrow()
 	if not (arrow and arrow:IsShown() and follow) then return end
 	local s = follow.route[follow.idx]
 	local d, x, y = yardsTo(s)
+	local target, left
+	if d then target, left = aim(x, y) end
 	if not d then
 		for i = 1, #SHAPE do arrow.back[i]:Hide() arrow.front[i]:Hide() end
 		arrow.dist:SetText("Paused")
 		arrow.what:SetText("Back to the route's zone to go on")
 		return
 	end
-	local east, north = (s.x - x) * follow.w, -(s.y - y) * follow.h
+	local east, north = (target.x - x) * follow.w, -(target.y - y) * follow.h
 	-- Bearing to the stop, counter-clockwise from north (as GetPlayerFacing).
 	local bearing = math.atan2(-east, north)
 	local facing = G("GetPlayerFacing") and ME.Plain(GetPlayerFacing())
@@ -2196,7 +2556,8 @@ function Routes:UpdateArrow()
 		arrow.front[i]:SetColorTexture(r, g, b, 1)
 	end
 	local speed = self:Speed()
-	arrow.dist:SetText(d <= REACH and "Here" or ("%d yd  -  %s"):format(d + 0.5, minutes(d / speed)))
+	local bends = target ~= s
+	arrow.dist:SetText(d <= reach() and "In view" or ("%d yd%s  -  %s"):format(left + 0.5, bends and " by the path" or "", minutes(left / speed)))
 	arrow.dist:SetTextColor(r, g, b)
 	arrow.what:SetText(("Stop %d/%d: %s"):format(follow.idx, #follow.route, stopName(s)))
 end
@@ -2314,37 +2675,45 @@ function Routes:RefreshMinimap()
 		if cutB then bx, by = bx - ux * GAP, by - uy * GAP end
 		return ax, ay, bx, by
 	end
-	for i = 1, n do
-		local ax, ay = proj(route[i])
-		local bx, by = proj(route[i % n + 1])
+	local legs = follow and follow.legs
+	if not follow then
+		local v = p and p.variants and p.variants[p.pick]
+		legs = v and v.route == route and v.legs or nil
+	end
+	local function seg(a, b, cutA, cutB, r, g, bl, al)
+		local ax, ay, bx, by = trim(a[1], a[2], b[1], b[2], cutA, cutB)
 		local x1, y1, x2, y2
-		ax, ay, bx, by = trim(ax, ay, bx, by, not route[i].via, not route[i % n + 1].via)
 		if ax then x1, y1, x2, y2 = clipSegment(ax, ay, bx, by, R, square) end
-		if x1 then
-			used = used + 1
-			local l = miniLine(used)
-			l:SetThickness(thick)
-			-- The leg into the stop you are heading to stands out.
-			if nextIdx and i % n + 1 == nextIdx then l:SetColorTexture(0.45, 1, 0.55, math.min(1, alpha + 0.3)) else l:SetColorTexture(1, 0.82, 0.25, alpha) end
-			l:SetStartPoint("CENTER", mini, x1, y1)
-			l:SetEndPoint("CENTER", mini, x2, y2)
-			l:Show()
+		if not x1 then return end
+		used = used + 1
+		local l = miniLine(used)
+		l:SetThickness(thick)
+		l:SetColorTexture(r, g, bl, al)
+		l:SetStartPoint("CENTER", mini, x1, y1)
+		l:SetEndPoint("CENTER", mini, x2, y2)
+		l:Show()
+	end
+	for i = 1, n do
+		local poly = legPoly(route, legs, i)
+		-- The leg into the stop you are heading to stands out.
+		local into = nextIdx and i % n + 1 == nextIdx
+		local r, g, bl, al = 1, 0.82, 0.25, alpha
+		if into then r, g, bl, al = 0.45, 1, 0.55, math.min(1, alpha + 0.3) end
+		for k = 1, #poly - 1 do
+			local a, b = { proj(poly[k]) }, { proj(poly[k + 1]) }
+			seg(a, b, k == 1 and not route[i].via, k == #poly - 1 and not route[i % n + 1].via, r, g, bl, al)
 		end
 	end
 	if follow then
-		local sx, sy = proj(route[follow.idx])
-		-- A line from you to the stop (short of it, and of your arrow).
-		local x1, y1, x2, y2
-		local ax, ay, bx, by = trim(0, 0, sx, sy, true, not route[follow.idx].via)
-		if ax then x1, y1, x2, y2 = clipSegment(ax, ay, bx, by, R, square) end
-		if x1 then
-			used = used + 1
-			local l = miniLine(used)
-			l:SetThickness(thick)
-			l:SetColorTexture(1, 1, 1, math.min(1, alpha + 0.2))
-			l:SetStartPoint("CENTER", mini, x1, y1)
-			l:SetEndPoint("CENTER", mini, x2, y2)
-			l:Show()
+		local s = route[follow.idx]
+		local sx, sy = proj(s)
+		-- From you along the walk to the stop (short of it, and of your arrow).
+		local pts = curPts()
+		local chain = { { 0, 0 } }
+		if pts then for k = follow.wp or 1, #pts do chain[#chain + 1] = { proj(pts[k]) } end end
+		chain[#chain + 1] = { sx, sy }
+		for k = 1, #chain - 1 do
+			seg(chain[k], chain[k + 1], k == 1, k == #chain - 1 and not s.via, 1, 1, 1, math.min(1, alpha + 0.2))
 		end
 		local far = square and math.max(math.abs(sx), math.abs(sy)) or math.sqrt(sx * sx + sy * sy)
 		if far > R then sx, sy = sx * R / far, sy * R / far end
@@ -2375,18 +2744,25 @@ function Routes:RefreshWorld()
 	if not (ok and ok2 and canvas and m == p.map) then return end
 	local cw, ch = canvas:GetWidth(), canvas:GetHeight()
 	local n = #p.route
+	local v = p.variants and p.variants[p.pick]
+	local legs = v and v.route == p.route and v.legs or nil
+	local used = 0
 	for i = 1, n do
-		local a, b = p.route[i], p.route[i % n + 1]
-		local l = worldLines[i]
-		if not l then
-			l = canvas:CreateLine(nil, "OVERLAY")
-			worldLines[i] = l
+		local poly = legPoly(p.route, legs, i)
+		for k = 1, #poly - 1 do
+			local a, b = poly[k], poly[k + 1]
+			used = used + 1
+			local l = worldLines[used]
+			if not l then
+				l = canvas:CreateLine(nil, "OVERLAY")
+				worldLines[used] = l
+			end
+			l:SetThickness(3)
+			l:SetColorTexture(1, 0.82, 0.25, 0.8)
+			l:SetStartPoint("TOPLEFT", canvas, a.x * cw, -a.y * ch)
+			l:SetEndPoint("TOPLEFT", canvas, b.x * cw, -b.y * ch)
+			l:Show()
 		end
-		l:SetThickness(3)
-		l:SetColorTexture(1, 0.82, 0.25, 0.8)
-		l:SetStartPoint("TOPLEFT", canvas, a.x * cw, -a.y * ch)
-		l:SetEndPoint("TOPLEFT", canvas, b.x * cw, -b.y * ch)
-		l:Show()
 	end
 end
 
@@ -2395,7 +2771,7 @@ function Routes:ApplySettings()
 	self:RefreshHUD()
 	self:RefreshMinimap()
 	-- A new loop length or cheap-herb limit: work the route out again.
-	local key = (db().loopMinutes or 15) .. ":" .. (db().cheapPercent or 25) .. ":" .. tostring(db().avoidDanger ~= false)
+	local key = (db().loopMinutes or 15) .. ":" .. (db().cheapPercent or 25) .. ":" .. tostring(db().avoidDanger ~= false) .. ":" .. reach() .. ":" .. tostring(db().terrain ~= false)
 	if builtWith and builtWith ~= key then self:ForgetDanger() end
 	if builtWith and builtWith ~= key then
 		if win and win:IsShown() then self:Plan() elseif self.plan and not follow then self.plan = nil end
@@ -2414,7 +2790,7 @@ end
 
 function Routes:OnLogin()
 	local d = db()
-	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25) .. ":" .. tostring(d.avoidDanger ~= false)
+	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25) .. ":" .. tostring(d.avoidDanger ~= false) .. ":" .. reach() .. ":" .. tostring(d.terrain ~= false)
 	d.skip = d.skip or {}
 	d.take = d.take or {}
 	ME:Listen("HERB_LOOTED", onHerb)

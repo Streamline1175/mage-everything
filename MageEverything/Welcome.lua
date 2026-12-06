@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.30.0"] = {
+		"Herb routes follow the ground: with Polestar installed, each leg of the loop is a real walking path from Polestar's walking maps, round mountains, cliffs and drops, instead of a straight line over them. The arrow steers by the path's corners, the lines on the minimap, routes map and world map bend with it, and loop times use the walking distance. Herb spots no walk reaches (a peak, a closed ledge) are left out.",
+		"Herb routes remember what you run into: a drop off a ledge (falling more than a second) or a place you got stuck (moving 10 s without getting closer) is kept for the zone, the way on is worked out again from where you stand, and later loops there go round it (this is all you get without Polestar).",
+		"Herb routes: a stop counts once you are within 45 yd (an option, 10-100), so you are not led onto every spot: herbs that are up show on your minimap. Loop times count the corners you no longer walk into.",
+		"The routes window and Details say what the ground comes from. Options: follow the ground, remember drops and stuck places, and a button to forget them.",
+	},
 	["1.29.1"] = {
 		"Herb routes on the minimap: thinner, see-through lines (1 px) that stop short of each stop, and a wider ring on the next stop, so the game's herb icon there stays easy to see. Thickness and opacity are options.",
 	},

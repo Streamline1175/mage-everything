@@ -617,6 +617,159 @@ add({ key = "routesdanger", name = "Herb route avoids an elite camp", group = "G
 		e.expect(seenList and #seenList >= 1 and seenList[1].lvl == 41, "An elite seen on a nameplate is remembered")
 	end })
 
+add({ key = "routesground", name = "Herb route walks round a mountain", group = "Gathering",
+	desc = "A mountain in the middle of the zone with herbs all round it and three on its peak. With Polestar's walking router, the legs bend round the mountain instead of running over it, the peak stops nobody can walk to are left out, the arrow steers by the path's corners, a stop counts once you are within 45 yd, and a drop off a ledge is remembered.",
+	zone = { "Alterac Mountains", "Uplands" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1416
+		local MW, MH = 3000, 2000
+		-- World positions for this map: x north, y west (as the game's).
+		local C = rawget(_G, "C_Map")
+		C.GetWorldPosFromMapPos = function(_, v) return 0, CreateVector2D(-v.y * MH, -v.x * MW) end
+		-- The mountain: 250 yd round the map's centre; its peak no walk reaches.
+		local CX, CY, RAD = -0.5 * MH, -0.5 * MW, 250
+		local calls = 0
+		local function inside(x, y, r) return (x - CX) ^ 2 + (y - CY) ^ 2 < r * r end
+		local function crosses(ax, ay, bx, by)
+			local dx, dy = bx - ax, by - ay
+			local dd = dx * dx + dy * dy
+			local t = dd > 0 and math.max(0, math.min(1, ((CX - ax) * dx + (CY - ay) * dy) / dd)) or 0
+			return inside(ax + t * dx, ay + t * dy, RAD)
+		end
+		rawset(_G, "Polestar_NavEngine", {
+			Available = function(c) return c == 0 end,
+			Cancel = function() end,
+			Find = function(c, from, to, cb, opts)
+				calls = calls + 1
+				C_Timer.After(0.02, function()
+					if inside(to.x, to.y, RAD - 60) or inside(from.x, from.y, RAD - 60) then cb(nil, "unreachable", {}) return end
+					local pts = { { map = c, x = from.x, y = from.y } }
+					if crosses(from.x, from.y, to.x, to.y) then
+						-- Round the foot of the mountain, the shorter way.
+						local a1 = math.atan2(from.y - CY, from.x - CX)
+						local a2 = math.atan2(to.y - CY, to.x - CX)
+						local d = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+						local steps = math.max(2, math.ceil(math.abs(d) / 0.3))
+						for k = 0, steps do
+							local a = a1 + d * k / steps
+							pts[#pts + 1] = { map = c, x = CX + math.cos(a) * (RAD + 40), y = CY + math.sin(a) * (RAD + 40) }
+						end
+					end
+					pts[#pts + 1] = { map = c, x = to.x, y = to.y }
+					local L = 0
+					for k = 2, #pts do L = L + math.sqrt((pts[k].x - pts[k - 1].x) ^ 2 + (pts[k].y - pts[k - 1].y) ^ 2) end
+					cb(pts, L, { yards = L })
+				end)
+				return {}
+			end,
+		})
+		e.SC.calls = function() return calls end
+		W.addons = W.addons or {}
+		W.addons.Polestar = true
+		local seed = 9
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local herbs = { 3358, 3821, 3818, 3357 }
+		local list = {}
+		-- 36 spots round the mountain (300-520 yd from its centre), 3 on its peak.
+		for i = 1, 36 do
+			local a, r = i / 36 * 6.283 + rnd() * 0.1, 300 + rnd() * 220
+			list[#list + 1] = { x = 0.5 + math.cos(a) * r / MW, y = 0.5 + math.sin(a) * r / MH, n = 2, ids = { [herbs[i % #herbs + 1]] = 2 } }
+		end
+		for i = 1, 3 do list[#list + 1] = { x = 0.5 + (i - 2) * 0.012, y = 0.5 + 0.01, n = 3, ids = { [3358] = 3 } } end
+		local ME = SIMAPI.ns
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[1416] = list
+		ME.root.ground = nil
+		ME.db.routes.loopMinutes = 0
+		P.mapX, P.mapY = 0.5, 0.5 + 420 / MH
+		e.SC.MW, e.SC.MH = MW, MH
+	end,
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local MW, MH = e.SC.MW, e.SC.MH
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.until_(function()
+			local p = R.plan
+			local v = p and p.variants and p.variants[p.pick]
+			return v and v.legs and not v.groundBusy
+		end, 40)
+		local p = R.plan
+		local v = p.variants[p.pick]
+		e.expect(e.SC.calls() > 0, "Polestar's walking router asked for the legs")
+		-- No drawn leg runs over the mountain.
+		local over, bent = 0, 0
+		local n = #p.route
+		for i = 1, n do
+			local poly = R.LegPoly(p.route, v.legs, i)
+			if #poly > 2 then bent = bent + 1 end
+			for k = 1, #poly - 1 do
+				local a, b = poly[k], poly[k + 1]
+				for t = 0, 20 do
+					local x, y = (a.x + (b.x - a.x) * t / 20 - 0.5) * MW, (a.y + (b.y - a.y) * t / 20 - 0.5) * MH
+					if x * x + y * y < 240 * 240 then over = over + 1 end
+				end
+			end
+		end
+		e.expect(n >= 10 and bent >= 1, ("The loop has legs that bend round the mountain (%d of %d)"):format(bent, n))
+		e.expect(over == 0, "No leg runs over the mountain (" .. over .. " points on it)")
+		local peak = false
+		for _, s in ipairs(p.route) do
+			local x, y = (s.x - 0.5) * MW, (s.y - 0.5) * MH
+			if x * x + y * y < 150 * 150 then peak = true end
+		end
+		e.expect(not peak and (v.trimmed or 0) >= 1, "Stops on the peak that no walk reaches are left out (" .. tostring(v.trimmed) .. ")")
+		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		e.expect(note:find("Polestar's walking maps") ~= nil, "The window says the legs follow Polestar's walking maps")
+		e.expect(note:find("within 45 yd") ~= nil, "The window says stops are passed within 45 yd")
+		-- Follow it: walk towards the arrow's aim, never over the mountain.
+		R:Start()
+		e.expect(R:Following(), "Following the loop")
+		local start = select(3, R:Current()) or 0
+		local onMountain, aimedAtCorner, passFar = false, false, nil
+		P.moving = true
+		for _ = 1, 400 do
+			local t = R.Aim()
+			local idx, s = R:Current()
+			if t ~= s then aimedAtCorner = true end
+			local dx, dy = (t.x - P.mapX) * MW, (t.y - P.mapY) * MH
+			local d = math.sqrt(dx * dx + dy * dy)
+			local step = math.min(d, 7)
+			if d > 0 then P.mapX, P.mapY = P.mapX + dx / d * step / MW, P.mapY + dy / d * step / MH end
+			local x, y = (P.mapX - 0.5) * MW, (P.mapY - 0.5) * MH
+			if x * x + y * y < 240 * 240 then onMountain = true end
+			e.wait(0.25)
+			local idx2 = R:Current()
+			if idx2 ~= idx and not passFar then
+				local ex, ey = (s.x - P.mapX) * MW, (s.y - P.mapY) * MH
+				passFar = math.sqrt(ex * ex + ey * ey)
+			end
+			if (select(3, R:Current()) or 0) >= start + 6 then break end
+		end
+		P.moving = false
+		e.expect((select(3, R:Current()) or 0) >= start + 6, "Walking by the arrow passes stop after stop")
+		e.expect(aimedAtCorner, "The arrow steers by the path's corners round the mountain")
+		e.expect(not onMountain, "Following the arrow never goes over the mountain")
+		e.expect(passFar and passFar > 30, ("A stop counts from afar, not on top of it (%d yd off)"):format(passFar or 0))
+		-- A drop off a ledge: a fall of 1.5 s is remembered where it began.
+		local falling = false
+		rawset(_G, "IsFalling", function() return falling end)
+		falling = true
+		e.wait(1.5)
+		falling = false
+		e.wait(0.5)
+		local g = ME.root.ground and ME.root.ground[1416]
+		e.expect(g and #g.drops == 1, "The drop is remembered for the zone")
+		e.expect(e.chatHas("dropped off a ledge"), "Chat says the drop is remembered")
+		local cells = 0
+		for _ in pairs(g and g.walked or {}) do cells = cells + 1 end
+		e.expect(cells > 10, "Ground you walked is remembered (" .. cells .. " cells)")
+		R:Stop()
+		e.wait(0.5)
+	end })
+
 add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",
 	desc = "You start at 8% mana against an elite ogre. Mana gem, Evocation and wand advice should appear.",
 	zone = { "Alterac Mountains", "Crushridge Hold" },

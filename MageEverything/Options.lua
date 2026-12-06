@@ -253,6 +253,13 @@ local function define()
 	check(db.routes, "avoidDanger", "Herb routes: keep away from elite camps and mobs well above you",
 		"Uses where every mob stands (Questie's QuestieDB) and the elites you have seen on nameplates: spots near elites, or mobs 4+ levels above you, are left out, and loops go around camps. Drawn in red on the routes map.")
 	button("Forget the elites I have seen", "Clears the elite sightings remembered from nameplates (QuestieDB's data stays).", function() ME.Routes:ForgetDanger(true) ME:Print("Elite sightings forgotten.") end)
+	slider(db.routes, "passYards", "Herb routes: a stop counts as passed within this many yards",
+		"Herbs that are up show on your minimap from well off, so the arrow moves on once you are this close instead of walking you onto every spot. Loop times count the corners you no longer walk into.", 10, 100, 5, "%d yd")
+	check(db.routes, "terrain", "Herb routes: follow the ground round cliffs and drops",
+		"Each leg walks round mountains, cliffs and drops using Polestar's walking maps (loaded out of combat when Polestar is installed; about 26 MB), and round the drops and stuck places you have hit. Off: straight lines.")
+	check(db.routes, "learnGround", "Herb routes: remember where I drop off ledges or get stuck",
+		"While you follow a route: a fall of more than a second, or moving for 10 s without getting closer, is kept for that zone, and routes there go round it from then on.")
+	button("Forget the drops and stuck places", "Clears the ledges and stuck places remembered on herb routes, in every zone.", function() ME.Terrain:Forget() ME:Print("Drops and stuck places forgotten.") end)
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn; click it to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
