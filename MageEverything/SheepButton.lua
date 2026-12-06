@@ -9,6 +9,9 @@
 -- A second keybind, "Polymorph target and remember it", sets the target as
 -- focus (and marks it with a moon) before casting, which makes re-sheeping
 -- exact. Both are under Key Bindings > AddOns > Mage Everything.
+-- With "Polymorph always sets focus" on (the default), the keys bound to
+-- Polymorph on your action bars are routed through that second button while
+-- no fight is on, so every sheep you cast by key becomes your focus.
 local ADDON, ME = ...
 local Sheep = ME:NewModule("SheepButton")
 local FX = ME.FX
@@ -19,7 +22,7 @@ _G["BINDING_NAME_CLICK MageEverythingSheep:LeftButton"] = "Re-sheep (focus, or p
 _G["BINDING_NAME_CLICK MageEverythingSheepFocus:LeftButton"] = "Polymorph target and remember it"
 
 local SIZE = 38
-local button, remember
+local button, remember, routed
 local brokeUntil = 0
 
 local function polyName()
@@ -30,11 +33,16 @@ end
 local function writeMacros()
 	if InCombatLockdown() or not button then return end
 	local p = polyName()
+	button:SetAttribute("useOnKeyDown", false)
+	remember:SetAttribute("useOnKeyDown", false)
+	-- Re-sheep: the focus if it is a live enemy; otherwise the previous
+	-- target, which then becomes the focus, so the next re-sheep is exact.
 	button:SetAttribute("type", "macro")
 	button:SetAttribute("macrotext", table.concat({
 		"/cast [@focus,harm,nodead] " .. p,
 		"/stopmacro [@focus,harm,nodead]",
 		"/targetlasttarget",
+		"/focus [harm,nodead]",
 		"/cast [harm,nodead] " .. p,
 		"/targetlasttarget",
 	}, "\n"))
@@ -43,6 +51,40 @@ local function writeMacros()
 	lines[#lines + 1] = "/cast " .. p
 	remember:SetAttribute("type", "macro")
 	remember:SetAttribute("macrotext", table.concat(lines, "\n"))
+end
+
+-- Polymorph always sets focus: the keys that cast Polymorph from an action
+-- bar are pointed at the remember button (override bindings, which only
+-- change out of combat; they stay in place through a fight). Clicking the
+-- action button with the mouse still casts it plainly.
+local function routeKeys()
+	if InCombatLockdown() or not routed then return end
+	local keys = {}
+	if ME.db.hud.sheepFocus and ME.Known("Polymorph") and ME.ActionBars then
+		local want = polyName()
+		local page = ME.Plain(ME.Try(rawget(_G, "GetActionBarPage"))) or 1
+		for _, bar in ipairs(ME.ActionBars) do
+			for i = 1, 12 do
+				local slot = bar[1] + i - 1
+				if bar[2] == "ACTIONBUTTON" then slot = (page - 1) * 12 + i end
+				local name, kind = ME.ActionName(slot)
+				-- Spells only: a macro of the player's own may do more than cast.
+				if kind == "spell" and name == want then
+					for _, key in ipairs({ GetBindingKey(bar[2] .. i) }) do keys[#keys + 1] = key end
+				end
+			end
+		end
+	end
+	table.sort(keys)
+	-- Changing override bindings fires UPDATE_BINDINGS, which queues this
+	-- again: only touch them when the set of keys changed.
+	local sig = table.concat(keys, " ")
+	if sig == Sheep.routedSig then return end
+	Sheep.routedSig, Sheep.routedKeys = sig, keys
+	ClearOverrideBindings(routed)
+	for _, key in ipairs(keys) do
+		SetOverrideBindingClick(routed, false, key, "MageEverythingSheepFocus", "LeftButton")
+	end
 end
 
 local function bindingText(name)
@@ -55,7 +97,7 @@ end
 local function build()
 	button = CreateFrame("Button", "MageEverythingSheep", UIParent, "SecureActionButtonTemplate")
 	button:SetSize(SIZE, SIZE)
-	button:RegisterForClicks("AnyUp", "AnyDown")
+	ME.SecureClicks(button)
 	ME:MakeMovable(button, "sheep", "Sheep", "CENTER", -230, -150)
 	-- Just left of the HUD, level with the main icon, until dragged elsewhere.
 	ME:Dock(button, "RIGHT", function() return rawget(_G, "MageEverythingHUD") end, "TOPLEFT", -6, -110)
@@ -88,7 +130,8 @@ local function build()
 	hl:SetColorTexture(1, 1, 1, 0.15)
 
 	-- Note which way the click is about to cast, so the timer can follow it.
-	button:HookScript("PreClick", function()
+	button:HookScript("PreClick", function(_, _, down)
+		if down then return end
 		ME.resheepClickAt = GetTime()
 		local focusOK = ME.Bool(UnitExists("focus")) and ME.Bool(UnitCanAttack("player", "focus"))
 			and not ME.Bool(UnitIsDead("focus"))
@@ -98,8 +141,12 @@ local function build()
 		if self:GetAlpha() < 0.05 then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine("Polymorph")
-		GameTooltip:AddLine("Click: re-sheep your focus, or your previous target.", 1, 1, 1, true)
-		GameTooltip:AddLine("For an exact re-sheep, sheep with the 'Polymorph target and remember it' keybind (Key Bindings > AddOns).", 0.7, 0.7, 0.7, true)
+		GameTooltip:AddLine("Click: re-sheep your focus, or your previous target (which then becomes your focus).", 1, 1, 1, true)
+		if ME.db.hud.sheepFocus then
+			GameTooltip:AddLine("Polymorph cast by key sets your focus, so this re-sheeps the right mob.", 0.7, 0.7, 0.7, true)
+		else
+			GameTooltip:AddLine("For an exact re-sheep, sheep with the 'Polymorph target and remember it' keybind (Key Bindings > AddOns).", 0.7, 0.7, 0.7, true)
+		end
 		GameTooltip:Show()
 	end)
 	button:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -110,8 +157,9 @@ local function build()
 	remember = CreateFrame("Button", "MageEverythingSheepFocus", UIParent, "SecureActionButtonTemplate")
 	remember:SetSize(1, 1)
 	remember:SetPoint("TOPLEFT", UIParent, "BOTTOMRIGHT", 10, -10) -- off screen
-	remember:RegisterForClicks("AnyUp", "AnyDown")
+	ME.SecureClicks(remember)
 	remember:Show()
+	routed = CreateFrame("Frame", "MageEverythingSheepKeys", UIParent)
 end
 
 -- Visual state, updated a few times a second (only alpha and children
@@ -165,15 +213,29 @@ function Sheep:OnLogin()
 	ME:On("PLAYER_REGEN_DISABLED", function()
 		if ME.Known("Polymorph") and ME.db.hud.sheepTimer then button:Show() end
 	end)
+	local pendingRoute
+	local function queueRoute()
+		if pendingRoute then return end
+		pendingRoute = true
+		C_Timer.After(0.5, function()
+			pendingRoute = false
+			routeKeys()
+		end)
+	end
 	ME:On("PLAYER_REGEN_ENABLED", function()
 		brokeUntil = 0
 		writeMacros()
 		syncShown()
+		routeKeys()
 	end)
+	ME:On("ACTIONBAR_SLOT_CHANGED", queueRoute)
+	ME:On("ACTIONBAR_PAGE_CHANGED", queueRoute)
+	ME:On("UPDATE_BINDINGS", queueRoute)
 	ME:Listen("SPELLS_UPDATED", function()
 		button.tex:SetTexture(ME.SpellIcon("Polymorph"))
 		writeMacros()
 		syncShown()
+		queueRoute()
 	end)
 	ME:Listen("LOCK_CHANGED", syncShown)
 	ME:Listen("DEMO", syncShown)
@@ -196,8 +258,10 @@ function Sheep:OnLogin()
 		if not ok then ME:Error("sheep", err) end
 	end)
 	syncShown()
+	routeKeys()
 end
 
 function Sheep:ApplySettings()
 	writeMacros()
+	routeKeys()
 end

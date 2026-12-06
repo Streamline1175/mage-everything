@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.27.1"] = {
+		"Fixed: clicking a reminder icon (the Mana gem, water, food, buffs) and clicking the sheep button did nothing. These buttons now act once when you let go of the mouse button, as Polestar's buttons do, whatever your 'cast on key down' setting. Portal menu and decurse bar buttons too. Keybinds to them act when the key comes up.",
+		"Polymorph always sets focus (new option, on): the keys that cast Polymorph from your action bars now make the sheep your focus, so the sheep button always re-sheeps the right mob. Clicking the action button with the mouse casts it as before.",
+		"The sheep button re-sheeps your focus; with no focus it re-sheeps your previous target and makes that your focus, then switches back to the mob you are fighting.",
+		"/mage diag lists your last few button clicks and whether each was a press or a release, for when a click does not cast.",
+	},
 	["1.27.0"] = {
 		"Herb routes: busy zones offer up to four loops as tabs under the map: the best one, one that starts where you stand, and other areas of the zone (named by where they are, like North-east), each with its gold per hour. Click one to show it; Start follows the one shown.",
 		"Herb routes: new option to open on the loop near you instead of the best-paying one.",

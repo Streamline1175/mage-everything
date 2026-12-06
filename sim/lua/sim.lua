@@ -190,6 +190,7 @@ function SIM.Mods(shift, ctrl, alt) SIMHOST_KEYS.shift, SIMHOST_KEYS.ctrl, SIMHO
 function SIM.Key(key, char)
 	if UI.Key(key, char) then return true end
 	if UI.focus then return true end
+	if W.pressOverride(key) then return true end
 	for i, k in ipairs(SIMBLIZZ.KEYS) do
 		if key == k then W.withHardware(SIMBLIZZ.UseAction, i) return true end
 	end

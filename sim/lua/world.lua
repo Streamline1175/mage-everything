@@ -235,6 +235,8 @@ function W.tokenOf(u)
 end
 
 function W.target(u)
+	local old = W.tokens.target
+	if old and (not u or old ~= u.guid) then W.lastTarget = old end
 	W.setToken("target", u and u.guid or nil)
 	W.fire("PLAYER_TARGET_CHANGED")
 	W.refreshPlateAlphas()
@@ -570,6 +572,7 @@ local function failCast(s, reason)
 	W.fire("UI_ERROR_MESSAGE", 0, reason)
 	if UIErrorsFrame then UIErrorsFrame:AddMessage(reason, 1, 0.1, 0.1) end
 	log("cast", "failed: " .. (s and s.name or "?") .. " (" .. reason .. ")")
+	W.lastFail = reason
 	return false, reason
 end
 
@@ -1160,24 +1163,75 @@ function W.secureClick(f, button)
 		log("click", "secure button type " .. tostring(kind))
 	end
 end
+-- Macro conditions: [@unit,harm,nodead,exists,dead]. Returns whether the
+-- clause holds and the unit it names (nil: the command's default).
+local function macroCond(rest)
+	local cond = rest:match("^%s*%[([^%]]*)%]")
+	if not cond then return true, nil end
+	local unit
+	local ok = true
+	for part in cond:gmatch("[^,]+") do
+		part = part:gsub("^%s+", ""):gsub("%s+$", "")
+		local at = part:match("^@(%w+)$") or part:match("^target=(%w+)$")
+		if at then unit = at end
+	end
+	local u = W.unit(unit or "target")
+	for part in cond:gmatch("[^,]+") do
+		part = part:gsub("^%s+", ""):gsub("%s+$", "")
+		if part == "harm" then ok = ok and u ~= nil and u ~= P and u.hostile ~= false
+		elseif part == "help" then ok = ok and u ~= nil and (u == P or u.hostile == false)
+		elseif part == "nodead" then ok = ok and u ~= nil and u.alive ~= false
+		elseif part == "dead" then ok = ok and u ~= nil and u.alive == false
+		elseif part == "exists" then ok = ok and u ~= nil
+		end
+	end
+	return ok, unit
+end
 function W.runMacro(text)
 	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
 		local cmd, rest = line:match("^/(%a+)%s*(.*)$")
-		if cmd == "cast" or cmd == "use" then
-			local unit = rest:match("%[@(%w+)[^%]]*%]")
-			local name = rest:gsub("%b[]", ""):gsub("^%s+", ""):gsub("%s+$", "")
-			if cmd == "use" and not W.spell(name) then W.useItem(name) else
-				local ok = W.cast(name, unit)
-				if ok then return end
+		local holds, unit = macroCond(rest or "")
+		local arg = (rest or ""):gsub("%b[]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if not cmd then
+		elseif cmd == "stopmacro" then
+			if holds then return end
+		elseif not holds then
+			-- condition failed: the line does nothing
+		elseif cmd == "cast" or cmd == "use" then
+			if cmd == "use" and not W.spell(arg) then W.useItem(arg) else
+				local ok = W.cast(arg, unit)
+				if ok then W.macroCast = { name = arg, unit = unit or "target", guid = W.tokens[unit or "target"] } end
 			end
 		elseif cmd == "target" then
-			for _, u in pairs(W.units) do if u.name == rest then W.target(u) break end end
+			for _, u in pairs(W.units) do if u.name == arg then W.target(u) break end end
+		elseif cmd == "targetlasttarget" then
+			local u = W.lastTarget and W.units[W.lastTarget]
+			if u then W.target(u) end
 		elseif cmd == "focus" then
-			local tok = rest:match("@(%w+)")
-			W.setFocus(W.unit(tok or "target"))
+			W.setFocus(W.unit(unit or "target"))
+		elseif cmd == "clearfocus" then
+			W.setFocus(nil)
+		elseif cmd == "tm" then
+			local u = W.unit("target")
+			if u then u.raidMark = tonumber(arg) end
 		elseif cmd == "stopcasting" then W.stopCast("INTERRUPTED")
 		end
 	end
+end
+-- A key with an override binding clicks its button: the press, then the
+-- release, each delivered only if the button is registered for it.
+function W.pressOverride(key)
+	local o = W.overrides and W.overrides[key]
+	if not o then return false end
+	local f = rawget(_G, o.button)
+	if not f then return true end
+	local st = UI.state[f]
+	local clicks = st.clicks or {}
+	W.withHardware(function()
+		if clicks[o.mouse .. "Down"] or clicks.AnyDown then UI.Click(f, o.mouse, true) end
+		if clicks[o.mouse .. "Up"] or clicks.AnyUp then UI.Click(f, o.mouse, false) end
+	end)
+	return true
 end
 function W.useItem(it)
 	local id = tonumber(it) or W.linkID(it)

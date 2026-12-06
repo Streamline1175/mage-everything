@@ -79,6 +79,8 @@ local function define()
 		"After training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
 	button("Check action bars for old ranks now", "Lists buttons on an old rank (/mage ranks).", function() ME.LowRank:Check() end)
 	head("Polymorph and wand")
+	check(db.hud, "sheepFocus", "Polymorph always sets focus",
+		"The keys that cast Polymorph from your action bars also make the sheep your focus, so the sheep button re-sheeps the right mob. Clicking the action button with the mouse casts it as before.")
 	check(db.hud, "markSheep", "Mark the remembered sheep with a moon",
 		"The 'Polymorph target and remember it' keybind also puts a moon marker on it.")
 	check(db.hud, "sheepTimer", "Polymorph timer", "Countdown from your own Polymorph cast. Ends early when the sheep is seen to break or die.")
@@ -864,6 +866,9 @@ function Options:Diagnose(quiet)
 		p("  auras hidden now:", yn(ME.Try(C_Secrets.ShouldAurasBeSecret)),
 			"cooldowns hidden now:", yn(ME.Try(C_Secrets.ShouldCooldownsBeSecret)))
 	end
+	p("  click on key down (ActionButtonUseKeyDown):", tostring(ME.Try(C_CVar and C_CVar.GetCVar, "ActionButtonUseKeyDown")),
+		"sheep keys routed to focus:", ME.SheepButton and table.concat(ME.SheepButton.routedKeys or {}, " ") or "-")
+	for _, line in ipairs(ME.clickTrace or {}) do p("    click:", line) end
 	p("  health curve API:", yn(UnitHealthPercent ~= nil and C_CurveUtil ~= nil),
 		"duration objects:", yn(C_Spell.GetSpellCooldownDuration ~= nil))
 	if C_Secrets and C_Secrets.ShouldSpellAuraBeSecret then

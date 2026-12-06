@@ -103,7 +103,7 @@ end
 -- Built once, out of combat (its buttons cast spells, so they are secure).
 local function buildBar()
 	if bar or InCombatLockdown() then return end
-	local spell = ME.Spell("RemoveCurse")
+	local spell = ME.Known("RemoveCurse") and ME.SpellLabel("RemoveCurse") or nil
 	if not spell then return end
 	bar = CreateFrame("Frame", "MageEverythingDecurse", UIParent)
 	bar:SetSize(120, 5 * 19)
@@ -112,7 +112,7 @@ local function buildBar()
 		local b = CreateFrame("Button", "MageEverythingDecurse" .. i, bar, "SecureActionButtonTemplate")
 		b:SetSize(120, 18)
 		b:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -(i - 1) * 19)
-		b:RegisterForClicks("AnyUp", "AnyDown")
+		ME.SecureClicks(b)
 		b:SetAttribute("type", "spell")
 		b:SetAttribute("spell", spell)
 		b:SetAttribute("unit", unit)
@@ -167,7 +167,7 @@ function Group:UpdateBar()
 	if bar then
 		bar:SetShown(want and true or false)
 		bar:SetScale(d.barScale or 1)
-		local spell = ME.Spell("RemoveCurse")
+		local spell = ME.Known("RemoveCurse") and ME.SpellLabel("RemoveCurse") or nil
 		for _, row in ipairs(rows) do row:SetAttribute("spell", spell) end
 		names()
 	end

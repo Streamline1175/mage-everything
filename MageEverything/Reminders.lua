@@ -275,7 +275,7 @@ local function acquire(i)
 	if b then return b end
 	b = CreateFrame("Button", "MageEverythingReminder" .. i, root, "SecureActionButtonTemplate")
 	b:SetSize(SIZE, SIZE)
-	b:RegisterForClicks("AnyUp", "AnyDown")
+	ME.SecureClicks(b)
 	local bg = b:CreateTexture(nil, "BACKGROUND")
 	bg:SetPoint("TOPLEFT", -2, 2)
 	bg:SetPoint("BOTTOMRIGHT", 2, -2)
@@ -331,6 +331,7 @@ function Rem:Update()
 		b:SetPoint("LEFT", root, "LEFT", x + (slot - SIZE) / 2, 0)
 		x = x + slot + GAP
 		-- Secure attributes: exactly one action (spell, item or none).
+		b:SetAttribute("useOnKeyDown", false)
 		b:SetAttribute("spell", nil)
 		b:SetAttribute("item", nil)
 		b:SetAttribute("unit", nil)
@@ -341,7 +342,8 @@ function Rem:Update()
 			b:SetAttribute("item", "item:" .. item.item)
 		else
 			b:SetAttribute("type", "spell")
-			b:SetAttribute("spell", ME.Spell(item.key))
+			-- By name, as Polestar's working buttons do: the highest rank.
+			b:SetAttribute("spell", ME.SpellLabel(item.key))
 			b:SetAttribute("unit", item.unit)
 		end
 		b:Show()

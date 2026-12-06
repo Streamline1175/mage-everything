@@ -28,27 +28,33 @@ local function shortKey(k)
 	return k
 end
 
+-- The spell (or "item:<id>") an action slot casts, by name.
+local function slotName(slot)
+	local kind, id = ME.Try(GetActionInfo, slot)
+	local name
+	if kind == "spell" and id then
+		-- Since the late-November client builds GetActionInfo can name a
+		-- spell's first rank (Ice Armor read as Frost Armor rank 1); the
+		-- action's tooltip still carries the real spell.
+		local TI = rawget(_G, "C_TooltipInfo")
+		local tip = TI and TI.GetAction and ME.Try(TI.GetAction, slot)
+		local real = type(tip) == "table" and ME.Plain(tip.id)
+		if type(real) == "number" and real > 0 then id = real end
+		name = ME.Spells.SpellName(id)
+	elseif kind == "macro" and id and GetMacroSpell then
+		local spellID = ME.Try(GetMacroSpell, id)
+		name = spellID and ME.Spells.SpellName(spellID)
+	end
+	if kind == "item" and id then name = "item:" .. id end
+	return name, kind
+end
+ME.ActionBars, ME.ActionName = BARS, slotName
+
 local function rebuildBinds()
 	wipe(binds)
 	for _, bar in ipairs(BARS) do
 		for i = 1, 12 do
-			local slot = bar[1] + i - 1
-			local kind, id = ME.Try(GetActionInfo, slot)
-			local name
-			if kind == "spell" and id then
-				-- Since the late-November client builds GetActionInfo can name a
-				-- spell's first rank (Ice Armor read as Frost Armor rank 1); the
-				-- action's tooltip still carries the real spell.
-				local TI = rawget(_G, "C_TooltipInfo")
-				local tip = TI and TI.GetAction and ME.Try(TI.GetAction, slot)
-				local real = type(tip) == "table" and ME.Plain(tip.id)
-				if type(real) == "number" and real > 0 then id = real end
-				name = ME.Spells.SpellName(id)
-			elseif kind == "macro" and id and GetMacroSpell then
-				local spellID = ME.Try(GetMacroSpell, id)
-				name = spellID and ME.Spells.SpellName(spellID)
-			end
-			if kind == "item" and id then name = "item:" .. id end
+			local name = slotName(bar[1] + i - 1)
 			if name and not binds[name] then
 				local key = GetBindingKey(bar[2] .. i)
 				if key then binds[name] = shortKey(key) end

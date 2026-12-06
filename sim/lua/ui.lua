@@ -1862,7 +1862,7 @@ function UI.MouseDown(button)
 	if st.class == "Button" or st.class == "CheckButton" then st.pushed = true end
 	UI.Fire(f, "OnMouseDown", button)
 	local clicks = st.clicks
-	if (st.class == "Button" or st.class == "CheckButton") and clicks and clicks[button .. "Down"] then UI.Click(f, button, true) end
+	if (st.class == "Button" or st.class == "CheckButton") and clicks and (clicks[button .. "Down"] or clicks.AnyDown) then UI.Click(f, button, true) end
 end
 
 function UI.MouseUp(button)
@@ -1893,7 +1893,14 @@ function UI.Click(f, button, down)
 	if st.disabled then return end
 	if st.class == "CheckButton" then st.checked = not st.checked; if st.checkedTex then st.checkedTex:SetShown(st.checked) end end
 	UI.Fire(f, "PreClick", button, down)
-	if st.protected and SIMWORLD then SIMWORLD.secureClick(f, button) end
+	-- SecureActionButton_OnClick acts on one edge only: the press when
+	-- useOnKeyDown (nil: the ActionButtonUseKeyDown CVar) says so, else the
+	-- release. A button not registered for that edge never acts.
+	if st.protected and SIMWORLD then
+		local kd = st.attr and st.attr.useOnKeyDown
+		if kd == nil then kd = SIMWORLD.cvars.ActionButtonUseKeyDown == "1" end
+		if (down and true or false) == (kd and true or false) then SIMWORLD.secureClick(f, button) end
+	end
 	UI.Fire(f, "OnClick", button, down)
 	UI.Fire(f, "PostClick", button, down)
 end

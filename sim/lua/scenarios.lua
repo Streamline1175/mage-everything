@@ -145,6 +145,19 @@ function env.chatHas(pat)
 	for i = #UI.chat, math.max(1, #UI.chat - 60), -1 do if UI.chat[i].text:find(pat) then return true end end
 	return false
 end
+-- A real mouse click on a frame: move there, press, release.
+function env.click(name, button)
+	local f = rawget(_G, name)
+	if not f then return false end
+	UI.NewPass()
+	local r = UI.Rect(f)
+	if not r then return false end
+	SIMAPI.MouseMove((r[1] + r[3]) / 2, UI.H - (r[2] + r[4]) / 2)
+	SIMAPI.MouseDown(button or "LeftButton")
+	SIMAPI.MouseUp(button or "LeftButton")
+	return true
+end
+function env.key(k) return SIMAPI.Key(k) end
 function env.onQuest(id) return P.quests[id] ~= nil end
 env.W, env.P, env.SC = W, P, SC
 setmetatable(env, { __index = _G })
@@ -377,6 +390,67 @@ add({ key = "sheep", name = "Sheep the add, then break it", group = "Combat",
 		e.castWait("Arcane Explosion")
 		e.expect(not b.sheeped, "Sheep broken by damage")
 		e.fight(b, { "Fire Blast", "Frostbolt" })
+	end })
+
+add({ key = "sheepclick", name = "Click to cast: reminder and re-sheep", group = "Combat",
+	desc = "Clicks the Mana gem reminder with the mouse, then sheeps by key (which makes the sheep your focus), tabs to the other mob, breaks the sheep and clicks the sheep button to re-sheep it.",
+	zone = TARREN,
+	setup = function(e)
+		for bag = 0, 4 do for slot, it in pairs(P.bags[bag]) do if it.id == 5514 then P.bags[bag][slot] = nil end end end
+		P.known = P.known or {}
+		P.known[759] = true -- Conjure Mana Agate
+		e.SC.a = SC.spawn("farmer", { dist = 20, angle = -0.15 })
+		e.SC.b = SC.spawn("footman", { dist = 24, angle = 0.2 })
+	end,
+	script = function(e)
+		local a, b = e.SC.a, e.SC.b
+		e.wait(2)
+		-- The Mana gem reminder: find its button and click it once.
+		local gemButton
+		for i = 1, 12 do
+			local f = rawget(_G, "MageEverythingReminder" .. i)
+			if f and f:IsVisible() and f.label:GetText() == "Mana gem" then gemButton = "MageEverythingReminder" .. i end
+		end
+		e.expect(gemButton ~= nil, "Mana gem reminder shown (no gem in the bags)")
+		if gemButton then e.click(gemButton) end
+		e.expect(P.cast ~= nil and P.cast.s.name:find("Conjure Mana") ~= nil, "Clicking the reminder casts Conjure Mana (on the release)")
+		e.wait(4)
+		e.expect(W.itemCount(5514) == 1, "One gem made by one click")
+		local trace = SIMAPI.ns.clickTrace or {}
+		e.expect(#trace >= 2 and trace[#trace]:find("release") and trace[#trace - 1]:find("press"), "Both edges of the click arrive; the action happens once")
+
+		-- Sheep by key: the Polymorph key (6) is routed through the focus button.
+		W.aggro(a); W.aggro(b)
+		e.target(b)
+		e.expect(SIMWORLD.overrides["6"] ~= nil, "Polymorph's key routed to 'Polymorph target and remember it'")
+		e.key("6")
+		e.wait(2)
+		e.expect(b.sheeped, "Footman polymorphed by the key")
+		e.expect(W.unit("focus") == b, "The sheep became the focus")
+		-- Fight the other mob; a stray hit breaks the sheep.
+		e.target(a)
+		e.wait(0.5)
+		W.damage(b, 5)
+		e.wait(1)
+		e.expect(not b.sheeped, "Sheep broken")
+		e.expect(W.unit("focus") == b, "The broken sheep is still the focus")
+		e.wait(0.5)
+		e.click("MageEverythingSheep")
+		e.until_(function() return b.sheeped end, 6)
+		e.expect(b.sheeped, "Clicking the sheep button re-sheeps the focus")
+		e.expect(W.unit("target") == a, "Your target stays on the mob you are fighting")
+
+		-- Without a focus, the button re-sheeps the previous target and focuses it.
+		W.setFocus(nil)
+		W.damage(b, 5)
+		e.wait(1)
+		e.target(b)
+		e.target(a)
+		e.wait(2)
+		e.click("MageEverythingSheep")
+		e.until_(function() return b.sheeped end, 6)
+		e.expect(b.sheeped and W.unit("focus") == b, "No focus: re-sheeps the previous target and makes it the focus")
+		e.expect(W.unit("target") == a, "...and switches back to your target")
 	end })
 
 add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",

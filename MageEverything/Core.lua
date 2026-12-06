@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.27.0"
+ME.version = "1.27.1"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -37,6 +37,31 @@ function ME.Try(fn, ...)
 	return nil
 end
 
+-- Click handling for the addon's secure (cast-on-click) buttons.
+-- SecureActionButton_OnClick acts on the press when the button's
+-- useOnKeyDown attribute says so (nil: the ActionButtonUseKeyDown CVar, on
+-- by default), else on the release, and it cannot tell an addon button's
+-- mouse clicks from key presses. A button registered with "AnyUp"/"AnyDown"
+-- and left on the CVar did nothing when clicked (the reminder icons, the
+-- sheep button). Polestar's working buttons register each edge by name and
+-- set useOnKeyDown false: exactly one action, on the release, whatever the
+-- CVar. Key bindings to these buttons then act when the key comes up.
+-- The last few clicks are kept for /mage diag.
+ME.clickTrace = {}
+function ME.SecureClicks(b)
+	b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp", "RightButtonDown")
+	if not InCombatLockdown() then b:SetAttribute("useOnKeyDown", false) end
+	b:HookScript("PostClick", function(self, which, down)
+		local t = ME.clickTrace
+		local kind = self:GetAttribute("type") or self:GetAttribute("type1")
+		local what = self:GetAttribute("spell") or self:GetAttribute("spell1") or self:GetAttribute("item")
+			or (self:GetAttribute("macrotext") and "macro") or "-"
+		t[#t + 1] = ("%s %s %s (useOnKeyDown %s) -> %s %s"):format(self:GetName() or "?", tostring(which),
+			down and "press" or "release", tostring(self:GetAttribute("useOnKeyDown")), tostring(kind), tostring(what))
+		if #t > 6 then table.remove(t, 1) end
+	end)
+end
+
 ---------------------------------------------------------------------------
 -- Defaults
 ---------------------------------------------------------------------------
@@ -48,7 +73,7 @@ ME.defaults = {
 		enabled = true, scale = 1.0, alphaOOC = 0.55, showQueue = true, showReason = true,
 		showKeybind = true, showBars = true, showRing = true, onlyWithTarget = true,
 		aoeThreshold = 3, useBlizzardAssist = false, useWand = true, fireballFiller = false,
-		wandFinish = true, wandFinishAt = 0.2, sheepTimer = true, markSheep = true, frostInstant = true,
+		wandFinish = true, wandFinishAt = 0.2, sheepTimer = true, markSheep = true, sheepFocus = true, frostInstant = true,
 	},
 	reaction = { enabled = true, nova = true, counterspell = true, shields = true, evocation = true,
 		polymorph = true, gem = true, magicWard = true, forsaken = true },

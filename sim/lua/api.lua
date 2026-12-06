@@ -403,6 +403,19 @@ A.SetBinding = function(key, cmd)
 end
 A.SetBindingClick = function(key, button) BINDINGS["CLICK " .. tostring(button) .. ":LeftButton"] = key; W.fire("UPDATE_BINDINGS") return true end
 A.SaveBindings = function() end
+-- Override bindings: key -> button name, per owner; they win over BINDINGS.
+W.overrides = {}
+A.SetOverrideBindingClick = function(owner, prio, key, button, mouse)
+	if P.combat then UI.Violation("protected", "SetOverrideBindingClick in combat (blocked)") return end
+	W.overrides[key] = { owner = owner, button = button, mouse = mouse or "LeftButton" }
+	W.fire("UPDATE_BINDINGS")
+end
+A.ClearOverrideBindings = function(owner)
+	if P.combat then UI.Violation("protected", "ClearOverrideBindings in combat (blocked)") return end
+	for k, o in pairs(W.overrides) do if o.owner == owner then W.overrides[k] = nil end end
+	W.fire("UPDATE_BINDINGS")
+end
+A.GetActionBarPage = function() return 1 end
 A.GetCurrentBindingSet = function() return 1 end
 A.GetMacroSpell = function() return nil end
 A.GetMacroInfo = function() return nil end
@@ -914,7 +927,7 @@ A["C_LossOfControl.GetActiveLossOfControlData"] = function() return nil end
 -- CVars.
 W.cvars = { nameplateShowEnemies = "1", nameplateShowFriends = "0", nameplateMotion = "1", autoLootDefault = "1", SoftTargetInteract = "1",
 	SoftTargetIconGameObject = "0", SoftTargetInteractRange = "10", SoftTargetEnemy = "1", scriptErrors = "1", nameplateMaxDistance = "41",
-	nameplateShowAll = "1", UnitNameEnemyGuardianName = "1", alwaysCompareItems = "0", showTargetOfTarget = "1", lootUnderMouse = "0" }
+	nameplateShowAll = "1", ActionButtonUseKeyDown = "1", UnitNameEnemyGuardianName = "1", alwaysCompareItems = "0", showTargetOfTarget = "1", lootUnderMouse = "0" }
 A["C_CVar.GetCVar"] = function(n) return W.cvars[n] end
 A["C_CVar.GetCVarBool"] = function(n) return W.cvars[n] == "1" end
 A["C_CVar.GetCVarDefault"] = function(n) return W.cvars[n] end
