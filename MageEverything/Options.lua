@@ -250,6 +250,9 @@ local function define()
 		"Cheap herbs are left out of the loop (click one in the list to take it anyway). 0 takes every herb that sells.", 0, 60, 5, "%d%%")
 	slider(db.routes, "farmAbove", "Where to farm: zones may go up to this many levels above you",
 		"Zones that start at or below your level but whose mobs go higher are listed as Careful, up to this many levels above you. Zones whose mobs top out at most 2 above you are Safe.", 3, 15, 1, "%d")
+	check(db.routes, "avoidDanger", "Herb routes: keep away from elite camps and mobs well above you",
+		"Uses where every mob stands (Questie's QuestieDB) and the elites you have seen on nameplates: spots near elites, or mobs 4+ levels above you, are left out, and loops go around camps. Drawn in red on the routes map.")
+	button("Forget the elites I have seen", "Clears the elite sightings remembered from nameplates (QuestieDB's data stays).", function() ME.Routes:ForgetDanger(true) ME:Print("Elite sightings forgotten.") end)
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn; click it to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")

@@ -109,6 +109,10 @@ function Routes:Analyze(map)
 	local w, h = HM.MapSize(map)
 	local skill = ME.Herbs:Skill()
 	local z = { map = map, w = w, h = h, spots = {}, herbs = {}, byId = {}, skill = skill, mine = 0, gm = 0 }
+	-- Elite camps and mobs well above you (QuestieDB and elites you have seen).
+	z.level = ME.Plain(UnitLevel("player")) or 1
+	self:DangerIndex()
+	z.grid = self:DangerGrid(map, z.level)
 	for _, n in ipairs(HM:NodesOn(map)) do
 		local probs, total = {}, 0
 		for id, c in pairs(n.ids or {}) do probs[id] = c total = total + c end
@@ -337,12 +341,278 @@ function Routes:Areas(z, spots, target, n, nearIdx)
 	return areas
 end
 
+---------------------------------------------------------------------------
+-- Danger: elite camps and mobs well above you
+---------------------------------------------------------------------------
+-- From QuestieDB (every NPC's level, rank and spawn points) and from the
+-- elites you have seen on nameplates yourself. A spot or a stretch of the
+-- loop is unsafe when an elite no more than ELITE_BELOW levels under you,
+-- or a mob HIGH_ABOVE or more levels over you, stands within reach of it.
+-- Threat is a level: a mob's own, an elite's plus 8 (an elite four levels
+-- below you counts like a mob four above), so one number covers both.
+local ELITE_R, HIGH_R, SEEN_R = 45, 30, 40 -- yards kept from an elite / a higher mob / an elite you saw
+local CELL = 15                            -- yards per square of the danger grid
+local ELITE_PLUS, UNSAFE_ABOVE = 8, 4
+local QSTEP = 200                          -- QuestieDB spawns pooled in squares of 1/200 of the map
+
+local index, indexState -- map -> { [square] = normalHi + 1000 * eliteHi }; false: no QuestieDB
+local gridCache = {}     -- "map:level" -> danger grid (false: nothing known)
+local function seen()
+	ME.root.dangerSeen = ME.root.dangerSeen or {}
+	return ME.root.dangerSeen
+end
+
+local run -- the background jobs (below)
+
+local function buildIndex()
+	local npc = G("NpcDB")
+	local out = false
+	if type(npc) == "table" and type(npc.GetAllIds) == "function" and type(npc.spawns) == "function" then
+		out = {}
+		local faction = ME.Plain((UnitFactionGroup("player")))
+		local mine = faction == "Horde" and "H" or (faction == "Alliance" and "A" or nil)
+		local ids = ME.Try(npc.GetAllIds) or {}
+		for _, id in ipairs(ids) do
+			local spawns = ME.Try(npc.spawns, id)
+			if type(spawns) == "table" then
+				local friendly = ME.Try(npc.friendlyToFaction, id)
+				local hi = tonumber(ME.Try(npc.maxLevel, id)) or tonumber(ME.Try(npc.minLevel, id)) or 0
+				if hi >= 5 and not (type(friendly) == "string" and mine and friendly:find(mine, 1, true)) then
+					local rank = tonumber(ME.Try(npc.rank, id)) or 0
+					local elite = rank == 1 or rank == 2 or rank == 3
+					for areaID, list in pairs(spawns) do
+						local map = ME.Providers.UiMapOf(areaID)
+						if map and type(list) == "table" then
+							local t = out[map]
+							if not t then t = {} out[map] = t end
+							for _, c in ipairs(list) do
+								local x, y = type(c) == "table" and tonumber(c[1]), type(c) == "table" and tonumber(c[2])
+								if x and y and x > 0 and y > 0 then
+									local key = math.floor(x / 100 * QSTEP) * 1000 + math.floor(y / 100 * QSTEP)
+									local code = t[key] or 0
+									local nh, eh = code % 1000, math.floor(code / 1000)
+									if elite then eh = math.max(eh, hi) else nh = math.max(nh, hi) end
+									t[key] = nh + 1000 * eh
+								end
+							end
+						end
+					end
+				end
+			end
+			tick()
+		end
+	end
+	index, indexState = out, "done"
+	for k in pairs(gridCache) do gridCache[k] = nil end
+end
+
+-- The QuestieDB index: built once per session by a job of its own (so a
+-- new plan never leaves it half done). Inside a job this waits for it;
+-- outside one it returns what there is.
+function Routes:DangerIndex()
+	if indexState == "done" then return index end
+	if indexState == nil then
+		indexState = "building"
+		run(buildIndex, "index")
+	end
+	if not coroutine.running() then return nil end
+	while indexState == "building" do coroutine.yield() end
+	return index
+end
+
+-- Where the threats are on a map, for your level: { {px, py, r, t, elite} }
+-- (only threats above you), and whether any data covers this map.
+function Routes:Threats(map, level)
+	local w, h = ME.HerbMap.MapSize(map)
+	local list, known = {}, false
+	local t = index and index[map]
+	if t then
+		known = true
+		for key, code in pairs(t) do
+			local nh, eh = code % 1000, math.floor(code / 1000)
+			local x, y = (math.floor(key / 1000) + 0.5) / QSTEP, (key % 1000 + 0.5) / QSTEP
+			if eh > 0 and eh + ELITE_PLUS > level then
+				list[#list + 1] = { px = x * w, py = y * h, x = x, y = y, r = ELITE_R, t = eh + ELITE_PLUS, elite = true, lvl = eh }
+			elseif nh > level then
+				list[#list + 1] = { px = x * w, py = y * h, x = x, y = y, r = HIGH_R, t = nh, lvl = nh }
+			end
+		end
+	end
+	for _, s in ipairs(seen()[map] or {}) do
+		known = true
+		local lvl = s.lvl or level
+		list[#list + 1] = { px = s.x * w, py = s.y * h, x = s.x, y = s.y, r = SEEN_R, t = lvl + ELITE_PLUS, elite = true, lvl = lvl, seen = true }
+	end
+	return list, known
+end
+
+-- The danger grid of a map for your level: grid[square] = highest threat
+-- in reach of it. nil when nothing is known about the map's mobs.
+function Routes:DangerGrid(map, level)
+	if db().avoidDanger == false then return nil end
+	local key = map .. ":" .. level
+	if gridCache[key] ~= nil then return gridCache[key] or nil end
+	local threats, known = self:Threats(map, level)
+	if not known then
+		-- Only cache "no data" once the index is built (it may still be coming).
+		if indexState == "done" then gridCache[key] = false end
+		return nil
+	end
+	-- questie: the zone's mobs are all known (not just elites you have seen).
+	local grid = { threats = threats, level = level, questie = index and index[map] ~= nil }
+	for _, th in ipairs(threats) do
+		local r = th.r
+		for ix = math.floor((th.px - r) / CELL), math.floor((th.px + r) / CELL) do
+			for iy = math.floor((th.py - r) / CELL), math.floor((th.py + r) / CELL) do
+				local cx, cy = (ix + 0.5) * CELL - th.px, (iy + 0.5) * CELL - th.py
+				if cx * cx + cy * cy <= (r + CELL * 0.7) ^ 2 then
+					local k = ix * 100000 + iy
+					if (grid[k] or 0) < th.t then grid[k] = th.t end
+				end
+			end
+		end
+		tick()
+	end
+	gridCache[key] = grid
+	return grid
+end
+function Routes:ForgetDanger(map)
+	for k in pairs(gridCache) do gridCache[k] = nil end
+	if map == true then ME.root.dangerSeen = {} end
+end
+
+local function threatAt(grid, px, py)
+	if not grid then return 0 end
+	return grid[math.floor(px / CELL) * 100000 + math.floor(py / CELL)] or 0
+end
+-- Highest threat along the way from a to b (yards).
+local function threatOn(grid, a, b)
+	if not grid then return 0 end
+	local dx, dy = b.px - a.px, b.py - a.py
+	local n = math.max(1, math.ceil(math.sqrt(dx * dx + dy * dy) / (CELL * 0.6)))
+	local top = 0
+	for i = 0, n do
+		local t = threatAt(grid, a.px + dx * i / n, a.py + dy * i / n)
+		if t > top then top = t end
+	end
+	return top
+end
+Routes.ThreatAt, Routes.ThreatOn = threatAt, threatOn
+local function unsafe(z, t) return z.grid ~= nil and t >= z.level + UNSAFE_ABOVE end
+
+-- Ways around: a leg that passes a camp gets one or two turning points
+-- beside it (stops of their own, marked .via), tried further and further out.
+local function viaPoint(z, px, py)
+	return { px = px, py = py, x = px / z.w, y = py / z.h, probs = {}, ev = 0, pp = 0, via = true }
+end
+local function inMap(z, px, py) return px >= 0 and py >= 0 and px <= z.w and py <= z.h end
+local function goAround(z, a, b)
+	local dx, dy = b.px - a.px, b.py - a.py
+	local len = math.sqrt(dx * dx + dy * dy)
+	if len < 1 then return nil end
+	local nx, ny = -dy / len, dx / len
+	local mx, my = (a.px + b.px) / 2, (a.py + b.py) / 2
+	for _, d in ipairs({ 50, 90, 140, 200, 280, 380, 500 }) do
+		for _, side in ipairs({ 1, -1 }) do
+			local px, py = mx + nx * d * side, my + ny * d * side
+			if inMap(z, px, py) then
+				local m = viaPoint(z, px, py)
+				if not unsafe(z, threatOn(z.grid, a, m)) and not unsafe(z, threatOn(z.grid, m, b)) then return { m } end
+			end
+			-- Two corners: out from a, along, back in to b.
+			local p1x, p1y, p2x, p2y = a.px + nx * d * side, a.py + ny * d * side, b.px + nx * d * side, b.py + ny * d * side
+			if inMap(z, p1x, p1y) and inMap(z, p2x, p2y) then
+				local m1, m2 = viaPoint(z, p1x, p1y), viaPoint(z, p2x, p2y)
+				if not unsafe(z, threatOn(z.grid, a, m1)) and not unsafe(z, threatOn(z.grid, m1, m2)) and not unsafe(z, threatOn(z.grid, m2, b)) then
+					return { m1, m2 }
+				end
+			end
+			tick()
+		end
+	end
+	return nil
+end
+
+-- Adds the ways around to a finished loop; returns it, the highest threat
+-- left on it, and how many legs still pass danger.
+function Routes:Detour(z, route)
+	if not z.grid or #route < 2 then return route, 0, 0 end
+	local out, top, bad = {}, 0, 0
+	local n = #route
+	for i = 1, n do
+		local a, b = route[i], route[i % n + 1]
+		out[#out + 1] = a
+		top = math.max(top, threatAt(z.grid, a.px, a.py))
+		local t = threatOn(z.grid, a, b)
+		if unsafe(z, t) then
+			local around = goAround(z, a, b)
+			if around then
+				for _, m in ipairs(around) do out[#out + 1] = m end
+			else
+				bad = bad + 1
+				top = math.max(top, t)
+			end
+		else
+			top = math.max(top, t)
+		end
+	end
+	return out, top, bad
+end
+
+-- How a loop suits you: "safe" (nothing in reach above level + 2),
+-- "careful" (mobs a little higher), "risky" (it still passes danger) or
+-- "unchecked" (no mob data for the zone).
+function Routes:LoopSafety(z, v)
+	if not z.grid then return "unchecked" end
+	if (v.bad or 0) > 0 or (v.threat or 0) >= z.level + UNSAFE_ABOVE then return "risky" end
+	if not z.grid.questie then return "unchecked" end
+	if (v.threat or 0) <= z.level + 2 then return "safe" end
+	return "careful"
+end
+
+-- Herb stops of a loop (ways around do not count).
+local function herbStops(route)
+	local n = 0
+	for _, s in ipairs(route or {}) do if not s.via then n = n + 1 end end
+	return n
+end
+Routes.HerbStops = herbStops
+
+-- An elite on a nameplate: remember where you were (it stood within
+-- nameplate range), so loops keep away from it next time.
+function Routes:SawUnit(unit)
+	if db().avoidDanger == false then return end
+	local c = ME.Plain(ME.Try(UnitClassification, unit))
+	if c ~= "elite" and c ~= "rareelite" and c ~= "worldboss" then return end
+	if not ME.Bool(ME.Try(UnitCanAttack, "player", unit)) or ME.Bool(ME.Try(UnitIsDead, unit)) then return end
+	local map, x, y = ME.HerbMap.Here()
+	if not map then return end
+	local lvl = ME.Plain(ME.Try(UnitLevel, unit))
+	if type(lvl) ~= "number" or lvl <= 0 then lvl = (ME.Plain(UnitLevel("player")) or 1) + 3 end
+	local w, h = ME.HerbMap.MapSize(map)
+	local list = seen()[map] or {}
+	seen()[map] = list
+	for _, s in ipairs(list) do
+		local dx, dy = (s.x - x) * w, (s.y - y) * h
+		if dx * dx + dy * dy <= 30 * 30 then
+			if lvl > (s.lvl or 0) then s.lvl = lvl gridCache = {} end
+			return
+		end
+	end
+	if #list >= 400 then table.remove(list, 1) end
+	list[#list + 1] = { x = x, y = y, lvl = lvl }
+	for k in pairs(gridCache) do if k:find("^" .. map .. ":") then gridCache[k] = nil end end
+end
+
 -- The spots worth something for a set of herbs (id -> true), with their value.
 local function valued(z, set)
 	local spots = {}
+	z.unsafeSpots = 0
 	for _, s in ipairs(z.spots) do
 		local ev, pp = spotValue(z, s, set)
-		if ev > 0 then
+		if ev > 0 and unsafe(z, threatAt(z.grid, s.px, s.py)) then
+			z.unsafeSpots = z.unsafeSpots + 1
+		elseif ev > 0 then
 			spots[#spots + 1] = { x = s.x, y = s.y, px = s.px, py = s.py, probs = s.probs, ev = ev, pp = pp }
 		end
 	end
@@ -364,11 +634,17 @@ function Routes:BuildArea(z, area, nearX, nearY)
 	local route = twoOpt(nearestNeighbour(area, nearestIndex(z, area, nearX, nearY) or 1))
 	local size = #route
 	route = twoOpt(self:Prune(z, route))
+	local kept = #route
+	local threat, bad
+	route, threat, bad = self:Detour(z, route)
 	local L, T, copper, gph = self:Measure(z, route)
 	local cx, cy = 0, 0
 	for _, s in ipairs(route) do cx, cy = cx + s.x, cy + s.y end
 	local n = math.max(1, #route)
-	return { route = route, L = L, T = T, copper = copper, gph = gph, size = size, dropped = size - #route, cx = cx / n, cy = cy / n }
+	local v = { route = route, L = L, T = T, copper = copper, gph = gph, size = size, dropped = size - kept, cx = cx / n, cy = cy / n,
+		threat = threat, bad = bad, vias = #route - kept, stops = kept }
+	v.safety = self:LoopSafety(z, v)
+	return v
 end
 
 local function loopTarget() return (db().loopMinutes or 15) * 60 end
@@ -489,7 +765,7 @@ function Routes:Breakdown(z, v, set)
 	return {
 		herbs = herbs, f = f, ownF = ownF, grown = grown, up = up, speed = speed, how = how, pick = pick, respawn = respawn,
 		travel = travel, picking = picking, loopsH = loopsH, picksLoop = picksLoop, copperH = totalH,
-		gap = #route > 0 and v.L / #route or 0,
+		gap = herbStops(route) > 0 and v.L / herbStops(route) or 0,
 	}
 end
 
@@ -498,7 +774,7 @@ end
 ---------------------------------------------------------------------------
 -- Jobs by name ("plan", "farm"): a new one replaces the job of that name.
 local jobs, runner = {}, nil
-local function run(fn, key)
+function run(fn, key)
 	if not runner then
 		runner = CreateFrame("Frame")
 		runner:SetScript("OnUpdate", function()
@@ -624,6 +900,7 @@ end
 local follow -- { map, route, idx, passed, found, loops, started, earned }
 
 local function stopName(s)
+	if s.via then return "go around (danger)" end
 	local best, bp
 	for id, p in pairs(s.probs) do if not bp or p > bp then best, bp = id, p end end
 	return (best and ME.Herbs.NodeInfo(best)) or "Herb"
@@ -640,7 +917,7 @@ end
 -- On to the next stop; `passed` when you reached this one (it counts
 -- towards how often a spot has a herb up).
 local function advance(passed)
-	if passed then
+	if passed and not follow.route[follow.idx].via then
 		follow.passed = follow.passed + 1
 		local c = calib()
 		c[follow.map] = c[follow.map] or { passed = 0, found = 0 }
@@ -680,7 +957,9 @@ function Routes:Start()
 	end
 	follow = { map = map, route = p.route, idx = idx, passed = 0, found = 0, loops = 0, started = GetTime(), earned = 0, w = w, h = h }
 	pointAt(idx)
-	ME:Print(("Herb route started: %d stops, about %s a loop. Follow the arrow; click it to skip a stop, right-click to stop."):format(#p.route, minutes(p.T)))
+	ME:Print(("Herb route started: %d stops, about %s a loop. Follow the arrow; click it to skip a stop, right-click to stop."):format(herbStops(p.route), minutes(p.T)))
+	local v = p.variants and p.variants[p.pick]
+	if v and (v.safety == "risky" or v.safety == "unchecked") then ME:Print(self:SafetyText(p.z, v)) end
 	self:RefreshHUD()
 	self:Refresh()
 end
@@ -742,7 +1021,7 @@ end
 ---------------------------------------------------------------------------
 local win, map, rows = nil, nil, {}
 local W, MAPW, MAPH, ROW = 460, 436, 290, 30
-local dots, lines, shades = {}, {}, {}
+local dots, lines, shades, warns = {}, {}, {}, {}
 local view = { w = MAPW, h = MAPH } -- the zone's drawn size inside the map box
 
 local function fs(parent, size, r, g, b)
@@ -886,7 +1165,9 @@ local function build()
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 			GameTooltip:AddLine(("%s  -  %s of the zone"):format(v.name, v.place))
 			GameTooltip:AddDoubleLine("Gold per hour", perHour(v.gph), 1, 1, 1, 1, 0.82, 0.25)
-			GameTooltip:AddDoubleLine("Stops", ("%d (%d left out as not worth the detour)"):format(#v.route, v.dropped), 1, 1, 1, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Stops", ("%d (%d left out as not worth the detour)"):format(herbStops(v.route), v.dropped), 1, 1, 1, 1, 1, 1)
+			local st = v.safety and Routes.SAFETY[v.safety]
+			if st then GameTooltip:AddDoubleLine("For you", st[4], 1, 1, 1, st[1], st[2], st[3]) end
 			GameTooltip:AddDoubleLine("Loop", ("%.1f km, %s"):format(v.L / 1094, minutes(v.T)), 1, 1, 1, 1, 1, 1)
 			if v.near then GameTooltip:AddLine("Starts where you are.", 0.5, 1, 0.55) end
 			GameTooltip:AddLine(follow and "Stop the route to switch loops." or "Click to show this loop; Start follows the one shown.", 0.7, 0.7, 0.7, true)
@@ -1000,6 +1281,7 @@ local function drawMap(p)
 	for _, d in ipairs(dots) do d:Hide() end
 	for _, l in ipairs(lines) do l:Hide() end
 	for _, l in ipairs(shades) do l:Hide() end
+	for _, w in ipairs(warns) do w:Hide() end
 	map.me:Hide()
 	map.next:Hide()
 	map.leg:Hide()
@@ -1010,6 +1292,28 @@ local function drawMap(p)
 	end
 	local z = p.z
 	layoutMap(z)
+	-- Danger in red: elite camps and mobs well above you, kept away from.
+	if z.grid then
+		local used = 0
+		for _, th in ipairs(z.grid.threats) do
+			if th.t >= z.level + 4 and used < 300 then
+				used = used + 1
+				local w = warns[used]
+				if not w then
+					w = map.canvas:CreateTexture(nil, "ARTWORK", nil, 1)
+					w:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+					warns[used] = w
+				end
+				local size = math.max(4, th.r * 2 * view.w / z.w)
+				w:SetSize(size, size)
+				if th.elite then w:SetVertexColor(1, 0.12, 0.1, 0.32) else w:SetVertexColor(1, 0.5, 0.1, 0.25) end
+				w:ClearAllPoints()
+				local mx, my = mapPoint(th.x, th.y)
+				w:SetPoint("CENTER", map.canvas, "TOPLEFT", mx, my)
+				w:Show()
+			end
+		end
+	end
 	local inRoute = {}
 	for _, s in ipairs(p.route or {}) do inRoute[s.x .. ":" .. s.y] = true end
 	for i, s in ipairs(z.spots) do
@@ -1087,6 +1391,29 @@ function Routes:UpdateLiveMap()
 	end
 end
 
+-- One line on how safe the loop shown is, coloured.
+function Routes:SafetyText(z, v)
+	if db().avoidDanger == false then return "|cff999999Elite camps are not checked (option off).|r" end
+	if not z.grid or (not z.grid.questie and (not v or v.safety == "unchecked")) then
+		return "|cffff9933Unchecked: no mob data for this zone. Install Questie (QuestieDB) so loops keep away from elite camps; elites you see on nameplates are remembered too.|r"
+	end
+	local bits = {}
+	if (z.unsafeSpots or 0) > 0 then bits[#bits + 1] = ("%d spots near elites or high mobs left out"):format(z.unsafeSpots) end
+	if v and (v.vias or 0) > 0 then bits[#bits + 1] = ("goes around danger at %d turning point%s"):format(v.vias, v.vias == 1 and "" or "s") end
+	local extra = #bits > 0 and (" (" .. table.concat(bits, "; ") .. ")") or ""
+	local s = v and v.safety
+	if s == "safe" then return "|cff73ff80Safe for level " .. z.level .. ": no elites in reach, nothing above level " .. (z.level + 2) .. extra .. ".|r" end
+	if s == "careful" then return ("|cffffd040Careful: mobs a level or so above you (or elites well below you) in reach%s.|r"):format(extra) end
+	if s == "risky" then
+		if (v.bad or 0) > 0 then
+			return ("|cffff5050Risky: %d stretch%s of the loop still pass%s an elite camp or mobs well above you, with no way around found%s.|r"):format(
+				v.bad, v.bad == 1 and "" or "es", v.bad == 1 and "es" or "", extra)
+		end
+		return "|cffff5050Risky: the loop passes an elite camp or mobs well above you" .. extra .. ".|r"
+	end
+	return ""
+end
+
 function Routes:Refresh()
 	if not (win and win:IsShown()) then return end
 	local p = self.plan or {}
@@ -1111,7 +1438,7 @@ function Routes:Refresh()
 	elseif p.route and #p.route > 0 then
 		local v = p.variants and p.variants[p.pick]
 		win.summary:SetText(("%s: %d stops, %.1f km, %s  -  about %s"):format(v and (v.name == v.place and v.name or (v.name .. ", " .. v.place)) or "Loop",
-			#p.route, p.L / 1094, minutes(p.T), perHour(p.gph)))
+			herbStops(p.route), p.L / 1094, minutes(p.T), perHour(p.gph)))
 	elseif z and #z.spots > 0 then
 		win.summary:SetText("No herb here you can pick and sell yet.")
 	else
@@ -1122,7 +1449,7 @@ function Routes:Refresh()
 		local speed, how = self:Speed()
 		local src = #ME.Value:Sources() > 0 and table.concat(ME.Value:Sources(), "/") .. " prices" or "vendor prices only (install TSM or Auctionator for auction prices)"
 		local loop = (db().loopMinutes or 15) > 0 and ("the best %d-min area"):format(db().loopMinutes) or "the whole zone"
-		win.note:SetText(("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick."):format(loop, src, f * 100 + 0.5,
+		win.note:SetText(Routes:SafetyText(z, p.variants and p.variants[p.pick]) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick."):format(loop, src, f * 100 + 0.5,
 			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4))
 	else
 		win.note:SetText("")
@@ -1176,7 +1503,9 @@ function Routes:Refresh()
 	win.start:SetText(follow and "Stop route" or ((p.map and p.map ~= ME.HerbMap.Here()) and "Lead me there" or "Start route"))
 	win.start:SetEnabled(follow ~= nil or (p.route ~= nil and #p.route > 0))
 	local listH = math.min(8, #list) * ROW
-	win:SetHeight(50 + MAPH + 8 + 16 + 30 + 18 + listH + 52 + ((#vs > 1 and not p.busy) and 34 or 0))
+	-- The note grows by a line or two with the safety line: make room for it.
+	local nh = tonumber(ME.Plain(ME.Try(win.note.GetStringHeight, win.note))) or 24
+	win:SetHeight(50 + MAPH + 8 + 16 + 30 + 18 + math.max(0, nh - 26) + listH + 52 + ((#vs > 1 and not p.busy) and 34 or 0))
 end
 
 ---------------------------------------------------------------------------
@@ -1292,17 +1621,18 @@ function Routes:RefreshDetails()
 		det.w.subtitle:SetText(("%s  -  %s (%s)"):format(zone, v.name, v.place))
 		line("head", "THE LOOP")
 		line("kv", "Gold per hour", ("%s  (%s a loop)"):format(perHour(v.gph), money(v.copper)))
-		line("kv", "Stops", ("%d of %d spots in the zone; %d dropped as not worth the detour"):format(#v.route, #z.spots, v.dropped))
+		line("kv", "Stops", ("%d of %d spots in the zone; %d dropped as not worth the detour"):format(herbStops(v.route), #z.spots, v.dropped))
+		line("kv", "Safety", Routes:SafetyText(z, v))
 		line("kv", "Length", ("%.2f km (%d yd); %d yd between stops on average"):format(v.L / 1094, v.L + 0.5, b.gap + 0.5))
 		line("kv", "Loop time", ("%s: %s moving at %.1f yd/s (%s), %s picking"):format(clockText(v.T), clockText(b.travel), b.speed, b.how, clockText(b.picking)))
 		line("kv", "Time split", ("%d%% moving, %d%% picking"):format(v.T > 0 and b.travel / v.T * 100 + 0.5 or 0, v.T > 0 and b.picking / v.T * 100 + 0.5 or 0))
 		line("kv", "Loops per hour", ("%.1f"):format(b.loopsH))
-		line("kv", "Picks per loop", ("%.1f of %d stops have a herb up (%d%%)%s"):format(b.picksLoop, #v.route, b.up * 100 + 0.5,
+		line("kv", "Picks per loop", ("%.1f of %d stops have a herb up (%d%%)%s"):format(b.picksLoop, herbStops(v.route), b.up * 100 + 0.5,
 			b.grown < 1 and (" - the loop is quicker than regrowth, so only %d%% of the usual"):format(b.grown * 100 + 0.5) or ""))
 		local picksH, herbsH = 0, 0
 		for _, h in ipairs(b.herbs) do picksH, herbsH = picksH + h.picksH, herbsH + h.herbsH end
 		line("kv", "Per hour", ("%s picks, %s herbs"):format(num(picksH), num(herbsH)))
-		line("kv", "Each pick", ("%s on average; each stop passed %s"):format(money(b.picksLoop > 0 and v.copper / b.picksLoop or 0), money(v.copper / #v.route)))
+		line("kv", "Each pick", ("%s on average; each stop passed %s"):format(money(b.picksLoop > 0 and v.copper / b.picksLoop or 0), money(v.copper / math.max(1, herbStops(v.route)))))
 		line("head", "BY HERB, PER HOUR")
 		line("rowhead", "Herb", "Stops", "Picks", "Herbs", "Gold", "Share")
 		local slow = {}
@@ -1377,7 +1707,7 @@ function Routes:Announce()
 	if p and p.variants and #p.variants > 0 then
 		local parts = {}
 		for _, v in ipairs(p.variants) do
-			parts[#parts + 1] = ("%s (%s, %d stops, %s, ~%s)"):format(v.name, v.place, #v.route, minutes(v.T), perHour(v.gph))
+			parts[#parts + 1] = ("%s (%s, %d stops, %s, ~%s, %s)"):format(v.name, v.place, herbStops(v.route), minutes(v.T), perHour(v.gph), v.safety or "?")
 		end
 		ME:Print("Loops here: " .. table.concat(parts, "; "))
 	end
@@ -1450,8 +1780,12 @@ function Routes:RankZones()
 				local set = {}
 				for _, h in ipairs(z.herbs) do if self:Included(z, h) then set[h.id] = true end end
 				local route, _, T, _, gph, best = self:Build(z, set, nil, nil, 3)
-				row.gph, row.stops, row.T = gph or 0, #route, T or 0
+				row.gph, row.stops, row.T = gph or 0, herbStops(route), T or 0
 				row.place = best and best.cx and compass(best.cx, best.cy)
+				row.vias, row.unsafeSpots = best and best.vias or 0, z.unsafeSpots or 0
+				-- The loop itself decides, not the zone's level range: a zone
+				-- can be your level and still have elite camps in the middle.
+				if row.safety ~= "high" and best and best.safety then row.safety = best.safety end
 				-- The herbs that carry the loop, and good ones you cannot pick yet.
 				local list, locked = {}, {}
 				for _, h in ipairs(z.herbs) do
@@ -1468,7 +1802,7 @@ function Routes:RankZones()
 			farm.done = farm.done + 1
 			if farm.done % 4 == 0 then self:RefreshFarm() end
 		end
-		local order = { safe = 1, careful = 1, high = 2 }
+		local order = { safe = 1, careful = 1, unchecked = 2, risky = 3, high = 3 }
 		table.sort(farm.rows, function(a, b)
 			local oa, ob = (a.enemy and 3 or order[a.safety]), (b.enemy and 3 or order[b.safety])
 			if oa ~= ob then return oa < ob end
@@ -1487,7 +1821,7 @@ function Routes:FarmPicks()
 	if not f then return now, later end
 	for _, r in ipairs(f.rows) do
 		if r.gph > 0 and (db().enemyZones or not r.enemy) then
-			if r.safety ~= "high" then
+			if r.safety == "safe" or r.safety == "careful" or r.safety == "unchecked" then
 				if #now < 10 then now[#now + 1] = r end
 			elseif #later < 3 then
 				later[#later + 1] = r
@@ -1556,7 +1890,9 @@ local function buildFarm()
 	farmF:Hide()
 end
 
-local SAFETY = { safe = { 0.45, 1, 0.5, "Safe" }, careful = { 1, 0.82, 0.25, "Careful" }, high = { 0.6, 0.6, 0.6, "Too high" } }
+local SAFETY = { safe = { 0.45, 1, 0.5, "Safe" }, careful = { 1, 0.82, 0.25, "Careful" }, high = { 0.6, 0.6, 0.6, "Too high" },
+	risky = { 1, 0.3, 0.3, "Risky" }, unchecked = { 1, 0.6, 0.2, "Unchecked" } }
+Routes.SAFETY = SAFETY
 
 local function farmRow(i)
 	local r = farmF.rows[i]
@@ -1600,8 +1936,16 @@ local function farmRow(i)
 		GameTooltip:AddDoubleLine("Zone levels", ("%d-%d"):format(z.lo, z.hi), 1, 1, 1, 1, 1, 1)
 		local s = SAFETY[z.safety]
 		GameTooltip:AddDoubleLine("For you", s[4], 1, 1, 1, s[1], s[2], s[3])
-		if z.safety == "careful" then
-			GameTooltip:AddLine(("Parts of the zone go up to level %d; the loop may cross them. Mind elites and big pulls."):format(z.hi), 1, 0.82, 0.25, true)
+		local why = {
+			safe = "No elites in reach of the loop and nothing more than 2 levels above you (QuestieDB's spawns and the elites you have seen).",
+			careful = "Mobs a level or so above you (or elites well below you) are in reach of the loop.",
+			risky = "Part of the loop still passes an elite camp or mobs well above you.",
+			unchecked = "No mob data for this zone, so elite camps are not checked: install Questie (QuestieDB).",
+			high = ("The zone starts at level %d."):format(z.lo),
+		}
+		GameTooltip:AddLine(why[z.safety] or "", s[1], s[2], s[3], true)
+		if (z.unsafeSpots or 0) > 0 or (z.vias or 0) > 0 then
+			GameTooltip:AddLine(("Keeps away from danger: %d spots left out, %d turning points to go around camps."):format(z.unsafeSpots or 0, z.vias or 0), 0.75, 0.75, 0.75, true)
 		end
 		GameTooltip:AddDoubleLine("Best loop", ("%s, %d stops, %s"):format(z.place or "whole zone", z.stops or 0, minutes(z.T or 0)), 1, 1, 1, 1, 1, 1)
 		GameTooltip:AddDoubleLine("Gold per hour", perHour(z.gph), 1, 1, 1, 1, 0.82, 0.25)
@@ -1656,7 +2000,8 @@ function Routes:RefreshFarm()
 	if not f then
 		farmF.status:SetText("")
 	elseif f.busy then
-		farmF.status:SetText(("Working out every zone's best loop... %d of %d"):format(f.done, f.total))
+		farmF.status:SetText(indexState == "building" and "Reading where every zone's mobs and elite camps are (QuestieDB)..."
+			or ("Working out every zone's best loop... %d of %d"):format(f.done, f.total))
 	elseif not skill then
 		farmF.status:SetText("You need Herbalism to farm herbs: learn it from a herbalism trainer in a capital.")
 	elseif #now == 0 then
@@ -1674,7 +2019,7 @@ function Routes:RefreshFarm()
 	farmF.later:ClearAllPoints()
 	if #later > 0 and not (f and f.busy) then
 		farmF.later:SetPoint("TOPLEFT", farmF, "TOPLEFT", 12, y - 4)
-		farmF.later:SetText("A FEW LEVELS ON")
+		farmF.later:SetText("NOT FOR NOW (TOO HIGH, OR THE LOOP PASSES ELITES)")
 		farmF.later:Show()
 		y = y - 22
 		for _, z in ipairs(later) do
@@ -1688,9 +2033,9 @@ function Routes:RefreshFarm()
 	for i = used + 1, #farmF.rows do farmF.rows[i]:Hide() end
 	farmF.foot:ClearAllPoints()
 	farmF.foot:SetPoint("TOPLEFT", farmF, "TOPLEFT", 12, y - 6)
-	farmF.foot:SetText(("Safe: the zone's mobs top out at most 2 levels above you. Careful: it starts at your level, but parts go up to %d levels above. Gold per hour is each zone's best %s loop, estimated as in Herb routes.%s"):format(
-		db().farmAbove or 10, (db().loopMinutes or 15) > 0 and ("%d-minute"):format(db().loopMinutes) or "whole-zone",
-		db().enemyZones and "" or " Enemy-side zones are left out (an option)."))
+	farmF.foot:SetText(("Each zone's best %s loop is checked against where its mobs stand (QuestieDB) and the elites you have seen: spots near elite camps or mobs 4+ levels above you are left out, and the loop goes around camps. Safe: nothing in reach above level %d. Careful: a little higher. Unchecked: no mob data. Zones starting above level %d are not offered.%s"):format(
+		(db().loopMinutes or 15) > 0 and ("%d-minute"):format(db().loopMinutes) or "whole-zone", (self.farm and self.farm.level or 1) + 2,
+		(self.farm and self.farm.level or 1) + 1, db().enemyZones and "" or " Enemy-side zones are left out (an option)."))
 	local fh = (tonumber(ME.Plain(ME.Try(farmF.foot.GetStringHeight, farmF.foot))) or 24)
 	farmF:SetHeight(-y + 14 + fh)
 end
@@ -2029,7 +2374,8 @@ function Routes:ApplySettings()
 	self:RefreshHUD()
 	self:RefreshMinimap()
 	-- A new loop length or cheap-herb limit: work the route out again.
-	local key = (db().loopMinutes or 15) .. ":" .. (db().cheapPercent or 25)
+	local key = (db().loopMinutes or 15) .. ":" .. (db().cheapPercent or 25) .. ":" .. tostring(db().avoidDanger ~= false)
+	if builtWith and builtWith ~= key then self:ForgetDanger() end
 	if builtWith and builtWith ~= key then
 		if win and win:IsShown() then self:Plan() elseif self.plan and not follow then self.plan = nil end
 	end
@@ -2047,12 +2393,14 @@ end
 
 function Routes:OnLogin()
 	local d = db()
-	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25)
+	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25) .. ":" .. tostring(d.avoidDanger ~= false)
 	d.skip = d.skip or {}
 	d.take = d.take or {}
 	ME:Listen("HERB_LOOTED", onHerb)
 	C_Timer.NewTicker(0.25, followTick)
 	C_Timer.NewTicker(0.1, liveTick)
+	-- Elites on nameplates: remembered so loops keep away from them.
+	ME:On("NAME_PLATE_UNIT_ADDED", function(unit) Routes:SawUnit(unit) end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function()
 		if win and win:IsShown() then C_Timer.After(1, function() Routes:Plan() end) end
 	end)

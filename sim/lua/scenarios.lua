@@ -486,8 +486,11 @@ add({ key = "farmzones", name = "Where to farm (level 40)", group = "Gathering",
 		e.expect(#now >= 3, "Several zones offered for level 40")
 		e.expect(names["Westfall"] == nil, "Enemy-side zone (Westfall) left out")
 		e.expect(names["Blasted Lands"] == nil and laterNames["Blasted Lands"] ~= nil, "Too-high zone (Blasted Lands, 45-55) listed for later, not now")
-		e.expect(names["Stranglethorn Vale"] and names["Stranglethorn Vale"].safety == "careful", "Stranglethorn (30-45) is Careful at 40")
-		e.expect(names["Desolace"] and names["Desolace"].safety == "safe", "Desolace (30-40) is Safe at 40")
+		-- No QuestieDB here: nothing is called Safe on the zone's level range alone.
+		local anySafe = false
+		for _, z in ipairs(now) do if z.safety == "safe" or z.safety == "careful" then anySafe = true end end
+		e.expect(names["Stranglethorn Vale"] and names["Stranglethorn Vale"].safety == "unchecked" and not anySafe, "Without mob data, zones read Unchecked, never Safe")
+		e.expect(names["Desolace"] ~= nil, "Desolace (30-40) offered at 40")
 		local sorted = true
 		for i = 2, #now do if now[i].gph > now[i - 1].gph then sorted = false end end
 		e.expect(sorted and now[1].gph > 0, "Best gold per hour first")
@@ -511,6 +514,107 @@ add({ key = "farmzones", name = "Where to farm (level 40)", group = "Gathering",
 		ME.Routes:Start()
 		e.expect(W.waypoint ~= nil or e.chatHas("That loop is in"), "Start points the way to the loop")
 		ME.db.routes.goldGoal = 0
+	end })
+
+add({ key = "routesdanger", name = "Herb route avoids an elite camp", group = "Gathering",
+	desc = "Alterac Mountains at level 40: rich herbs all over, but an elite ogre camp (levels 38-40) in the middle with good herbs inside it, and level-45 mobs in a corner. The loop must leave those spots out, go around the camp, and say how safe it is.",
+	zone = { "Alterac Mountains", "Uplands" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1416
+		P.mapX, P.mapY = 0.2, 0.8
+		local seed = 5
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		-- QuestieDB, as Questie ships it: NPC levels, ranks and spawns (0-100).
+		local NPCS = {}
+		local camp = {}
+		for i = 1, 30 do
+			local a, r = rnd() * 6.283, math.sqrt(rnd()) * 6
+			camp[i] = { 50 + math.cos(a) * r * 1.0, 45 + math.sin(a) * r * 1.5 }
+		end
+		NPCS[1001] = { name = "Crushridge Mauler", lo = 38, hi = 40, rank = 1, spawns = { [36] = camp } }
+		local corner = {}
+		for i = 1, 8 do corner[i] = { 85 + rnd() * 6, 12 + rnd() * 6 } end
+		NPCS[1002] = { name = "Mountain Lion", lo = 45, hi = 46, rank = 0, spawns = { [36] = corner } }
+		local easy = {}
+		for i = 1, 40 do easy[i] = { 10 + rnd() * 80, 10 + rnd() * 80 } end
+		NPCS[1003] = { name = "Syndicate Footpad", lo = 34, hi = 37, rank = 0, spawns = { [36] = easy } }
+		NPCS[1004] = { name = "Tarren Mill Guardsman", lo = 55, hi = 55, rank = 1, friendly = "H", spawns = { [36] = { { 20, 80 } } } }
+		local function get(field) return function(id) local n = NPCS[id] return n and n[field] end end
+		rawset(_G, "NpcDB", { GetAllIds = function() return { 1001, 1002, 1003, 1004 } end, spawns = get("spawns"), rank = get("rank"),
+			minLevel = get("lo"), maxLevel = get("hi"), friendlyToFaction = get("friendly"), name = get("name") })
+		rawset(_G, "LibQuestieDB", { Support = { Get = function(name) return name == "ZoneDB" and { private = { areaIdToUiMapId = { [36] = 1416 } } } or nil end } })
+		e.SC.camp = camp
+		-- Herb spots: 70 across the zone, 20 rich ones inside the camp.
+		local herbs = { 3358, 3821, 3818, 3357 }
+		local list = {}
+		for i = 1, 70 do list[#list + 1] = { x = 0.08 + rnd() * 0.84, y = 0.1 + rnd() * 0.8, n = 2, ids = { [herbs[i % #herbs + 1]] = 2 } } end
+		for i = 1, 20 do
+			local c = camp[i]
+			list[#list + 1] = { x = c[1] / 100 + 0.004, y = c[2] / 100, n = 3, ids = { [3358] = 3 } }
+		end
+		local ME = SIMAPI.ns
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[1416] = list
+	end,
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		ME.Routes:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		local p = R.plan
+		local z = p and p.z
+		e.expect(z and z.grid ~= nil, "Mob data read for the zone (QuestieDB)")
+		e.expect(z and (z.unsafeSpots or 0) >= 15, "Spots inside the elite camp left out (" .. tostring(z and z.unsafeSpots) .. ")")
+		local closest = math.huge
+		for _, s in ipairs(p.route or {}) do
+			if not s.via then
+				for _, c in ipairs(e.SC.camp) do
+					local dx, dy = s.px - c[1] / 100 * z.w, s.py - c[2] / 100 * z.h
+					closest = math.min(closest, math.sqrt(dx * dx + dy * dy))
+				end
+			end
+		end
+		e.expect(#(p.route or {}) > 0 and closest > 45, ("No herb stop within 45 yd of an elite (closest %d yd)"):format(closest))
+		local worst = 0
+		local n = #p.route
+		for i = 1, n do worst = math.max(worst, R.ThreatOn(z.grid, p.route[i], p.route[i % n + 1])) end
+		local v = p.variants[p.pick]
+		e.expect(worst < 44 or v.bad > 0, "No stretch of the loop crosses the camp unless it says so")
+		e.expect(v.safety == "safe" or v.safety == "careful", "The loop is rated " .. tostring(v.safety) .. " (not risky)")
+		local note = rawget(_G, "MageEverythingRoutes") and rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		e.expect(note:find("Safe for level 40") or note:find("Careful"), "The window says how safe the loop is")
+		-- Where to farm rates Alterac by this loop.
+		R:ToggleFarm()
+		e.until_(function() return R.farm and not R.farm.busy end, 40)
+		local row
+		for _, r in ipairs(R.farm.rows) do if r.map == 1416 then row = r end end
+		e.expect(row and row.safety == v.safety and (row.unsafeSpots or 0) > 0, "Where to farm rates Alterac by its loop: " .. tostring(row and row.safety))
+		R:ToggleFarm()
+		-- Without the check, the loop would go into the camp (the test means something).
+		ME.db.routes.avoidDanger = false
+		R:ApplySettings()
+		R:Plan(1416)
+		e.until_(function() return R.plan and R.plan.z and not R.plan.busy end, 40)
+		local into = false
+		for _, s in ipairs(R.plan.route or {}) do
+			for _, c in ipairs(e.SC.camp) do
+				local dx, dy = s.px - c[1] / 100 * z.w, s.py - c[2] / 100 * z.h
+				if dx * dx + dy * dy < 45 * 45 then into = true end
+			end
+		end
+		e.expect(into, "With the check off, the best loop runs into the camp")
+		ME.db.routes.avoidDanger = true
+		R:ApplySettings()
+		R:Plan(1416)
+		e.until_(function() return R.plan and R.plan.z and not R.plan.busy end, 40)
+		-- An elite on a nameplate is remembered where you saw it.
+		local ogre = SC.spawn("ogre", { dist = 15, angle = 0.3, classification = "elite", level = 41 })
+		e.wait(1)
+		local tok = W.tokenOf(ogre)
+		if tok then R:SawUnit(tok) end
+		local seenList = ME.root.dangerSeen and ME.root.dangerSeen[1416]
+		e.expect(seenList and #seenList >= 1 and seenList[1].lvl == 41, "An elite seen on a nameplate is remembered")
 	end })
 
 add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",

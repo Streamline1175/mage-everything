@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.29.0"] = {
+		"Fixed: Where to farm called a zone Safe from its level range alone, so a loop could run straight through an elite camp (Alterac Mountains' ogres). Loops are now checked against where every mob stands, from Questie's QuestieDB: spots near an elite (up to 4 levels below you) or a mob 4+ levels above you are left out, and the loop goes around camps with turning points of its own.",
+		"Herb routes: elite camps and mobs well above you are drawn in red on the routes map, and the window says how safe the loop shown is: Safe (nothing in reach above your level + 2), Careful, Risky (it still passes danger) or Unchecked (no mob data).",
+		"Where to farm rates each zone by its loop, not its level range. Without Questie installed zones read Unchecked, never Safe.",
+		"Elites you see on nameplates are remembered where you saw them, and loops keep away from them too (Options can forget them). The check can be turned off in Options.",
+	},
 	["1.28.0"] = {
 		"Where to farm herbs (/mage farm, or the button at the top of Herb routes): every zone's best loop for your level, faction and Herbalism skill, best gold per hour first. Each zone is marked Safe (its mobs top out at most 2 levels above you) or Careful (it starts at your level, but parts go higher), with the herbs that carry the loop.",
 		"Where to farm: type the gold you need and each zone says how long it takes. Zones a few levels too high are listed apart, for later; enemy-side zones are left out (an option), and zones on the other continent are marked.",

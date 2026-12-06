@@ -217,6 +217,8 @@ local function uiMapOf(areaID)
 	return areaToMap and areaToMap[areaID] or nil
 end
 
+P.UiMapOf = uiMapOf
+
 -- Where an NPC stands, as a map point for a waypoint: uiMapID, x, y (0-1).
 function P:NpcPlace(npcID)
 	local npc = G("NpcDB")
