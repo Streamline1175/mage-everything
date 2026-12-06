@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.30.1"] = {
+		"Herb routes: a stop now counts once you are within 100 yd (was 45; an option, 20-200), since herbs that are up show on the minimap well before you get there. If you had kept 45, it moves to 100.",
+		"The herb route arrow is redrawn: a bevelled arrow in a compass ring over a soft dark disc, turning smoothly, green when you head at the stop through gold to red behind you, with the distance, the time and the herb's icon under it. Drag it anywhere to move it (no unlocking), turn the mouse wheel over it to resize it; click still skips a stop and right-click stops the route.",
+	},
 	["1.30.0"] = {
 		"Herb routes follow the ground: with Polestar installed, each leg of the loop is a real walking path from Polestar's walking maps, round mountains, cliffs and drops, instead of a straight line over them. The arrow steers by the path's corners, the lines on the minimap, routes map and world map bend with it, and loop times use the walking distance. Herb spots no walk reaches (a peak, a closed ledge) are left out.",
 		"Herb routes remember what you run into: a drop off a ledge (falling more than a second) or a place you got stuck (moving 10 s without getting closer) is kept for the zone, the way on is worked out again from where you stand, and later loops there go round it (this is all you get without Polestar).",

@@ -34,7 +34,7 @@ local DEFAULT_YIELD = 2.0     -- herbs per pick until you have picked a herb 5 t
 local DEFAULT_ACTIVE = 0.35   -- share of spots with a herb up when you pass
 -- A stop counts as passed this close (routes.passYards): herbs show on the
 -- minimap from well off, so there is no need to walk onto each spot.
-local function reach() return math.max(10, tonumber(db().passYards) or 45) end
+local function reach() return math.max(10, tonumber(db().passYards) or 100) end
 local MIN_STOPS = 3
 local AREA_RADIUS = 250       -- yards: the neighbourhood that rates a spot's area
 local AREA_SEEDS = 6          -- areas tried for the mixed loop (3 for one herb)
@@ -2469,102 +2469,158 @@ end
 -- Guide arrow: points at the next stop, turning as you turn
 ---------------------------------------------------------------------------
 local arrow
--- The arrow drawn with lines (shaft and head, pointing up, from its centre),
--- so it stays sharp at any size.
-local SHAPE = { { 0, 24, 0, -20 }, { 0, 24, -15, 7 }, { 0, 24, 15, 7 } }
+local MEDIA = "Interface\\AddOns\\MageEverything\\Media\\"
+local ARROW = 92   -- the compass ring's size (pixels, before arrowScale)
 
+local function stopIcon(s)
+	if s.via then return "Interface\\Icons\\INV_Misc_Map_01" end
+	local best, bp
+	for id, pr in pairs(s.probs) do if not bp or pr > bp then best, bp = id, pr end end
+	local _, _, icon = best and ME.Herbs.NodeInfo(best)
+	return icon or "Interface\\Icons\\INV_Misc_Flower_02"
+end
+
+local function savedArrowSpot(self)
+	self:StopMovingOrSizing()
+	local pt, _, rp, px, py = self:GetPoint(1)
+	if pt then ME.db.pos.routearrow = { pt, rp, px, py } end
+end
+
+-- The guide arrow: a bevelled arrow in a compass ring over a soft dark
+-- disc, the distance under it and the stop with its herb's icon. Drag it
+-- anywhere; the mouse wheel over it resizes it.
 local function buildArrow()
 	arrow = CreateFrame("Button", "MageEverythingRouteArrow", UIParent)
-	arrow:SetSize(170, 108)
-	ME:MakeMovable(arrow, "routearrow", "Herb route arrow", "TOP", 0, -260)
+	arrow:SetSize(170, ARROW + 46)
+	ME:MakeMovable(arrow, "routearrow", "Herb route arrow", "TOP", 0, -300)
+	arrow:SetScale(db().arrowScale or 1)
 	arrow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	arrow.pad = CreateFrame("Frame", nil, arrow)
-	arrow.pad:SetSize(64, 64)
-	arrow.pad:SetPoint("TOP", 0, -2)
-	arrow.back, arrow.front = {}, {}
-	for i = 1, #SHAPE do
-		local b = arrow.pad:CreateLine(nil, "ARTWORK")
-		b:SetThickness(10)
-		b:SetColorTexture(0, 0, 0, 0.65)
-		arrow.back[i] = b
-		local f = arrow.pad:CreateLine(nil, "OVERLAY")
-		f:SetThickness(5)
-		arrow.front[i] = f
+	arrow:RegisterForDrag("LeftButton")
+	arrow:EnableMouseWheel(true)
+	local pad = CreateFrame("Frame", nil, arrow)
+	pad:SetSize(ARROW, ARROW)
+	pad:SetPoint("TOP", 0, 0)
+	arrow.pad = pad
+	local function tex(file, layer, sub, size)
+		local t = pad:CreateTexture(nil, layer, nil, sub)
+		t:SetTexture(MEDIA .. file)
+		t:SetSize(size, size)
+		t:SetPoint("CENTER")
+		return t
 	end
-	arrow.dist = fs(arrow, 15, 1, 1, 1)
-	arrow.dist:SetPoint("TOP", arrow.pad, "BOTTOM", 0, -2)
-	arrow.dist:SetWidth(170)
+	arrow.disc = tex("ArrowDisc", "BACKGROUND", 0, ARROW)
+	arrow.disc:SetVertexColor(0.02, 0.03, 0.05, 0.55)
+	arrow.ring = tex("ArrowRing", "BORDER", 0, ARROW)
+	arrow.shadow = tex("ArrowShadow", "ARTWORK", 0, ARROW * 0.74)
+	arrow.shadow:SetVertexColor(0, 0, 0, 0.75)
+	arrow.fill = tex("ArrowFill", "ARTWORK", 1, ARROW * 0.7)
+	arrow.rim = tex("ArrowRim", "ARTWORK", 2, ARROW * 0.7)
+	arrow.rim:SetVertexColor(1, 1, 1, 0.55)
+	arrow.dist = fs(arrow, 16, 1, 1, 1)
+	FX.Font(arrow.dist, 16, "OUTLINE")
+	arrow.dist:SetPoint("TOP", pad, "BOTTOM", 0, -3)
 	arrow.dist:SetJustifyH("CENTER")
-	arrow.what = fs(arrow, 10, 0.85, 0.85, 0.85)
-	arrow.what:SetPoint("TOP", arrow.dist, "BOTTOM", 0, -2)
-	arrow.what:SetWidth(170)
-	arrow.what:SetJustifyH("CENTER")
-	arrow:SetScript("OnClick", function(_, button)
+	arrow.icon = arrow:CreateTexture(nil, "ARTWORK")
+	arrow.icon:SetSize(15, 15)
+	arrow.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	arrow.what = fs(arrow, 11, 0.9, 0.9, 0.9)
+	FX.Font(arrow.what, 11, "OUTLINE")
+	arrow.what:SetPoint("TOP", arrow.dist, "BOTTOM", 9, -4)
+	arrow.icon:SetPoint("RIGHT", arrow.what, "LEFT", -4, 0)
+	arrow:SetScript("OnDragStart", function(self)
+		self.dragged = true
+		self:StartMoving()
+	end)
+	arrow:SetScript("OnDragStop", function(self)
+		savedArrowSpot(self)
+		-- The release that ends a drag is not a click (some clients send one).
+		C_Timer.After(0.05, function() self.dragged = nil end)
+	end)
+	arrow:SetScript("OnClick", function(self, button)
+		if self.dragged then self.dragged = nil return end -- the end of a drag, not a click
 		if button == "RightButton" then Routes:Stop() else Routes:Skip() end
+	end)
+	arrow:SetScript("OnMouseWheel", function(self, delta)
+		local d = db()
+		d.arrowScale = math.max(0.6, math.min(2, math.floor(((d.arrowScale or 1) + delta * 0.1) * 10 + 0.5) / 10))
+		self:SetScale(d.arrowScale)
 	end)
 	arrow:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 		GameTooltip:AddLine("Herb route arrow")
-		GameTooltip:AddLine("Points straight at the next stop; it moves on when you get there or pick the herb.", 1, 1, 1, true)
+		GameTooltip:AddLine("Points along the walk to the next stop, and moves on once you are close enough to see its herb on the minimap.", 1, 1, 1, true)
+		GameTooltip:AddLine("Drag: move it.  Mouse wheel: resize.", 0.6, 0.85, 1, true)
 		GameTooltip:AddLine("Click: skip this stop.  Right-click: stop the route.", 0.5, 1, 0.55, true)
 		GameTooltip:Show()
 	end)
 	arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	arrow:SetScript("OnUpdate", function() Routes:UpdateArrow() end)
+	arrow:SetScript("OnUpdate", function(_, elapsed) Routes:UpdateArrow(elapsed) end)
 end
 
--- Green when you are heading at the stop, yellow when it is to the side,
--- red when it is behind you.
+-- Green when you are heading at it, gold when it is to the side, red when
+-- it is behind you.
 local function arrowColour(off)
-	if off < 0.5 then return 0.35 + 1.3 * off, 1, 0.4 - 0.4 * off end
-	return 1, 1 - 1.2 * (off - 0.5), 0.2
+	local function mix(a, b, t) return a + (b - a) * t end
+	if off < 0.35 then
+		local t = off / 0.35
+		return mix(0.3, 1, t), mix(1, 0.84, t), mix(0.55, 0.25, t)
+	end
+	local t = math.min(1, (off - 0.35) / 0.65)
+	return 1, mix(0.84, 0.3, t), mix(0.25, 0.22, t)
 end
 
-function Routes:UpdateArrow()
+function Routes:UpdateArrow(elapsed)
 	if not (arrow and arrow:IsShown() and follow) then return end
 	local s = follow.route[follow.idx]
 	local d, x, y = yardsTo(s)
 	local target, left
 	if d then target, left = aim(x, y) end
+	arrow.icon:SetTexture(stopIcon(s))
+	arrow.what:SetText(("%d/%d  %s"):format(follow.idx, #follow.route, stopName(s)))
 	if not d then
-		for i = 1, #SHAPE do arrow.back[i]:Hide() arrow.front[i]:Hide() end
+		arrow.fill:Hide() arrow.rim:Hide() arrow.shadow:Hide()
+		arrow.ring:SetVertexColor(0.6, 0.6, 0.6, 0.5)
 		arrow.dist:SetText("Paused")
+		arrow.dist:SetTextColor(0.75, 0.75, 0.75)
 		arrow.what:SetText("Back to the route's zone to go on")
+		arrow.icon:Hide()
 		return
 	end
+	arrow.fill:Show() arrow.rim:Show() arrow.shadow:Show() arrow.icon:Show()
 	local east, north = (target.x - x) * follow.w, -(target.y - y) * follow.h
-	-- Bearing to the stop, counter-clockwise from north (as GetPlayerFacing).
+	-- Bearing to the corner or stop, counter-clockwise from north (as GetPlayerFacing).
 	local bearing = math.atan2(-east, north)
 	local facing = G("GetPlayerFacing") and ME.Plain(GetPlayerFacing())
 	local rel = bearing - (facing or 0)
-	local r, g, b = 0.75, 0.75, 0.75 -- no facing (some places hide it): the arrow is north-up, grey
+	local r, g, b = 0.75, 0.75, 0.75 -- no facing (some places hide it): north-up, grey
 	if facing then
 		local off = math.abs((rel + math.pi) % (2 * math.pi) - math.pi) / math.pi
 		r, g, b = arrowColour(off)
 	end
-	local c, sn = math.cos(rel), math.sin(rel)
-	for i, seg in ipairs(SHAPE) do
-		local x1, y1 = seg[1] * c - seg[2] * sn, seg[1] * sn + seg[2] * c
-		local x2, y2 = seg[3] * c - seg[4] * sn, seg[3] * sn + seg[4] * c
-		local bk, fr = arrow.back[i], arrow.front[i]
-		bk:SetStartPoint("CENTER", arrow.pad, x1, y1)
-		bk:SetEndPoint("CENTER", arrow.pad, x2, y2)
-		fr:SetStartPoint("CENTER", arrow.pad, x1, y1)
-		fr:SetEndPoint("CENTER", arrow.pad, x2, y2)
-		bk:Show()
-		fr:Show()
-		arrow.front[i]:SetColorTexture(r, g, b, 1)
-	end
+	-- Turns smoothly rather than jumping.
+	local cur = arrow.rot or rel
+	local diff = (rel - cur + math.pi) % (2 * math.pi) - math.pi
+	cur = cur + diff * math.min(1, (elapsed or 1) * 14)
+	arrow.rot = cur
+	arrow.fill:SetRotation(cur)
+	arrow.rim:SetRotation(cur)
+	arrow.shadow:SetRotation(cur)
+	arrow.fill:SetVertexColor(r, g, b, 1)
+	arrow.ring:SetVertexColor(r, g, b, 0.55)
 	local speed = self:Speed()
-	local bends = target ~= s
-	arrow.dist:SetText(d <= reach() and "In view" or ("%d yd%s  -  %s"):format(left + 0.5, bends and " by the path" or "", minutes(left / speed)))
+	if d <= reach() then
+		arrow.dist:SetText("In view")
+		arrow.what:SetText(("%d/%d  %s: check your minimap"):format(follow.idx, #follow.route, stopName(s)))
+	else
+		arrow.dist:SetText(("%d yd  |cffbbbbbb%s|r"):format(left + 0.5, minutes(left / speed)))
+	end
 	arrow.dist:SetTextColor(r, g, b)
-	arrow.what:SetText(("Stop %d/%d: %s"):format(follow.idx, #follow.route, stopName(s)))
 end
 
 function Routes:RefreshArrow()
 	if not follow or not db().arrow then if arrow then arrow:Hide() end return end
 	if not arrow then buildArrow() end
+	arrow:SetScale(db().arrowScale or 1)
 	arrow:Show()
 	self:UpdateArrow()
 end
@@ -2790,6 +2846,11 @@ end
 
 function Routes:OnLogin()
 	local d = db()
+	-- 1.30.0 passed stops at 45 yd; herbs show on the minimap from further off.
+	if not d.passMoved then
+		if d.passYards == 45 then d.passYards = 100 end
+		d.passMoved = true
+	end
 	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25) .. ":" .. tostring(d.avoidDanger ~= false) .. ":" .. reach() .. ":" .. tostring(d.terrain ~= false)
 	d.skip = d.skip or {}
 	d.take = d.take or {}

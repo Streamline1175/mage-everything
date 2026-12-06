@@ -618,7 +618,7 @@ add({ key = "routesdanger", name = "Herb route avoids an elite camp", group = "G
 	end })
 
 add({ key = "routesground", name = "Herb route walks round a mountain", group = "Gathering",
-	desc = "A mountain in the middle of the zone with herbs all round it and three on its peak. With Polestar's walking router, the legs bend round the mountain instead of running over it, the peak stops nobody can walk to are left out, the arrow steers by the path's corners, a stop counts once you are within 45 yd, and a drop off a ledge is remembered.",
+	desc = "A mountain in the middle of the zone with herbs all round it and three on its peak. With Polestar's walking router, the legs bend round the mountain instead of running over it, the peak stops nobody can walk to are left out, the arrow steers by the path's corners, a stop counts once you are within 100 yd, and a drop off a ledge is remembered.",
 	zone = { "Alterac Mountains", "Uplands" },
 	player = { level = 40, herbalism = 230 },
 	setup = function(e)
@@ -723,7 +723,7 @@ add({ key = "routesground", name = "Herb route walks round a mountain", group = 
 		e.expect(not peak and (v.trimmed or 0) >= 1, "Stops on the peak that no walk reaches are left out (" .. tostring(v.trimmed) .. ")")
 		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
 		e.expect(note:find("Polestar's walking maps") ~= nil, "The window says the legs follow Polestar's walking maps")
-		e.expect(note:find("within 45 yd") ~= nil, "The window says stops are passed within 45 yd")
+		e.expect(note:find("within 100 yd") ~= nil, "The window says stops are passed within 100 yd")
 		-- Follow it: walk towards the arrow's aim, never over the mountain.
 		R:Start()
 		e.expect(R:Following(), "Following the loop")
@@ -742,9 +742,9 @@ add({ key = "routesground", name = "Herb route walks round a mountain", group = 
 			if x * x + y * y < 240 * 240 then onMountain = true end
 			e.wait(0.25)
 			local idx2 = R:Current()
-			if idx2 ~= idx and not passFar then
+			if idx2 ~= idx then
 				local ex, ey = (s.x - P.mapX) * MW, (s.y - P.mapY) * MH
-				passFar = math.sqrt(ex * ex + ey * ey)
+				passFar = math.max(passFar or 0, math.sqrt(ex * ex + ey * ey))
 			end
 			if (select(3, R:Current()) or 0) >= start + 6 then break end
 		end
@@ -752,7 +752,7 @@ add({ key = "routesground", name = "Herb route walks round a mountain", group = 
 		e.expect((select(3, R:Current()) or 0) >= start + 6, "Walking by the arrow passes stop after stop")
 		e.expect(aimedAtCorner, "The arrow steers by the path's corners round the mountain")
 		e.expect(not onMountain, "Following the arrow never goes over the mountain")
-		e.expect(passFar and passFar > 30, ("A stop counts from afar, not on top of it (%d yd off)"):format(passFar or 0))
+		e.expect(passFar and passFar > 60, ("A stop counts from afar, not on top of it (up to %d yd off)"):format(passFar or 0))
 		-- A drop off a ledge: a fall of 1.5 s is remembered where it began.
 		local falling = false
 		rawset(_G, "IsFalling", function() return falling end)
@@ -766,8 +766,10 @@ add({ key = "routesground", name = "Herb route walks round a mountain", group = 
 		local cells = 0
 		for _ in pairs(g and g.walked or {}) do cells = cells + 1 end
 		e.expect(cells > 10, "Ground you walked is remembered (" .. cells .. " cells)")
-		R:Stop()
-		e.wait(0.5)
+		-- Left following, window closed: the screenshot shows the arrow and the minimap.
+		R:Toggle()
+		P.facing = 0.6
+		e.wait(0.6)
 	end })
 
 add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",
@@ -901,19 +903,30 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.expect(ME.Routes:Following(), "Following the route")
 		local arrow = rawget(_G, "MageEverythingRouteArrow")
 		e.expect(arrow and arrow:IsShown(), "The guide arrow shows while following")
-		local function tip()
-			local l = arrow and select(1, arrow.pad:GetRegions())
-			if not l then return 0, 0 end
-			local _, _, x, y = l:GetStartPoint()
-			return x or 0, y or 0
-		end
+		local function rot() return arrow and arrow.fill and UI.state[arrow.fill].rot or 0 end
 		P.facing = 0
-		e.wait(0.2)
-		local ax, ay = tip()
+		e.wait(0.4)
+		local r1 = rot()
 		P.facing = math.pi / 2
+		e.wait(0.4)
+		local r2 = rot()
+		local turned = math.abs((r2 - r1 + math.pi) % (2 * math.pi) - math.pi)
+		e.expect(turned > 1.2, ("The arrow turns as you turn (%.2f rad)"):format(turned))
+		e.expect(arrow.fill:GetTexture() ~= nil and tostring(arrow.fill:GetTexture()):find("ArrowFill") ~= nil, "The arrow is drawn with its own artwork")
+		-- Drag it somewhere else: it moves, the spot is kept, and no stop is skipped.
+		local idxBefore = ME.Routes:Current()
+		local cx, cy = arrow:GetCenter()
+		local sc = arrow:GetEffectiveScale()
+		UI.MouseMove(cx * sc, UI.H - cy * sc)
+		UI.MouseDown("LeftButton")
+		UI.MouseMove(cx * sc + 30, UI.H - cy * sc + 10)
+		UI.MouseMove(cx * sc + 160, UI.H - cy * sc + 90)
+		UI.MouseUp("LeftButton")
 		e.wait(0.2)
-		local bx, by = tip()
-		e.expect(math.abs(ax - bx) + math.abs(ay - by) > 5, "The arrow turns as you turn")
+		local nx, ny = arrow:GetCenter()
+		e.expect(math.abs(nx - cx) > 100 and math.abs(ny - cy) > 50, ("Dragging the arrow moves it (%d, %d)"):format(nx - cx, ny - cy))
+		e.expect(ME.db.pos.routearrow ~= nil, "The arrow's new spot is kept")
+		e.expect(ME.Routes:Current() == idxBefore, "Dragging the arrow does not skip a stop")
 		local lines, thin = 0, true
 		local ends = {}
 		for _, r in ipairs({ Minimap:GetChildren() }) do

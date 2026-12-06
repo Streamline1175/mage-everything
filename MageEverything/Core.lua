@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.30.0"
+ME.version = "1.30.1"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ ME.defaults = {
 	},
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
 	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, loopMinutes = 15, cheapPercent = 25, nearMe = false,
-		farmAbove = 10, enemyZones = false, goldGoal = 0, avoidDanger = true, miniThickness = 1, miniAlpha = 0.55, terrain = true, learnGround = true, passYards = 45 },
+		farmAbove = 10, enemyZones = false, goldGoal = 0, avoidDanger = true, miniThickness = 1, miniAlpha = 0.55, terrain = true, learnGround = true, passYards = 100, arrowScale = 1 },
 	herbs = { mini = true, miniScale = 1.0, pins = true, minimapPins = true, gatherMate = true, pinsWithGatherMate = false },
 	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true,
 		container = true, threat = true, fade = true, style = 1, texture = 1, width = 128, height = 11,
@@ -299,7 +299,7 @@ end
 -- unlocked, the mouse wheel over a part resizes it.
 ME.scalers = {
 	hud = { "hud", "scale" }, cooldowns = { "cooldowns", "scale" }, alerts = { "alerts", "scale" }, xpfeed = { "xpfeed", "scale" },
-	herbmini = { "herbs", "miniScale" }, lootbar = { "loot", "barScale" }, decurse = { "group", "barScale" },
+	herbmini = { "herbs", "miniScale" }, routearrow = { "routes", "arrowScale" }, lootbar = { "loot", "barScale" }, decurse = { "group", "barScale" },
 }
 
 function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
