@@ -2279,7 +2279,8 @@ function Routes:RefreshMinimap()
 		mini = CreateFrame("Frame", nil, mm)
 		mini:SetAllPoints(mm)
 		mini.next = mini:CreateTexture(nil, "OVERLAY", nil, 2)
-		mini.next:SetSize(14, 14)
+		-- A ring wide enough that the herb icon at the stop shows inside it.
+		mini.next:SetSize(20, 20)
 		FX.SetAtlasOr(mini.next, "plunderstorm-waypoint-ring", FX.WHITE)
 		mini.next:SetVertexColor(0.45, 1, 0.55, 1)
 	end
@@ -2297,16 +2298,34 @@ function Routes:RefreshMinimap()
 	local R = half * (square and 0.97 or 0.93)
 	local used, n = 0, #route
 	local nextIdx = follow and follow.idx
+	-- Thin, see-through lines that stop short of each stop, so the game's
+	-- own herb icon there stays in view (anything drawn on the minimap
+	-- covers its icons).
+	local thick = db().miniThickness or 1
+	local alpha = db().miniAlpha or 0.55
+	local GAP = 8
+	local function trim(ax, ay, bx, by, cutA, cutB)
+		local dx, dy = bx - ax, by - ay
+		local len = math.sqrt(dx * dx + dy * dy)
+		local cut = (cutA and GAP or 0) + (cutB and GAP or 0)
+		if len <= cut + 2 then return nil end
+		local ux, uy = dx / len, dy / len
+		if cutA then ax, ay = ax + ux * GAP, ay + uy * GAP end
+		if cutB then bx, by = bx - ux * GAP, by - uy * GAP end
+		return ax, ay, bx, by
+	end
 	for i = 1, n do
 		local ax, ay = proj(route[i])
 		local bx, by = proj(route[i % n + 1])
-		local x1, y1, x2, y2 = clipSegment(ax, ay, bx, by, R, square)
+		local x1, y1, x2, y2
+		ax, ay, bx, by = trim(ax, ay, bx, by, not route[i].via, not route[i % n + 1].via)
+		if ax then x1, y1, x2, y2 = clipSegment(ax, ay, bx, by, R, square) end
 		if x1 then
 			used = used + 1
 			local l = miniLine(used)
-			l:SetThickness(2.5)
+			l:SetThickness(thick)
 			-- The leg into the stop you are heading to stands out.
-			if nextIdx and i % n + 1 == nextIdx then l:SetColorTexture(0.45, 1, 0.55, 0.95) else l:SetColorTexture(1, 0.82, 0.25, 0.7) end
+			if nextIdx and i % n + 1 == nextIdx then l:SetColorTexture(0.45, 1, 0.55, math.min(1, alpha + 0.3)) else l:SetColorTexture(1, 0.82, 0.25, alpha) end
 			l:SetStartPoint("CENTER", mini, x1, y1)
 			l:SetEndPoint("CENTER", mini, x2, y2)
 			l:Show()
@@ -2314,13 +2333,15 @@ function Routes:RefreshMinimap()
 	end
 	if follow then
 		local sx, sy = proj(route[follow.idx])
-		-- A line from you to the stop.
-		local x1, y1, x2, y2 = clipSegment(0, 0, sx, sy, R, square)
+		-- A line from you to the stop (short of it, and of your arrow).
+		local x1, y1, x2, y2
+		local ax, ay, bx, by = trim(0, 0, sx, sy, true, not route[follow.idx].via)
+		if ax then x1, y1, x2, y2 = clipSegment(ax, ay, bx, by, R, square) end
 		if x1 then
 			used = used + 1
 			local l = miniLine(used)
-			l:SetThickness(2)
-			l:SetColorTexture(1, 1, 1, 0.85)
+			l:SetThickness(thick)
+			l:SetColorTexture(1, 1, 1, math.min(1, alpha + 0.2))
 			l:SetStartPoint("CENTER", mini, x1, y1)
 			l:SetEndPoint("CENTER", mini, x2, y2)
 			l:Show()

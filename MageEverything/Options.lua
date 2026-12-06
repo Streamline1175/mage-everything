@@ -256,6 +256,9 @@ local function define()
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn; click it to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
+	slider(db.routes, "miniThickness", "Herb routes: minimap line thickness",
+		"Thinner lines cover less of the minimap, so the herb icons stay easy to see. Lines also stop short of each stop.", 0.5, 3, 0.5, "%.1f")
+	slider(db.routes, "miniAlpha", "Herb routes: minimap line opacity", "How solid the loop is drawn on the minimap.", 0.2, 1, 0.05, "%.2f")
 	check(db.routes, "external", "Herb routes: also lead with TomTom, Polestar or the map pin", "Always used when the guide arrow is off.")
 	check(db.herbs, "pinsWithGatherMate", "Herb spots: draw mine even when GatherMate2 draws its own",
 		"Off by default: GatherMate2 already puts herb pins on both maps, so mine stay off to avoid doubles.")

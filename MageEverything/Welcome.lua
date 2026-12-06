@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.29.1"] = {
+		"Herb routes on the minimap: thinner, see-through lines (1 px) that stop short of each stop, and a wider ring on the next stop, so the game's herb icon there stays easy to see. Thickness and opacity are options.",
+	},
 	["1.29.0"] = {
 		"Fixed: Where to farm called a zone Safe from its level range alone, so a loop could run straight through an elite camp (Alterac Mountains' ogres). Loops are now checked against where every mob stands, from Questie's QuestieDB: spots near an elite (up to 4 levels below you) or a mob 4+ levels above you are left out, and the loop goes around camps with turning points of its own.",
 		"Herb routes: elite camps and mobs well above you are drawn in red on the routes map, and the window says how safe the loop shown is: Safe (nothing in reach above your level + 2), Careful, Risky (it still passes danger) or Unchecked (no mob data).",

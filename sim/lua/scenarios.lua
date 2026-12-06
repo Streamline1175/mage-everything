@@ -761,13 +761,38 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.wait(0.2)
 		local bx, by = tip()
 		e.expect(math.abs(ax - bx) + math.abs(ay - by) > 5, "The arrow turns as you turn")
-		local lines = 0
+		local lines, thin = 0, true
+		local ends = {}
 		for _, r in ipairs({ Minimap:GetChildren() }) do
 			for _, g in ipairs({ r:GetRegions() }) do
-				if g:IsShown() and g:GetObjectType() == "Line" then lines = lines + 1 end
+				if g:IsShown() and g:GetObjectType() == "Line" then
+					lines = lines + 1
+					if (UI.state[g].thick or 0) > 1 then thin = false end
+					local _, _, x1, y1 = g:GetStartPoint()
+					local _, _, x2, y2 = g:GetEndPoint()
+					ends[#ends + 1] = { x1, y1 } ends[#ends + 1] = { x2, y2 }
+				end
 			end
 		end
 		e.expect(lines >= 1, "The loop is drawn on the minimap")
+		e.expect(thin, "Minimap lines are thin (1 px by default) so herb icons show")
+		-- No line reaches into a stop: the herb icon there stays clear.
+		local mm = Minimap
+		local radius, half, facing = ME.HerbMap.MinimapView(mm)
+		local p = ME.Routes.plan
+		local w, h = ME.HerbMap.MapSize(p.map)
+		local clear = true
+		for _, st in ipairs(p.route) do
+			local ex, ey = (st.x - P.mapX) * w * half / radius, -(st.y - P.mapY) * h * half / radius
+			if facing then
+				local c, s2 = math.cos(facing), math.sin(facing)
+				ex, ey = ex * c + ey * s2, -ex * s2 + ey * c
+			end
+			for _, pt in ipairs(ends) do
+				if pt[1] and (pt[1] - ex) ^ 2 + (pt[2] - ey) ^ 2 < 7 * 7 then clear = false end
+			end
+		end
+		e.expect(clear, "Lines stop short of each stop on the minimap")
 		local idx0 = ME.Routes:Current()
 		ME.Routes:Skip()
 		e.expect(ME.Routes:Current() ~= idx0, "Clicking the arrow skips a stop")
