@@ -1166,6 +1166,18 @@ local function aim(x, y)
 	return target, left
 end
 Routes.Aim = function() if follow then return aim() end end
+-- For the gathering overlay: what is being followed, and the walk ahead.
+Routes.FollowState = function() return follow end
+Routes.CurPts = function() if follow then return curPts() end end
+Routes.Reach = function() return reach() end
+Routes.StopName = function(s) return stopName(s) end
+-- The legs drawn for the loop shown or followed.
+function Routes:ShownLegs()
+	if follow then return follow.route, follow.legs, follow.map end
+	local p = self.plan
+	local v = p and p.variants and p.variants[p.pick]
+	return p and p.route, v and v.route == p.route and v.legs or nil, p and p.map
+end
 
 -- Yards from you to a stop of the route being followed (nil when elsewhere).
 local function yardsTo(s)
@@ -1805,6 +1817,8 @@ function Routes:Refresh()
 		local f, ownF = self:Active(z.map)
 		local speed, how = self:Speed()
 		local src = #ME.Value:Sources() > 0 and table.concat(ME.Value:Sources(), "/") .. " prices" or "vendor prices only (install TSM or Auctionator for auction prices)"
+		local scanAge = ME.HerbPrices:Age()
+		if scanAge and ME.HerbPrices:Get(z.herbs[1] and z.herbs[1].id or 0) then src = ("auction scan %s (then %s)"):format(ME.HerbPrices.AgeText(scanAge), src) end
 		local loop = (db().loopMinutes or 15) > 0 and ("the best %d-min area"):format(db().loopMinutes) or "the whole zone"
 		win.note:SetText(Routes:SafetyText(z, p.variants and p.variants[p.pick]) .. "\n" .. Routes:GroundText(z, p.variants and p.variants[p.pick]) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick; stops passed within %d yd."):format(loop, src, f * 100 + 0.5,
 			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4, reach()))
@@ -2437,9 +2451,14 @@ end
 -- Route bar (while following) and the world map line
 ---------------------------------------------------------------------------
 local hud
+-- The gathering overlay, when it shows, has its own way ahead and header.
+local function overlayTakesOver()
+	return ME.Overlay and ME.Overlay:Shown() and ME.db.overlay.replaceHud ~= false
+end
+
 function Routes:RefreshHUD()
 	self:RefreshArrow()
-	if not follow or not db().hud then if hud then hud:Hide() end return end
+	if not follow or not db().hud or overlayTakesOver() then if hud then hud:Hide() end return end
 	if not hud then
 		hud = CreateFrame("Button", "MageEverythingRouteBar", UIParent)
 		hud:SetSize(260, 40)
@@ -2479,6 +2498,8 @@ local function stopIcon(s)
 	local _, _, icon = best and ME.Herbs.NodeInfo(best)
 	return icon or "Interface\\Icons\\INV_Misc_Flower_02"
 end
+
+Routes.StopIcon = stopIcon
 
 local function savedArrowSpot(self)
 	self:StopMovingOrSizing()
@@ -2618,7 +2639,7 @@ function Routes:UpdateArrow(elapsed)
 end
 
 function Routes:RefreshArrow()
-	if not follow or not db().arrow then if arrow then arrow:Hide() end return end
+	if not follow or not db().arrow or overlayTakesOver() then if arrow then arrow:Hide() end return end
 	if not arrow then buildArrow() end
 	arrow:SetScale(db().arrowScale or 1)
 	arrow:Show()
@@ -2665,6 +2686,8 @@ local function clipSegment(ax, ay, bx, by, R, square)
 	end
 	return ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy
 end
+
+Routes.ClipSegment = clipSegment
 
 local function miniLine(i)
 	local l = miniLines[i]

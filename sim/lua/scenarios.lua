@@ -858,6 +858,7 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 	script = function(e)
 		W.providerDefs.TSM(true)
 		local ME = SIMAPI.ns
+		ME.db.overlay.enabled = false -- the arrow and route bar on their own
 		local map = W.zone.mapID or 1424
 		-- 60 spots of your own (a fixed pseudo-random spread) and a few of GatherMate2's.
 		local herbs = { 2453, 3356, 3357, 3355, 2450 }
@@ -973,6 +974,146 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.wait(0.6)
 		e.expect((select(4, ME.Routes:Current()) or 0) == 1, "A pick on the route is counted")
 		e.expect(ME.root.herbStats and ME.root.herbStats[2453] and ME.root.herbStats[2453].qty == 2, "Herbs per pick are recorded")
+		e.wait(1)
+	end })
+
+add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group = "Gathering",
+	desc = "Live herb prices from the auction house in one click, then a herb run with the gathering overlay: the loop and the way ahead with moving chevrons, herb icons at the stops, regrowing spots dimmed, a pointer at the rim when the next stop is far, and the header with gold per hour.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R, O = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.Overlay
+		local map = W.zone.mapID or 1424
+		local herbs = { 3818, 3821, 3358, 3357 }
+		local seed = 3
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local list = {}
+		for i = 1, 50 do list[#list + 1] = { x = 0.3 + rnd() * 0.4, y = 0.3 + rnd() * 0.4, n = 2, ids = { [herbs[i % #herbs + 1]] = 2 } } end
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[map] = list
+		rawset(_G, "GatherMate2HerbDB", nil)
+		P.mapX, P.mapY = 0.5, 0.5
+		-- The auction house: one search lists every herb with its lowest price.
+		local results, searched = {}, 0
+		rawset(_G, "C_AuctionHouse", {
+			MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end,
+			SearchForItemKeys = function(keys)
+				searched = #keys
+				results = {}
+				local live = { [3818] = 9000, [3821] = 26000, [3358] = 31000, [3357] = 7000 }
+				for _, k in ipairs(keys) do
+					if live[k.itemID] then results[#results + 1] = { itemKey = k, minPrice = live[k.itemID], totalQuantity = 120 } end
+				end
+				C_Timer.After(0.3, function() W.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") end)
+			end,
+			GetBrowseResults = function() return results end,
+		})
+		local ahf = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+		ahf:SetSize(600, 420)
+		ahf:SetPoint("TOPLEFT", 40, -100)
+		ahf:Show()
+		W.fire("AUCTION_HOUSE_SHOW")
+		e.wait(0.3)
+		local panel = rawget(_G, "MageEverythingHerbPrices")
+		e.expect(panel and panel:IsShown(), "A herb prices panel opens beside the auction house")
+		e.expect(panel and (panel.info:GetText() or ""):find("never") ~= nil, "It says no scan was made yet")
+		UI.Click(panel.scan, "LeftButton", false)
+		e.wait(2)
+		e.expect(searched >= 28, "One search asks for every herb (" .. searched .. ")")
+		e.expect(ME.HerbPrices:Get(3821) == 26000, "Goldthorn's live price is kept")
+		e.expect(e.chatHas("Herb prices scanned"), "Chat lists what the herbs bring now")
+		local _, auction = ME.Value:BestByID(3358)
+		e.expect(auction == 31000, "The scan is used ahead of TSM")
+		e.expect((panel.info:GetText() or ""):find("just now") ~= nil, "The panel shows the scan's age")
+		W.fire("AUCTION_HOUSE_CLOSED")
+		ahf:Hide()
+		e.wait(0.2)
+		e.expect(not panel:IsShown(), "The panel closes with the auction house")
+		-- A herb run with the overlay.
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		e.expect(note:find("auction scan") ~= nil, "The routes window counts with the auction scan")
+		R:Start()
+		R:Toggle()
+		e.wait(0.6)
+		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		e.expect(ov and ov:IsShown(), "The overlay shows while following the route")
+		e.wait(0.5)
+		local arw, bar = rawget(_G, "MageEverythingRouteArrow"), rawget(_G, "MageEverythingRouteBar")
+		e.expect(not (arw and arw:IsShown()) and not (bar and bar:IsShown()), "The route arrow and bar make way for the overlay")
+		local canvas = ov.canvas
+		local function regions()
+			local lines, chev, icons, big = 0, {}, 0, false
+			local idx, stop = R:Current()
+			local want = R.StopIcon(stop)
+			for _, g in ipairs({ canvas:GetRegions() }) do
+				if g:IsShown() then
+					local kind = g:GetObjectType()
+					if kind == "Line" then lines = lines + 1
+					elseif kind == "Texture" then
+						local file = tostring(g:GetTexture() or "")
+						local w = math.floor(g:GetWidth() + 0.5)
+						if file:find("ArrowFill") and w == 11 then local _, _, _, x, y = g:GetPoint(1) chev[#chev + 1] = { x, y } end
+						if file:find("ArrowFill") and w == 20 and select(4, g:GetPoint(1)) ~= 0 then big = true end
+						if file == want then icons = icons + 1 end
+					end
+				end
+			end
+			return lines, chev, icons, big
+		end
+		local lines, chev1, icons = regions()
+		e.expect(lines >= 8, "The loop and the way ahead are drawn (" .. lines .. " lines)")
+		e.expect(icons >= 1, "The next stop shows its herb's icon")
+		e.expect(#chev1 >= 1, "Chevrons mark the way to go (" .. #chev1 .. ")")
+		e.wait(0.25)
+		local _, chev2 = regions()
+		local moved = #chev1 > 0 and #chev2 > 0 and (chev1[1][1] ~= chev2[1][1] or chev1[1][2] ~= chev2[1][2])
+		e.expect(moved, "The chevrons flow along the way")
+		e.expect((ov.head:GetText() or ""):find("Next:") ~= nil and (ov.sub:GetText() or ""):find("picked") ~= nil, "The header shows the next stop and the run so far")
+		-- Turning: the compass turns with you.
+		local function northAt()
+			for _, t in ipairs({ canvas:GetRegions() }) do
+				if t:GetObjectType() == "FontString" and t:IsShown() and t:GetText() == "N" then local _, _, _, x, y = t:GetPoint(1) return x, y end
+			end
+		end
+		P.facing = 0
+		e.wait(0.2)
+		local nx1, ny1 = northAt()
+		P.facing = math.pi / 2
+		e.wait(0.2)
+		local nx2, ny2 = northAt()
+		e.expect(nx1 and nx2 and math.abs(nx1 - nx2) + math.abs(ny1 - ny2) > 50, "The overlay turns as you turn (north moves round the rim)")
+		-- A pick: that spot regrows (dimmed) for a few minutes.
+		local spot = list[7]
+		P.mapX, P.mapY = spot.x, spot.y
+		e.wait(0.3)
+		ME:Fire("HERB_LOOTED", 3821, 1)
+		e.wait(0.3)
+		local key = ("%.4f:%.4f"):format(spot.x, spot.y)
+		e.expect(O.RegrowLeft(map, key) > 200, "The spot you picked counts as regrowing")
+		-- Zoomed right in, the next stop is off the overlay: a pointer at the rim.
+		ME.db.overlay.autoZoom = false
+		ME.db.overlay.yards = 80
+		local _, stop = R:Current()
+		P.mapX, P.mapY = math.min(0.95, stop.x + 0.15), stop.y
+		e.wait(1.5)
+		local _, _, _, big = regions()
+		e.expect(big, "A pointer at the rim shows the way to a far stop")
+		ME.db.overlay.autoZoom = true
+		P.mapX, P.mapY = 0.5, 0.5
+		P.facing = 0.4
+		e.wait(1)
+		-- Off the route: the radar.
+		R:Stop()
+		e.wait(0.6)
+		e.expect(not ov:IsShown(), "The overlay goes when the route stops")
+		O:Toggle()
+		e.wait(0.4)
+		e.expect(ov:IsShown() and (ov.head:GetText() or ""):find("radar") ~= nil, "/mage overlay shows it as a gathering radar")
+		O:Toggle()
+		R:Start()
 		e.wait(1)
 	end })
 

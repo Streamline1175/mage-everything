@@ -1,0 +1,518 @@
+-- MageEverything: the gathering overlay, a live map of the ground round you
+-- drawn over the game world (as action games draw theirs), for herb runs.
+--
+-- Centred on you, turning with you (or north up), see-through and
+-- click-through, it shows:
+--   * the loop you follow, each leg as walked (round cliffs where the
+--     ground is known), the leg ahead bright with chevrons flowing along
+--     the way you should go;
+--   * the stops as their herbs' icons, the next one large and pulsing with
+--     its name and distance; when it is off the overlay, a pointer at the
+--     rim with the yards to go;
+--   * every known herb spot near you, dimmed while it regrows after you
+--     picked it (with the minutes left), so you can see which spots may be
+--     up again;
+--   * the ring inside which a stop counts as passed, elite camps and mobs
+--     well above you (red), and the drops and stuck places you hit (X);
+--   * a header: the next stop, yards and time, loop, herbs picked, gold
+--     and gold per hour, time to your gold goal and free bag slots.
+-- It shows while you follow a herb route, or all the time as a gathering
+-- radar (/mage overlay). It zooms to keep the next stop in view.
+local _, ME = ...
+local Overlay = ME:NewModule("Overlay")
+local FX = ME.FX
+
+local function G(name) return rawget(_G, name) end
+local function db() return ME.db.overlay end
+local function rdb() return ME.db.routes end
+local MEDIA = "Interface\\AddOns\\MageEverything\\Media\\"
+
+local f, canvas
+local acc, zoom = 0, nil -- frame time saved up; the zoom shown (eased)
+local pools, used = {}, {}
+local spotsCache = { map = nil, at = 0, list = {} }
+
+---------------------------------------------------------------------------
+-- Pools: lines and textures are reused frame to frame
+---------------------------------------------------------------------------
+local LAYERS = {
+	disc = { "BACKGROUND", 0 }, ring = { "BORDER", 0 }, danger = { "BORDER", 1 },
+	shade = { "ARTWORK", 0 }, route = { "ARTWORK", 1 }, ahead = { "ARTWORK", 3 },
+	mark = { "ARTWORK", 2 }, dot = { "ARTWORK", 4 }, chev = { "OVERLAY", 0 },
+	halo = { "OVERLAY", 1 }, icon = { "OVERLAY", 2 }, me = { "OVERLAY", 4 },
+}
+local function take(kind, line)
+	used[kind] = (used[kind] or 0) + 1
+	pools[kind] = pools[kind] or {}
+	local o = pools[kind][used[kind]]
+	if not o then
+		local L = LAYERS[kind] or { "ARTWORK", 0 }
+		o = line and canvas:CreateLine(nil, L[1], nil, L[2]) or canvas:CreateTexture(nil, L[1], nil, L[2])
+		pools[kind][used[kind]] = o
+	end
+	o:Show()
+	return o
+end
+local texts = {}
+local function text(size)
+	used.text = (used.text or 0) + 1
+	local t = texts[used.text]
+	if not t then
+		t = canvas:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		texts[used.text] = t
+	end
+	FX.Font(t, size or 10, "OUTLINE")
+	t:SetTextColor(1, 1, 1)
+	t:Show()
+	return t
+end
+local function begin() for k in pairs(used) do used[k] = 0 end end
+local function finish()
+	for k, list in pairs(pools) do for i = (used[k] or 0) + 1, #list do list[i]:Hide() end end
+	for i = (used.text or 0) + 1, #texts do texts[i]:Hide() end
+end
+
+---------------------------------------------------------------------------
+-- Herb spots near you, and which you picked lately (regrowing)
+---------------------------------------------------------------------------
+local function picked(map)
+	ME.root.picked = ME.root.picked or {}
+	ME.root.picked[map] = ME.root.picked[map] or {}
+	return ME.root.picked[map]
+end
+local function spotKey(n) return ("%.4f:%.4f"):format(n.x, n.y) end
+
+local function spots(map)
+	local now = GetTime()
+	if spotsCache.map ~= map or now - spotsCache.at > 5 then
+		local list = {}
+		for _, n in ipairs(ME.HerbMap:NodesOn(map)) do
+			local best, bc = n.id, 0
+			for id, c in pairs(n.ids or {}) do if c > bc then best, bc = id, c end end
+			if best then
+				local _, _, icon, r, g, b = ME.Herbs.NodeInfo(best)
+				list[#list + 1] = { x = n.x, y = n.y, id = best, icon = icon, r = r or 0.7, g = g or 0.7, b = b or 0.7, key = spotKey(n) }
+			end
+		end
+		spotsCache.map, spotsCache.at, spotsCache.list = map, now, list
+	end
+	return spotsCache.list
+end
+
+-- A pick: the spot you stand at starts regrowing.
+local function onPick(id)
+	if not ME.Herbs.NodeInfo(id) then return end
+	local map, x, y = ME.HerbMap.Here()
+	if not map then return end
+	local w, h = ME.HerbMap.MapSize(map)
+	local best, bd
+	for _, s in ipairs(spots(map)) do
+		local d = math.sqrt(((s.x - x) * w) ^ 2 + ((s.y - y) * h) ^ 2)
+		if d < 30 and (not bd or d < bd) then best, bd = s, d end
+	end
+	local p = picked(map)
+	p[best and best.key or spotKey({ x = x, y = y })] = time()
+	-- Old picks go.
+	local cutoff = time() - 3600
+	for k, t in pairs(p) do if t < cutoff then p[k] = nil end end
+end
+
+-- Seconds until a picked spot has likely grown back (0: may be up).
+local function regrowLeft(map, key)
+	local t = ME.root.picked and ME.root.picked[map] and ME.root.picked[map][key]
+	if not t then return 0 end
+	return math.max(0, t + (rdb().respawnMinutes or 5) * 60 - time())
+end
+Overlay.RegrowLeft = regrowLeft
+
+---------------------------------------------------------------------------
+-- The frame
+---------------------------------------------------------------------------
+local function build()
+	f = CreateFrame("Frame", "MageEverythingGatherOverlay", UIParent)
+	f:SetFrameStrata("LOW")
+	f:EnableMouse(false) -- clicks go through to the world
+	ME:MakeMovable(f, "overlay", "Gathering overlay", "CENTER", 0, 10)
+	canvas = CreateFrame("Frame", nil, f)
+	f.canvas = canvas
+	canvas:SetAllPoints()
+	f.head = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	FX.Font(f.head, 13, "OUTLINE")
+	f.head:SetPoint("TOP", f, "BOTTOM", 0, -4)
+	f.head:SetJustifyH("CENTER")
+	f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	FX.Font(f.sub, 11, "OUTLINE")
+	f.sub:SetPoint("TOP", f.head, "BOTTOM", 0, -3)
+	f.sub:SetJustifyH("CENTER")
+	f.sub:SetTextColor(0.85, 0.85, 0.85)
+	zoom = db().yards or 220
+	f:SetScript("OnUpdate", function(_, elapsed)
+		acc = acc + (elapsed or 0)
+		if acc < 1 / 30 then return end
+		local dt = acc
+		acc = 0
+		Overlay:Draw(dt)
+	end)
+end
+
+-- Hidden by hand (/mage overlay) until the next route starts.
+local suppressed, wasFollowing = false, false
+local function wanted()
+	local d = db()
+	local following = ME.Routes:Following()
+	if following and not wasFollowing then suppressed = false end
+	wasFollowing = following
+	if suppressed or not d.enabled then return false end
+	if d.hideCombat and ME.Plain(UnitAffectingCombat("player")) then return false end
+	if following then return true end
+	return d.always and true or false
+end
+
+local shownWas = false
+function Overlay:Refresh()
+	local on = wanted()
+	if on then
+		if not f then build() end
+		local d = db()
+		f:SetSize(d.size or 340, d.size or 340)
+		f:SetScale(d.scale or 1)
+		f:SetAlpha(d.alpha or 0.9)
+		f:Show()
+	elseif f then
+		f:Hide()
+	end
+	-- The route arrow and bar make way for it (and come back).
+	if on ~= shownWas then
+		shownWas = on
+		ME.Routes:RefreshHUD()
+	end
+end
+
+function Overlay:Shown() return f ~= nil and f:IsShown() end
+
+-- /mage overlay: shows it (as a gathering radar when not on a route), or hides it.
+function Overlay:Toggle()
+	local d = db()
+	if self:Shown() then
+		d.always, suppressed = false, true
+		ME:Print("Gathering overlay hidden (/mage overlay brings it back; it comes back by itself on your next herb route).")
+	else
+		d.always, d.enabled, suppressed = true, true, false
+		ME:Print("Gathering overlay on: herb spots round you, live. /mage overlay hides it; zoom with /mage overlay + and -.")
+	end
+	self:Refresh()
+end
+
+function Overlay:Zoom(delta)
+	local d = db()
+	d.yards = math.max(80, math.min(600, (d.yards or 220) + delta))
+	d.autoZoom = false
+	ME:Print(("Gathering overlay: %d yd across the middle to the edge (auto zoom off)."):format(d.yards))
+end
+
+---------------------------------------------------------------------------
+-- Drawing
+---------------------------------------------------------------------------
+local function bagsFree()
+	local C = G("C_Container")
+	local fn = (C and C.GetContainerNumFreeSlots) or G("GetContainerNumFreeSlots")
+	if not fn then return nil end
+	local n = 0
+	for bag = 0, 4 do
+		local ok, free = pcall(fn, bag)
+		free = ok and tonumber(ME.Plain(free)) or 0
+		n = n + free
+	end
+	return n
+end
+
+local function clock(T)
+	if T < 60 then return ("%d s"):format(T + 0.5) end
+	return ("%d min"):format(T / 60 + 0.5)
+end
+
+function Overlay:Draw(dt)
+	if not (f and f:IsShown()) then return end
+	local map, x, y = ME.HerbMap.Here()
+	if not map then f:Hide() return end
+	local d = db()
+	local R_ = ME.Routes
+	local follow = R_.FollowState()
+	if follow and follow.map ~= map then follow = nil end
+	local w, h = ME.HerbMap.MapSize(map)
+	local size = d.size or 340
+	local half = size / 2
+	local square = d.shape == "square"
+	local R = half * (square and 0.98 or 0.97)
+	local facing = G("GetPlayerFacing") and ME.Plain(GetPlayerFacing())
+	local rot = d.rotate ~= false and facing or nil
+	local cf, sf = 1, 0
+	if rot then cf, sf = math.cos(rot), math.sin(rot) end
+	-- Zoom: the next stop kept in view (auto), within 120-450 yd.
+	local want = d.yards or 220
+	if d.autoZoom ~= false and follow and follow.dist then
+		want = math.max(120, math.min(450, follow.dist * 1.25 + 30))
+	end
+	zoom = (zoom or want) + (want - (zoom or want)) * math.min(1, (dt or 0.03) * 2.5)
+	local yards = zoom
+	local k = R / yards
+	local function proj(q)
+		local e, n = (q.x - x) * w, -(q.y - y) * h
+		return (e * cf + n * sf) * k, (-e * sf + n * cf) * k
+	end
+	local function inView(px, py, pad)
+		pad = pad or 0
+		if square then return math.abs(px) <= R - pad and math.abs(py) <= R - pad end
+		return px * px + py * py <= (R - pad) * (R - pad)
+	end
+	local clip = R_.ClipSegment
+	local function line(kind, ax, ay, bx, by, thick, r, g, b, a)
+		local x1, y1, x2, y2 = clip(ax, ay, bx, by, R, square)
+		if not x1 then return end
+		local l = take(kind, true)
+		l:SetThickness(thick)
+		l:SetColorTexture(r, g, b, a)
+		l:SetStartPoint("CENTER", canvas, x1, y1)
+		l:SetEndPoint("CENTER", canvas, x2, y2)
+	end
+	local function tex(kind, file, sz, px, py, r, g, b, a, rotation)
+		local t = take(kind)
+		t:SetTexture(file)
+		t:SetSize(sz, sz)
+		t:ClearAllPoints()
+		t:SetPoint("CENTER", canvas, "CENTER", px, py)
+		t:SetVertexColor(r or 1, g or 1, b or 1, a or 1)
+		t:SetRotation(rotation or 0)
+		return t
+	end
+	local function circle(kind, radius, thick, r, g, b, a, dashed)
+		local n = 56
+		for i = 0, n - 1 do
+			if not dashed or i % 2 == 0 then
+				local a1, a2 = i / n * 2 * math.pi, (i + 1) / n * 2 * math.pi
+				line(kind, math.cos(a1) * radius, math.sin(a1) * radius, math.cos(a2) * radius, math.sin(a2) * radius, thick, r, g, b, a)
+			end
+		end
+	end
+	begin()
+	-- Backdrop: a faint disc and rim, so lines read on bright ground.
+	if d.backdrop ~= false then
+		tex("disc", MEDIA .. "ArrowDisc", size, 0, 0, 0, 0, 0, d.backdropAlpha or 0.22)
+	end
+	-- A thin rim.
+	circle("ring", R - 1, 1, 0.75, 0.9, 1, 0.3)
+	-- Compass letters at the rim.
+	for _, c in ipairs({ { "N", 0, 1 }, { "E", 1, 0 }, { "S", 0, -1 }, { "W", -1, 0 } }) do
+		local e, n = c[2], c[3]
+		local px, py = (e * cf + n * sf) * (R - 12), (-e * sf + n * cf) * (R - 12)
+		local t = text(c[1] == "N" and 12 or 10)
+		t:SetText(c[1])
+		if c[1] == "N" then t:SetTextColor(1, 0.82, 0.3) else t:SetTextColor(0.75, 0.8, 0.9) end
+		t:ClearAllPoints()
+		t:SetPoint("CENTER", canvas, "CENTER", px, py)
+	end
+	-- The ring inside which a stop counts as passed.
+	local reach = R_.Reach()
+	if reach * k < R - 4 then circle("ring", reach * k, 1, 0.55, 1, 0.65, 0.35, true) end
+	-- Danger: elite camps and mobs well above you; drops and stuck places.
+	local plan = R_.plan
+	local z = plan and plan.z
+	if d.danger ~= false and z and z.map == map and z.grid then
+		local n = 0
+		for _, th in ipairs(z.grid.threats) do
+			if th.t >= z.level + 4 and n < 80 then
+				local px, py = proj(th)
+				local rr = th.r * k
+				if inView(px, py, -rr) then
+					n = n + 1
+					local t = tex("danger", MEDIA .. "ArrowDisc", rr * 2, px, py, 1, th.elite and 0.12 or 0.45, 0.1, th.elite and 0.3 or 0.22)
+					t:SetRotation(0)
+				end
+			end
+		end
+	end
+	local gnd = ME.root.ground and ME.root.ground[map]
+	if d.danger ~= false and gnd then
+		for kind, list in pairs({ drop = gnd.drops, stuck = gnd.stuck }) do
+			for _, m in ipairs(list) do
+				local px, py = proj(m)
+				if inView(px, py, 6) then
+					local r, g, b = 1, 0.25, 0.2
+					if kind == "stuck" then r, g, b = 1, 0.6, 0.15 end
+					line("mark", px - 5, py - 5, px + 5, py + 5, 2, r, g, b, 0.9)
+					line("mark", px - 5, py + 5, px + 5, py - 5, 2, r, g, b, 0.9)
+				end
+			end
+		end
+	end
+	-- The loop as walked.
+	local route, legs = R_:ShownLegs()
+	if route and #route >= 2 then
+		local n = #route
+		local nextIdx = follow and follow.idx
+		for i = 1, n do
+			local poly = R_.LegPoly(route, legs, i)
+			local into = nextIdx and i % n + 1 == nextIdx
+			if not into then
+				for j = 1, #poly - 1 do
+					local ax, ay = proj(poly[j])
+					local bx, by = proj(poly[j + 1])
+					line("shade", ax, ay, bx, by, 4, 0, 0, 0, 0.3)
+					line("route", ax, ay, bx, by, 2, 1, 0.82, 0.25, 0.6)
+				end
+			end
+		end
+	end
+	-- The way ahead: you -> corners -> next stop, bright, with chevrons.
+	local nextStop
+	if follow then
+		nextStop = follow.route[follow.idx]
+		local chain = { { 0, 0 } }
+		local pts = R_.CurPts()
+		if pts then for j = follow.wp or 1, #pts do chain[#chain + 1] = { proj(pts[j]) } end end
+		chain[#chain + 1] = { proj(nextStop) }
+		local total = 0
+		for j = 1, #chain - 1 do
+			local a, b = chain[j], chain[j + 1]
+			line("shade", a[1], a[2], b[1], b[2], 6, 0, 0, 0, 0.35)
+			line("ahead", a[1], a[2], b[1], b[2], 3, 0.45, 1, 0.6, 0.9)
+		end
+		if d.chevrons ~= false then
+			local GAP = 30
+			local phase = (GetTime() * 40) % GAP
+			local s0 = 14 -- clear of your own marker
+			for j = 1, #chain - 1 do
+				local a, b = chain[j], chain[j + 1]
+				local dx, dy = b[1] - a[1], b[2] - a[2]
+				local len = math.sqrt(dx * dx + dy * dy)
+				if len > 0 then
+					local ang = math.atan2(-dx, dy)
+					local s = (GAP - (total - phase) % GAP) % GAP
+					while s < len do
+						local px, py = a[1] + dx * s / len, a[2] + dy * s / len
+						if total + s > s0 and inView(px, py, 6) and (px - chain[#chain][1]) ^ 2 + (py - chain[#chain][2]) ^ 2 > 14 * 14 then
+							tex("chev", MEDIA .. "ArrowFill", 11, px, py, 0.6, 1, 0.7, 0.95, ang)
+						end
+						s = s + GAP
+					end
+				end
+				total = total + len
+			end
+		end
+	end
+	-- Herb spots near you (dimmed while they regrow).
+	local onRoute = {}
+	for _, s in ipairs(route or {}) do onRoute[spotKey(s)] = true end
+	if d.spots ~= false then
+		local shown = 0
+		for _, s in ipairs(spots(map)) do
+			if not onRoute[s.key] and shown < 250 then
+				local px, py = proj(s)
+				if inView(px, py, 4) then
+					shown = shown + 1
+					local left = regrowLeft(map, s.key)
+					local dot = take("dot")
+					dot:SetTexture(MEDIA .. "ArrowDisc")
+					dot:SetSize(left > 0 and 5 or 7, left > 0 and 5 or 7)
+					dot:ClearAllPoints()
+					dot:SetPoint("CENTER", canvas, "CENTER", px, py)
+					dot:SetRotation(0)
+					if left > 0 then dot:SetVertexColor(0.5, 0.5, 0.5, 0.55) else dot:SetVertexColor(s.r, s.g, s.b, 0.75) end
+				end
+			end
+		end
+	end
+	-- Stops: their herbs' icons; the next one large, pulsing, named.
+	if route then
+		local pulse = 0.5 + 0.5 * math.sin(GetTime() * 4)
+		for i, s in ipairs(route) do
+			if not s.via then
+				local px, py = proj(s)
+				local isNext = s == nextStop
+				if inView(px, py, isNext and 14 or 8) then
+					local left = regrowLeft(map, spotKey(s))
+					local sz = isNext and 24 or 15
+					local icon = tex("icon", R_.StopIcon(s), sz, px, py, 1, 1, 1, left > 0 and 0.45 or 1)
+					icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+					icon:SetDesaturated(left > 0)
+					local hr, hg, hb = 1, 0.82, 0.25
+					if isNext then hr, hg, hb = 0.45, 1, 0.6 end
+					tex("halo", MEDIA .. "ArrowRing", sz + (isNext and (8 + pulse * 6) or 6), px, py, hr, hg, hb, isNext and (0.55 + 0.4 * pulse) or 0.7)
+					if isNext and d.labels ~= false then
+						local t = text(11)
+						t:SetText(("%s  |cffffffff%d yd|r"):format(R_.StopName(s), (follow.dist or 0) + 0.5))
+						t:SetTextColor(0.55, 1, 0.65)
+						t:ClearAllPoints()
+						t:SetPoint("TOP", canvas, "CENTER", px, py - sz / 2 - 6)
+					elseif left > 0 and d.labels ~= false then
+						local t = text(9)
+						t:SetText(("%dm"):format(math.ceil(left / 60)))
+						t:SetTextColor(0.8, 0.8, 0.8)
+						t:ClearAllPoints()
+						t:SetPoint("TOP", canvas, "CENTER", px, py - sz / 2 - 2)
+					end
+				elseif isNext then
+					-- Off the overlay: a pointer at the rim, with the yards.
+					local far = square and math.max(math.abs(px), math.abs(py)) or math.sqrt(px * px + py * py)
+					local ex, ey = px * (R - 26) / far, py * (R - 26) / far
+					tex("chev", MEDIA .. "ArrowFill", 20, ex, ey, 0.45, 1, 0.6, 1, math.atan2(-px, py))
+					local t = text(11)
+					t:SetText(("%d yd"):format((follow.dist or 0) + 0.5))
+					t:SetTextColor(0.55, 1, 0.65)
+					t:ClearAllPoints()
+					t:SetPoint("CENTER", canvas, "CENTER", ex * 0.8, ey * 0.8)
+				end
+			end
+		end
+	end
+	-- You.
+	tex("me", MEDIA .. "ArrowShadow", 24, 0, 0, 0, 0, 0, 0.7, rot and 0 or (facing or 0))
+	tex("me", MEDIA .. "ArrowFill", 20, 0, 0, 1, 1, 1, 1, rot and 0 or (facing or 0))
+	finish()
+	self:Header(follow, map, yards)
+end
+
+-- The lines over the overlay: the next stop, and how the run is going.
+function Overlay:Header(follow, map, yards)
+	local d = db()
+	if d.header == false then f.head:SetText("") f.sub:SetText("") return end
+	local money = ME.Value.Money
+	local free = bagsFree()
+	local bags = free and ("  -  |cff%s%d bag slots|r"):format(free <= 3 and "ff5050" or "bbbbbb", free) or ""
+	if follow then
+		local s = follow.route[follow.idx]
+		local speed = ME.Routes:Speed()
+		f.head:SetText(("|cff73ff80Next:|r %s  -  %d yd  -  %s"):format(ME.Routes.StopName(s), (follow.dist or 0) + 0.5, clock((follow.dist or 0) / speed)))
+		local mins = math.max(1 / 60, (GetTime() - follow.started) / 60)
+		local rate = follow.earned / mins * 60
+		local goal = (tonumber(rdb().goldGoal) or 0) * 10000
+		local eta = ""
+		if goal > 0 and rate > 0 then
+			local have = (G("GetMoney") and tonumber(ME.Plain(GetMoney()))) or 0
+			if have < goal then eta = ("  -  goal in %s"):format(clock((goal - have) / rate * 3600)) else eta = "  -  |cff73ff80goal reached|r" end
+		end
+		f.sub:SetText(("Stop %d/%d  -  loop %d  -  %d picked  -  %s (%s/h)%s%s"):format(follow.idx, #follow.route, follow.loops + 1, follow.found,
+			money(follow.earned), money(rate), eta, bags))
+	else
+		local w, h = ME.HerbMap.MapSize(map)
+		local _, x, y = ME.HerbMap.Here()
+		local near, up = 0, 0
+		for _, s in ipairs(spots(map)) do
+			if math.sqrt(((s.x - x) * w) ^ 2 + ((s.y - y) * h) ^ 2) <= yards then
+				near = near + 1
+				if regrowLeft(map, s.key) == 0 then up = up + 1 end
+			end
+		end
+		f.head:SetText("|cff73ff80Gathering radar|r")
+		f.sub:SetText(("%d herb spots within %d yd (%d not picked lately)%s"):format(near, yards + 0.5, up, bags))
+	end
+end
+
+function Overlay:ApplySettings() self:Refresh() end
+
+function Overlay:OnLogin()
+	ME:Listen("HERB_LOOTED", onPick)
+	C_Timer.NewTicker(0.5, function() Overlay:Refresh() end)
+	ME:On("PLAYER_REGEN_DISABLED", function() Overlay:Refresh() end)
+	ME:On("PLAYER_REGEN_ENABLED", function() Overlay:Refresh() end)
+end

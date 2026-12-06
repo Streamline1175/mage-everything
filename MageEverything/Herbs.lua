@@ -156,6 +156,14 @@ function Herbs.NodeInfo(id)
 	return nil
 end
 
+-- Every herb's item ID (node herbs, then the extras), for price scans.
+function Herbs.ItemIDs()
+	local out = {}
+	for _, n in ipairs(NODES) do out[#out + 1] = n[1] end
+	for _, n in ipairs(EXTRAS) do out[#out + 1] = n[1] end
+	return out
+end
+
 -- Item ID of a herb node by its (English or localised) name.
 function Herbs.NodeByName(name)
 	if type(name) ~= "string" then return nil end

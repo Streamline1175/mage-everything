@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.31.0"] = {
+		"Gathering overlay: a live map of the ground round you, drawn see-through over the game world while you follow a herb route (or any time with /mage overlay, as a gathering radar). It turns with you (or stays north up) and zooms to keep the next stop in view. It shows the loop as walked, the way ahead in bright green with chevrons flowing the way to go, each stop as its herb's icon (the next one large, pulsing, named, with the yards), a pointer at the rim when the next stop is off it, every herb spot near you (dimmed with the minutes left while a spot you picked regrows), the ring where a stop counts as passed, elite camps in red and the drops and stuck places you hit. A header under it gives the next stop with yards and time, loop, herbs picked, gold and gold per hour, time to your gold goal and free bag slots. While it shows, the route arrow and bar make way (an option). Size, zoom, opacity and each layer are options; key bindings toggle and zoom it.",
+		"Herb prices from the auction house: open the auction house and a panel beside it scans every herb's lowest price in one click. Herb routes, Where to farm and loot values use those prices ahead of TSM's for 12 hours (an option). The panel also has a Reload button: the TSM desktop app keeps downloading prices, but the game hands them to addons only at login or a reload.",
+	},
 	["1.30.1"] = {
 		"Herb routes: a stop now counts once you are within 100 yd (was 45; an option, 20-200), since herbs that are up show on the minimap well before you get there. If you had kept 45, it moves to 100.",
 		"The herb route arrow is redrawn: a bevelled arrow in a compass ring over a soft dark disc, turning smoothly, green when you head at the stop through gold to red behind you, with the distance, the time and the herb's icon under it. Drag it anywhere to move it (no unlocking), turn the mouse wheel over it to resize it; click still skips a stop and right-click stops the route.",

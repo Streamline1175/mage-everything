@@ -25,4 +25,13 @@
 	<Binding name="MAGEEVERYTHING_BAGSFULL" category="ADDONS">
 		MageEverything_Bind("bagsfull")
 	</Binding>
+	<Binding name="MAGEEVERYTHING_OVERLAY" category="ADDONS">
+		MageEverything_Bind("overlay")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_OVERLAYIN" category="ADDONS">
+		MageEverything_Bind("overlayin")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_OVERLAYOUT" category="ADDONS">
+		MageEverything_Bind("overlayout")
+	</Binding>
 </Bindings>

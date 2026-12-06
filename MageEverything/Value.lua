@@ -88,6 +88,9 @@ function Value:Auction(link, info)
 	local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or (type(link) == "number" and link)
 	local mine = id and ME.db and ME.db.loot and ME.db.loot.prices and ME.db.loot.prices[id]
 	if mine then return mine, "your price" end
+	-- A fresh auction house scan (herbs, HerbPrices.lua) is the latest price there is.
+	local scanned = id and ME.HerbPrices and ME.HerbPrices:Get(id)
+	if scanned then Value.lastSource = "scan" return scanned, "auction scan" end
 	local v, similar = tsmPrice(link)
 	if v then Value.lastSource = "TSM" return v, similar and "TSM, similar item" or "TSM" end
 	v = auctionatorPrice(link)
@@ -190,9 +193,9 @@ end
 
 -- Best price of one item by its ID (auction if any and higher, or vendor).
 function Value:BestByID(id)
-	local auction
+	local auction = ME.HerbPrices and ME.HerbPrices:Get(id)
 	local api = G("TSM_API")
-	if type(api) == "table" and api.GetCustomPriceValue then
+	if not auction and type(api) == "table" and api.GetCustomPriceValue then
 		for _, source in ipairs(TSM_SOURCES) do
 			local ok, v = pcall(api.GetCustomPriceValue, source, "i:" .. id)
 			if ok and type(v) == "number" and v > 0 then auction = v break end

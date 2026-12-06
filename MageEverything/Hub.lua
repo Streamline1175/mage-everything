@@ -23,6 +23,7 @@ local function entries()
 		{ "Interface\\Icons\\Spell_Arcane_PortalDalaran", "Portals and teleports", function() ME.Portals:Toggle() end, "Left-click teleports, right-click opens a portal" },
 		{ "Interface\\Icons\\INV_Misc_Flower_02", "Herbalism tracker", function() ME.Herbs:Toggle() end, "Skill, next herb and every node" },
 		{ "Interface\\Icons\\INV_Misc_Map_01", "Herb routes", function() ME.Routes:Toggle() end, "Best herbs in this zone and a farming loop" },
+		{ "Interface\\Icons\\INV_Misc_Spyglass_02", "Gathering overlay", function() ME.Overlay:Toggle() end, "A live map of the herbs round you over the game world" },
 		{ "Interface\\Icons\\INV_Misc_Flower_04", "Where to farm herbs", function() ME.Routes:ToggleFarm() end, "Every zone's best loop for your level, best gold per hour first" },
 		{ "Interface\\Icons\\INV_Misc_Note_01", "Session log", function() ME.Session:Show() end, "Everything since login, ready to copy" },
 		{ "Interface\\Icons\\INV_Misc_Map_01", "Arrow: nearest herb", function() ME.HerbMap:WaypointNearest() end,
@@ -205,10 +206,16 @@ function MageEverything_Bind(what)
 	elseif what == "portals" then ME.Portals:Toggle()
 	elseif what == "herbs" then ME.Herbs:Toggle()
 	elseif what == "lock" then ME:SetLocked(not ME.db.locked)
+	elseif what == "overlay" then ME.Overlay:Toggle()
+	elseif what == "overlayin" then ME.Overlay:Zoom(-40)
+	elseif what == "overlayout" then ME.Overlay:Zoom(40)
 	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end end
 end
 
 BINDING_NAME_MAGEEVERYTHING_MENU = "Quick menu"
+BINDING_NAME_MAGEEVERYTHING_OVERLAY = "Gathering overlay"
+BINDING_NAME_MAGEEVERYTHING_OVERLAYIN = "Gathering overlay: zoom in"
+BINDING_NAME_MAGEEVERYTHING_OVERLAYOUT = "Gathering overlay: zoom out"
 BINDING_NAME_MAGEEVERYTHING_OPTIONS = "Options"
 BINDING_NAME_MAGEEVERYTHING_LOOT = "Loot and gold window"
 BINDING_NAME_MAGEEVERYTHING_PLATES = "Nameplate editor"
