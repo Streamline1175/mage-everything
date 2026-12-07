@@ -24,6 +24,7 @@ local FX = ME.FX
 
 local function G(name) return rawget(_G, name) end
 local function db() return ME.db.overlay end
+local Live -- ME.LiveNodes, set at login
 local function rdb() return ME.db.routes end
 local MEDIA = "Interface\\AddOns\\MageEverything\\Media\\"
 
@@ -118,10 +119,13 @@ local function onPick(id)
 end
 
 -- Seconds until a picked spot has likely grown back (0: may be up).
+-- Found empty by the live detection counts the same as picked.
 local function regrowLeft(map, key)
+	local L = ME.LiveNodes
+	local e = L and L:EmptyLeft(map, key) or 0
 	local t = ME.root.picked and ME.root.picked[map] and ME.root.picked[map][key]
-	if not t then return 0 end
-	return math.max(0, t + (rdb().respawnMinutes or 5) * 60 - time())
+	if not t then return e end
+	return math.max(e, t + (rdb().respawnMinutes or 5) * 60 - time())
 end
 Overlay.RegrowLeft = regrowLeft
 
@@ -252,6 +256,12 @@ function Overlay:Draw(dt)
 	local want = d.yards or 220
 	if d.autoZoom ~= false and follow and follow.dist then
 		want = math.max(120, math.min(450, follow.dist * 1.25 + 30))
+	end
+	-- A herb up in front of you: zoom in on it.
+	local up = d.autoZoom ~= false and Live and Live:Chase(map)
+	if up then
+		local cd = math.sqrt(((up.x - x) * w) ^ 2 + ((up.y - y) * h) ^ 2)
+		want = math.max(50, math.min(120, cd * 2.5 + 20))
 	end
 	zoom = (zoom or want) + (want - (zoom or want)) * math.min(1, (dt or 0.03) * 2.5)
 	local yards = zoom
@@ -411,18 +421,25 @@ function Overlay:Draw(dt)
 				if inView(px, py, 4) then
 					shown = shown + 1
 					local left = regrowLeft(map, s.key)
+					if Live and Live:UpAgo(map, s.key) then
+						tex("halo", MEDIA .. "ArrowRing", 16, px, py, 0.4, 1, 0.5, 0.9)
+						left = -1
+					end
 					local dot = take("dot")
 					dot:SetTexture(MEDIA .. "ArrowDisc")
 					dot:SetSize(left > 0 and 5 or 7, left > 0 and 5 or 7)
 					dot:ClearAllPoints()
 					dot:SetPoint("CENTER", canvas, "CENTER", px, py)
 					dot:SetRotation(0)
-					if left > 0 then dot:SetVertexColor(0.5, 0.5, 0.5, 0.55) else dot:SetVertexColor(s.r, s.g, s.b, 0.75) end
+					if left > 0 then dot:SetVertexColor(0.5, 0.5, 0.5, 0.55)
+					elseif left < 0 then dot:SetVertexColor(0.45, 1, 0.55, 1)
+					else dot:SetVertexColor(s.r, s.g, s.b, 0.75) end
 				end
 			end
 		end
 	end
 	-- Stops: their herbs' icons; the next one large, pulsing, named.
+	local chasing = Live and Live:Chase(map)
 	if route then
 		local pulse = 0.5 + 0.5 * math.sin(GetTime() * 4)
 		for i, s in ipairs(route) do
@@ -431,12 +448,15 @@ function Overlay:Draw(dt)
 				local isNext = s == nextStop
 				if inView(px, py, isNext and 14 or 8) then
 					local left = regrowLeft(map, spotKey(s))
+					local upAgo = Live and Live:UpAgo(map, spotKey(s))
+					if upAgo then left = 0 end
 					local sz = isNext and 24 or 15
 					local icon = tex("icon", R_.StopIcon(s), sz, px, py, 1, 1, 1, left > 0 and 0.45 or 1)
 					icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 					icon:SetDesaturated(left > 0)
 					local hr, hg, hb = 1, 0.82, 0.25
 					if isNext then hr, hg, hb = 0.45, 1, 0.6 end
+					if upAgo then hr, hg, hb = 0.3, 1, 0.4 end
 					tex("halo", MEDIA .. "ArrowRing", sz + (isNext and (8 + pulse * 6) or 6), px, py, hr, hg, hb, isNext and (0.55 + 0.4 * pulse) or 0.7)
 					if isNext and d.labels ~= false then
 						local t = text(11)
@@ -444,6 +464,12 @@ function Overlay:Draw(dt)
 						t:SetTextColor(0.55, 1, 0.65)
 						t:ClearAllPoints()
 						t:SetPoint("TOP", canvas, "CENTER", px, py - sz / 2 - 6)
+					elseif upAgo and d.labels ~= false and not (chasing and chasing.key == spotKey(s)) then
+						local t = text(10)
+						t:SetText("UP")
+						t:SetTextColor(0.4, 1, 0.5)
+						t:ClearAllPoints()
+						t:SetPoint("TOP", canvas, "CENTER", px, py - sz / 2 - 2)
 					elseif left > 0 and d.labels ~= false then
 						local t = text(9)
 						t:SetText(("%dm"):format(math.ceil(left / 60)))
@@ -465,6 +491,30 @@ function Overlay:Draw(dt)
 			end
 		end
 	end
+	-- A herb the game marks in front of you: up, go and pick it.
+	local c = Live and Live:Chase(map)
+	if c then
+		local px, py = proj(c)
+		local pulse = 0.5 + 0.5 * math.sin(GetTime() * 6)
+		line("shade", 0, 0, px, py, 7, 0, 0, 0, 0.4)
+		line("ahead", 0, 0, px, py, 4, 0.3, 1, 0.4, 1)
+		if inView(px, py, 10) then
+			tex("halo", MEDIA .. "ArrowRing", 30 + pulse * 12, px, py, 0.3, 1, 0.4, 0.6 + 0.4 * pulse)
+			local _, _, icon = ME.Herbs.NodeInfo(c.id or 0)
+			if icon then
+				local t = tex("icon", icon, 22, px, py, 1, 1, 1, 1)
+				t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+				t:SetDesaturated(false)
+			end
+			if d.labels ~= false then
+				local t = text(12)
+				t:SetText("UP  " .. tostring(c.name))
+				t:SetTextColor(0.4, 1, 0.5)
+				t:ClearAllPoints()
+				t:SetPoint("BOTTOM", canvas, "CENTER", px, py + 18)
+			end
+		end
+	end
 	-- You.
 	tex("me", MEDIA .. "ArrowShadow", 24, 0, 0, 0, 0, 0, 0.7, rot and 0 or (facing or 0))
 	tex("me", MEDIA .. "ArrowFill", 20, 0, 0, 1, 1, 1, 1, rot and 0 or (facing or 0))
@@ -482,7 +532,14 @@ function Overlay:Header(follow, map, yards)
 	if follow then
 		local s = follow.route[follow.idx]
 		local speed = ME.Routes:Speed()
-		f.head:SetText(("|cff73ff80Next:|r %s  -  %d yd  -  %s"):format(ME.Routes.StopName(s), (follow.dist or 0) + 0.5, clock((follow.dist or 0) / speed)))
+		local c = Live and Live:Chase(map)
+		if c then
+			local _, x, y = ME.HerbMap.Here()
+			local w, h = ME.HerbMap.MapSize(map)
+			f.head:SetText(("|cff59ff73UP:|r %s  -  %d yd  -  go and pick it"):format(tostring(c.name), math.sqrt(((c.x - x) * w) ^ 2 + ((c.y - y) * h) ^ 2) + 0.5))
+		else
+			f.head:SetText(("|cff73ff80Next:|r %s  -  %d yd  -  %s"):format(ME.Routes.StopName(s), (follow.dist or 0) + 0.5, clock((follow.dist or 0) / speed)))
+		end
 		local mins = math.max(1 / 60, (GetTime() - follow.started) / 60)
 		local rate = follow.earned / mins * 60
 		local goal = (tonumber(rdb().goldGoal) or 0) * 10000
@@ -491,7 +548,12 @@ function Overlay:Header(follow, map, yards)
 			local have = (G("GetMoney") and tonumber(ME.Plain(GetMoney()))) or 0
 			if have < goal then eta = ("  -  goal in %s"):format(clock((goal - have) / rate * 3600)) else eta = "  -  |cff73ff80goal reached|r" end
 		end
-		f.sub:SetText(("Stop %d/%d  -  loop %d  -  %d picked  -  %s (%s/h)%s%s"):format(follow.idx, #follow.route, follow.loops + 1, follow.found,
+		local seen = ""
+		if Live and Live:On() and Live:Proven() then
+			local st = Live:Status()
+			seen = ("  -  %d up, %d empty"):format(st.herbs, st.empties)
+		end
+		f.sub:SetText(("Stop %d/%d  -  loop %d  -  %d picked%s  -  %s (%s/h)%s%s"):format(follow.idx, #follow.route, follow.loops + 1, follow.found, seen,
 			money(follow.earned), money(rate), eta, bags))
 	else
 		local w, h = ME.HerbMap.MapSize(map)
@@ -511,6 +573,7 @@ end
 function Overlay:ApplySettings() self:Refresh() end
 
 function Overlay:OnLogin()
+	Live = ME.LiveNodes
 	ME:Listen("HERB_LOOTED", onPick)
 	C_Timer.NewTicker(0.5, function() Overlay:Refresh() end)
 	ME:On("PLAYER_REGEN_DISABLED", function() Overlay:Refresh() end)

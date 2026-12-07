@@ -59,7 +59,7 @@ end
 -- Interact Key with it), and puts your previous settings back when off.
 ---------------------------------------------------------------------------
 local NODE_CVARS = { "softTargetInteract", "SoftTargetIconGameObject", "SoftTargetIconInteract",
-	"SoftTargetLowPriorityIcons", "SoftTargetInteractRange" }
+	"SoftTargetLowPriorityIcons", "SoftTargetInteractRange", "SoftTargetInteractArc" }
 
 local function getCVar(name)
 	local get = (C_CVar and C_CVar.GetCVar) or GetCVar
@@ -90,6 +90,8 @@ function QoL:ApplyNodeIcons()
 		setCVar("SoftTargetIconInteract", 1)
 		setCVar("SoftTargetLowPriorityIcons", 1)
 		setCVar("SoftTargetInteractRange", db.nodeRange or 20)
+		-- Live herb detection: herbs beside the path are marked too, not only straight ahead.
+		if ME.db.routes.liveNodes ~= false then setCVar("SoftTargetInteractArc", 2) end
 	elseif db.savedNodeCVars then
 		for name, value in pairs(db.savedNodeCVars) do
 			if value ~= nil then setCVar(name, value) end

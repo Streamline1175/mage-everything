@@ -1117,6 +1117,105 @@ add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group =
 		e.wait(1)
 	end })
 
+add({ key = "livenodes", name = "Live herb detection", group = "Gathering",
+	desc = "On a herb run, the herb the game marks in front of you shows as UP on the overlay and the arrow leads to it; a spot you pass with nothing marked counts as empty, regrows, and the route skips it.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R, O, L = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.Overlay, SIMAPI.ns.LiveNodes
+		local map = W.zone.mapID or 1424
+		local herbs = { 3818, 3821, 3358, 3357 }
+		local seed = 11
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local list = {}
+		for i = 1, 40 do list[#list + 1] = { x = 0.3 + rnd() * 0.4, y = 0.3 + rnd() * 0.4, n = 2, ids = { [herbs[i % #herbs + 1]] = 2 } } end
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[map] = list
+		rawset(_G, "GatherMate2HerbDB", nil)
+		W.cvars.SoftTargetInteractRange = "20"
+		ME.root.live, ME.root.liveUp, ME.root.liveEmpty, ME.root.liveSeen, ME.root.picked = nil, nil, nil, nil, nil
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Start()
+		R:Toggle()
+		e.wait(0.8)
+		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		e.expect(ov and ov:IsShown(), "The overlay shows on the herb run")
+		local w, h = ME.HerbMap.MapSize(map)
+		local function nameOf(id) return (ME.Herbs.NodeInfo(id)) end
+		local function bestId(stop) local b, bp for id, p in pairs(stop.probs) do if not bp or p > bp then b, bp = id, p end end return b end
+		local function upLabel()
+			local all = {}
+			for _, t in ipairs({ ov.canvas:GetRegions() }) do
+				if t:GetObjectType() == "FontString" and t:IsShown() and (t:GetText() or ""):find("^UP") then all[#all + 1] = t:GetText() end
+			end
+			return table.concat(all, " | ")
+		end
+		-- Ride up to the next stop: its herb is up, and the game marks it.
+		local idx, stop = R:Current()
+		local id = bestId(stop)
+		P.mapX, P.mapY = stop.x, stop.y - 14 / h
+		P.facing = math.pi
+		e.wait(0.5)
+		local node = W.addUnit({ name = nameOf(id), kind = "node", node = "herb", herb = id, hostile = false, dist = 14, angle = 0 })
+		node.reaction = 5
+		W.setToken("softinteract", node.guid)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, node.guid)
+		e.wait(0.6)
+		local c = L:Chase(map)
+		e.expect(c ~= nil and c.key == L.Key(stop.x, stop.y), "The marked herb is matched to its spot")
+		e.expect(L:Proven() and e.chatHas("Live herb detection works here"), "It says live detection works here")
+		e.expect((upLabel() or ""):find(nameOf(id), 1, true) ~= nil, "The overlay marks it UP, with its name")
+		e.expect((ov.head:GetText() or ""):find("UP:") ~= nil, "The overlay's header says go and pick it")
+		-- With the overlay off, the arrow leads to it.
+		ME.db.overlay.replaceHud = false
+		R:RefreshHUD()
+		e.wait(0.4)
+		local arw = rawget(_G, "MageEverythingRouteArrow")
+		e.expect(arw and arw:IsShown() and (arw.dist:GetText() or ""):find("UP") ~= nil, "The arrow leads to the herb that is up")
+		ME.db.overlay.replaceHud = true
+		R:RefreshHUD()
+		-- Picked: it regrows, and the arrow is back on the route.
+		SC.gather(node)
+		e.wait(2.5)
+		e.expect(L:Chase(map) == nil, "Once picked, nothing is chased")
+		e.expect(O.RegrowLeft(map, L.Key(stop.x, stop.y)) > 200, "The picked spot regrows")
+		-- The next stop: nothing there. Passing close in front of it marks it empty.
+		local idx2, stop2 = R:Current()
+		e.expect(idx2 ~= idx, "On to the next stop")
+		P.mapX, P.mapY = stop2.x, stop2.y - 8 / h
+		P.facing = math.pi
+		e.wait(1.5)
+		local k2 = L.Key(stop2.x, stop2.y)
+		e.expect(L:EmptyLeft(map, k2) > 200, "A spot passed close with nothing marked counts as empty")
+		local idx3 = R:Current()
+		e.expect(idx3 ~= idx2, "The route goes on past the empty stop")
+		local seen = ME.root.liveSeen[map][k2]
+		e.expect(seen and seen.empty == 1, "The spot remembers it was empty")
+		-- A stop still regrowing is skipped.
+		local n = #R.FollowState().route
+		local after = R.FollowState().route[idx3 % n + 1]
+		ME.root.liveEmpty[map][L.Key(after.x, after.y)] = time()
+		R:Skip()
+		local idx4 = R:Current()
+		e.expect(idx4 == (idx3 + 1) % n + 1, "A stop still regrowing is skipped (" .. idx3 .. " -> " .. idx4 .. ")")
+		-- Ends with a herb up ahead, for the picture.
+		local _, stop5 = R:Current()
+		local id5 = bestId(stop5)
+		P.mapX, P.mapY = stop5.x - 11 / w, stop5.y - 15 / h
+		P.facing = math.atan2(-11, -15)
+		e.wait(0.6)
+		local node5 = W.addUnit({ name = nameOf(id5), kind = "node", node = "herb", herb = id5, hostile = false, dist = 18, angle = 0 })
+		W.setToken("softinteract", node5.guid)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, node5.guid)
+		P.mapX, P.mapY = stop5.x - 7 / w, stop5.y - 9 / h
+		e.wait(2)
+		e.expect(L:Chase(map) ~= nil, "The next herb up is led to")
+		e.expect(L:Status().herbs == 2, "Each herb up counts once (" .. L:Status().herbs .. ")")
+	end })
+
 add({ key = "routesdense", name = "Herb route in a crowded zone", group = "Gathering",
 	desc = "680 herb spots across the zone (like Stranglethorn with GatherMate2_Data): the loop covers the best area for a 15-minute run, and cheap herbs are left out.",
 	zone = { "Hillsbrad Foothills", "Darrow Hill" },

@@ -280,6 +280,12 @@ local function define()
 	check(db.routes, "learnGround", "Herb routes: remember where I drop off ledges or get stuck",
 		"While you follow a route: a fall of more than a second, or moving for 10 s without getting closer, is kept for that zone, and routes there go round it from then on.")
 	button("Forget the drops and stuck places", "Clears the ledges and stuck places remembered on herb routes, in every zone.", function() ME.Terrain:Forget() ME:Print("Drops and stuck places forgotten.") end)
+	check(db.routes, "liveNodes", "Herb routes: live herb detection (spots up or empty as you pass)",
+		"Uses the herb the game marks in front of you (the herb icon option above): a marked herb shows as UP on the overlay and the arrow leads to it; "
+		.. "a known spot close in front of you with nothing marked counts as empty and regrowing. Spots learn how often they are up, and routes weigh them by it. "
+		.. "Needs 'Show an icon over herbs and ore' (or the game's Interact Key) on; switches itself off if the game never marks a herb you pick.")
+	check(db.routes, "skipRegrowing", "Herb routes: skip stops still regrowing",
+		"A stop you picked, or found empty, within the regrow time is passed over and the arrow goes on to the next.")
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn. Drag it to move it, mouse wheel to resize; click to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
@@ -1013,6 +1019,14 @@ function Options:Diagnose(quiet)
 		end
 		p("  interact settings:", ME.QoL:NodeCVarReport(),
 			"| node marked now:", yn(ME.Bool(ME.Try(UnitIsGameObject, "softinteract"))))
+	end
+	if ME.LiveNodes then
+		local st = ME.LiveNodes:Status()
+		local now = st.marked == nil and "nothing" or (st.marked == false and "an object, not a herb") or (st.marked == true and "a herb (name hidden)") or (ME.Herbs.NodeInfo(st.marked) or "a herb")
+		p(("  live herb detection: %s, works here: %s, range %d yd | this session %d herbs up, %d spots empty (all time %d / %d) | marked now: %s%s"):format(
+			st.on and "on" or "off", st.proven and "yes" or "not shown yet", st.range, st.herbs, st.empties, st.allHerbs, st.allEmpties, now,
+			st.off and (" | switched off: " .. st.off) or ""))
+		if st.on and st.keyOff then p("  |cffff5555live herb detection cannot work while the game's Interact Key is off (/mage herbicons).|r") end
 	end
 	do
 		local get = (C_CVar and C_CVar.GetCVar) or GetCVar

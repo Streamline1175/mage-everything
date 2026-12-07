@@ -637,15 +637,20 @@ function Routes:SawUnit(unit)
 end
 
 -- The spots worth something for a set of herbs (id -> true), with their value.
+-- Spots the live detection found up more often than most count for more,
+-- spots mostly found empty for less.
 local function valued(z, set)
 	local spots = {}
 	z.unsafeSpots = 0
+	local f = Routes:Active(z.map)
+	local L = ME.LiveNodes
 	for _, s in ipairs(z.spots) do
 		local ev, pp = spotValue(z, s, set)
 		if ev > 0 and unsafe(z, threatAt(z.grid, s.px, s.py)) then
 			z.unsafeSpots = z.unsafeSpots + 1
 		elseif ev > 0 then
-			spots[#spots + 1] = { x = s.x, y = s.y, px = s.px, py = s.py, probs = s.probs, ev = ev, pp = pp }
+			local k = L and L:Factor(z.map, s.x, s.y, f) or 1
+			spots[#spots + 1] = { x = s.x, y = s.y, px = s.px, py = s.py, probs = s.probs, ev = ev * k, pp = pp * k, live = k ~= 1 and k or nil }
 		end
 	end
 	return spots
@@ -1099,6 +1104,14 @@ end
 
 -- On to the next stop; `passed` when you reached this one (it counts
 -- towards how often a spot has a herb up).
+-- A stop picked or found empty lately (still regrowing).
+local function regrowing(s)
+	if s.via or db().skipRegrowing == false then return false end
+	local O, L = ME.Overlay, ME.LiveNodes
+	if not (O and O.RegrowLeft and L) then return false end
+	return O.RegrowLeft(follow.map, L.Key(s.x, s.y)) > 45
+end
+local reroute
 local function advance(passed)
 	if passed and not follow.route[follow.idx].via then
 		follow.passed = follow.passed + 1
@@ -1106,10 +1119,21 @@ local function advance(passed)
 		c[follow.map] = c[follow.map] or { passed = 0, found = 0 }
 		c[follow.map].passed = c[follow.map].passed + 1
 	end
-	follow.idx = follow.idx % #follow.route + 1
+	local n = #follow.route
+	follow.idx = follow.idx % n + 1
 	if follow.idx == 1 then follow.loops = follow.loops + 1 end
+	-- Stops still regrowing are skipped (the way on is then worked out from you).
+	local skipped = 0
+	while skipped < n - 1 and regrowing(follow.route[follow.idx]) do
+		skipped = skipped + 1
+		follow.idx = follow.idx % n + 1
+		if follow.idx == 1 then follow.loops = follow.loops + 1 end
+	end
+	follow.skipped = (follow.skipped or 0) + skipped
 	follow.dist, follow.live, follow.wp, follow.ptsRef, follow.stuck, follow.stray = nil, nil, 1, nil, nil, nil
+	follow.direct = skipped > 0 or nil
 	pointAt(follow.idx)
+	if skipped > 0 and reroute then follow.rerouteAt = nil reroute() end
 end
 
 -- Steering along the walk: the corner to head for now (follow.wp) on the
@@ -1123,6 +1147,7 @@ local function yd(x1, y1, x2, y2)
 end
 local function curPts()
 	if follow.live then return follow.live end
+	if follow.direct then return nil end
 	local n = #follow.route
 	local leg = follow.legs and follow.legs[(follow.idx - 2) % n + 1]
 	return leg and leg.pts or nil
@@ -1214,6 +1239,7 @@ function Routes:Start()
 	ME:Print(("Herb route started: %d stops, about %s a loop. Follow the arrow; a stop counts once you are within %d yd (herbs that are up show on your minimap). Click the arrow to skip a stop, right-click to stop."):format(
 		herbStops(p.route), minutes(p.T), reach()))
 	if v and (v.safety == "risky" or v.safety == "unchecked") then ME:Print(self:SafetyText(p.z, v)) end
+	if ME.LiveNodes then ME.LiveNodes:RouteStarted() end
 	self:RefreshHUD()
 	self:Refresh()
 end
@@ -1221,7 +1247,9 @@ end
 function Routes:Stop()
 	if not follow then return end
 	local mins = (GetTime() - follow.started) / 60
-	ME:Print(("Herb route stopped: %d herbs picked in %d min (%s)."):format(follow.found, mins + 0.5, ME.Value.Money(follow.earned)))
+	local live = ""
+	if (follow.skipped or 0) > 0 then live = (" %d regrowing stops skipped."):format(follow.skipped) end
+	ME:Print(("Herb route stopped: %d herbs picked in %d min (%s).%s"):format(follow.found, mins + 0.5, ME.Value.Money(follow.earned), live))
 	follow = nil
 	self:RefreshHUD()
 	self:Refresh()
@@ -1252,7 +1280,7 @@ local function sayOnce(key, text, gap)
 	said[key] = now
 	ME:Print(text)
 end
-local function reroute()
+reroute = function()
 	local now = GetTime()
 	if follow.rerouteAt and now - follow.rerouteAt < 8 then return end
 	follow.rerouteAt = now
@@ -2596,7 +2624,10 @@ function Routes:UpdateArrow(elapsed)
 	local d, x, y = yardsTo(s)
 	local target, left
 	if d then target, left = aim(x, y) end
-	arrow.icon:SetTexture(stopIcon(s))
+	-- A herb the game marks in front of you: the arrow leads to it.
+	local c = d and ME.LiveNodes and ME.LiveNodes:Chase(follow.map)
+	if c then target, left = c, yd(x, y, c.x, c.y) end
+	arrow.icon:SetTexture((c and select(3, ME.Herbs.NodeInfo(c.id or 0))) or stopIcon(s))
 	arrow.what:SetText(("%d/%d  %s"):format(follow.idx, #follow.route, stopName(s)))
 	if not d then
 		arrow.fill:Hide() arrow.rim:Hide() arrow.shadow:Hide()
@@ -2629,7 +2660,10 @@ function Routes:UpdateArrow(elapsed)
 	arrow.fill:SetVertexColor(r, g, b, 1)
 	arrow.ring:SetVertexColor(r, g, b, 0.55)
 	local speed = self:Speed()
-	if d <= reach() then
+	if c then
+		arrow.dist:SetText(("|cff59ff73UP|r  %d yd"):format(left + 0.5))
+		arrow.what:SetText(("%s is up: go and pick it"):format(tostring(c.name)))
+	elseif d <= reach() then
 		arrow.dist:SetText("In view")
 		arrow.what:SetText(("%d/%d  %s: check your minimap"):format(follow.idx, #follow.route, stopName(s)))
 	else
@@ -2878,6 +2912,19 @@ function Routes:OnLogin()
 	d.skip = d.skip or {}
 	d.take = d.take or {}
 	ME:Listen("HERB_LOOTED", onHerb)
+	-- Live herb detection: the stop you head for found empty, on you go;
+	-- a herb up, the arrow and bar show it.
+	ME:Listen("HERB_EMPTY", function(map, k)
+		if not follow or follow.map ~= map then return end
+		local s = follow.route[follow.idx]
+		if not s.via and ME.LiveNodes.Key(s.x, s.y) == k then
+			advance(true)
+			local m, x, y = ME.HerbMap.Here()
+			if m == follow.map then syncWp(x, y) end
+		end
+		Routes:RefreshHUD()
+	end)
+	ME:Listen("HERB_SEEN", function() if follow then Routes:RefreshHUD() end end)
 	C_Timer.NewTicker(0.25, followTick)
 	C_Timer.NewTicker(0.1, liveTick)
 	-- Elites on nameplates: remembered so loops keep away from them.
