@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.32.1"] = {
+		"Gathering overlay: a new clean look, now the default. The next stop and its herb are large, the following stops (3, an option) show their icons and legs, and the rest of the loop is a faint thread with small dots instead of an icon and ring at every stop. Drops and stuck places show only close to you, herb spots off the route only when found up, only North is lettered, and it zooms in closer (to 300 yd at most). The header's second line is shorter: stop, picks, up/empty, gold per hour, and bag slots only when 5 or fewer are left. The old look is 'Detailed' in /mage options.",
+	},
 	["1.32.0"] = {
 		"Live herb detection on herb routes: the herb the game marks in front of you (the herb icon option, the game's soft interact target, within its interact range of about 20 yd) is matched to its spot and shows as UP on the gathering overlay, which zooms in on it. The overlay's header and the route arrow lead to it until you pick it or leave it behind. A known spot close in front of you with nothing marked counts as empty: it regrows (dimmed, with the minutes left) like a spot you picked, and if it was your next stop the route goes on.",
 		"Herb routes skip stops that are still regrowing (picked by you or found empty within the regrow time; an option), and the way on is worked out from where you stand.",

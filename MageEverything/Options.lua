@@ -240,6 +240,9 @@ local function define()
 	head("Gathering overlay")
 	check(db.overlay, "enabled", "Gathering overlay while I follow a herb route",
 		"A live map round you over the game world: the loop as walked, chevrons along the way to go, herb icons at the stops, every herb spot near you (dimmed while it regrows), danger in red and a header with gold per hour. /mage overlay shows it any time as a gathering radar.")
+	dropdown(db.overlay, "style", "Gathering overlay: look", { "Clean (the next few stops, the rest faint)", "Detailed (the whole loop, every spot)" },
+		"Clean shows the next stops as icons with their legs, the rest of the loop as a faint thread and dots, drops and stuck places only near you, spots off the route only when found up, and a short header.")
+	slider(db.overlay, "aheadStops", "Gathering overlay: stops shown in full ahead (clean look)", nil, 1, 8, 1, "%d")
 	check(db.overlay, "replaceHud", "Gathering overlay: hide the route arrow and route bar while it shows", "It shows the way ahead and the run's numbers itself.")
 	check(db.overlay, "rotate", "Gathering overlay: turn with me (off: north up)", nil)
 	check(db.overlay, "autoZoom", "Gathering overlay: zoom to keep the next stop in view", "Off: the zoom below (or /mage overlay + and -).")

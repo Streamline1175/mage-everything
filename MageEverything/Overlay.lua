@@ -240,6 +240,7 @@ function Overlay:Draw(dt)
 	local map, x, y = ME.HerbMap.Here()
 	if not map then f:Hide() return end
 	local d = db()
+	local clean = d.style ~= 2 -- 1: clean (default), 2: detailed
 	local R_ = ME.Routes
 	local follow = R_.FollowState()
 	if follow and follow.map ~= map then follow = nil end
@@ -255,7 +256,11 @@ function Overlay:Draw(dt)
 	-- Zoom: the next stop kept in view (auto), within 120-450 yd.
 	local want = d.yards or 220
 	if d.autoZoom ~= false and follow and follow.dist then
-		want = math.max(120, math.min(450, follow.dist * 1.25 + 30))
+		if clean then
+			want = math.max(100, math.min(300, follow.dist * 1.15 + 25))
+		else
+			want = math.max(120, math.min(450, follow.dist * 1.25 + 30))
+		end
 	end
 	-- A herb up in front of you: zoom in on it.
 	local up = d.autoZoom ~= false and Live and Live:Chase(map)
@@ -312,7 +317,7 @@ function Overlay:Draw(dt)
 	-- A thin rim.
 	circle("ring", R - 1, 1, 0.75, 0.9, 1, 0.3)
 	-- Compass letters at the rim.
-	for _, c in ipairs({ { "N", 0, 1 }, { "E", 1, 0 }, { "S", 0, -1 }, { "W", -1, 0 } }) do
+	for _, c in ipairs(clean and { { "N", 0, 1 } } or { { "N", 0, 1 }, { "E", 1, 0 }, { "S", 0, -1 }, { "W", -1, 0 } }) do
 		local e, n = c[2], c[3]
 		local px, py = (e * cf + n * sf) * (R - 12), (-e * sf + n * cf) * (R - 12)
 		local t = text(c[1] == "N" and 12 or 10)
@@ -323,7 +328,7 @@ function Overlay:Draw(dt)
 	end
 	-- The ring inside which a stop counts as passed.
 	local reach = R_.Reach()
-	if reach * k < R - 4 then circle("ring", reach * k, 1, 0.55, 1, 0.65, 0.35, true) end
+	if reach * k < R - 4 then circle("ring", reach * k, 1, 0.55, 1, 0.65, clean and 0.18 or 0.35, true) end
 	-- Danger: elite camps and mobs well above you; drops and stuck places.
 	local plan = R_.plan
 	local z = plan and plan.z
@@ -346,17 +351,27 @@ function Overlay:Draw(dt)
 		for kind, list in pairs({ drop = gnd.drops, stuck = gnd.stuck }) do
 			for _, m in ipairs(list) do
 				local px, py = proj(m)
-				if inView(px, py, 6) then
+				-- Clean: only the ones close to you, small.
+				local near = not clean or (px * px + py * py) <= (70 * k) ^ 2
+				if near and inView(px, py, 6) then
 					local r, g, b = 1, 0.25, 0.2
 					if kind == "stuck" then r, g, b = 1, 0.6, 0.15 end
-					line("mark", px - 5, py - 5, px + 5, py + 5, 2, r, g, b, 0.9)
-					line("mark", px - 5, py + 5, px + 5, py - 5, 2, r, g, b, 0.9)
+					local m_, th, a = 5, 2, 0.9
+					if clean then m_, th, a = 3, 1.5, 0.65 end
+					line("mark", px - m_, py - m_, px + m_, py + m_, th, r, g, b, a)
+					line("mark", px - m_, py + m_, px + m_, py - m_, th, r, g, b, a)
 				end
 			end
 		end
 	end
-	-- The loop as walked.
+	-- The loop as walked. Clean: the next few stops' legs clear, the rest
+	-- of the loop a faint thread.
 	local route, legs = R_:ShownLegs()
+	local A = math.max(1, d.aheadStops or 3)
+	local function stepsAhead(i)
+		if not (follow and route) then return 0 end
+		return (i - follow.idx) % #route
+	end
 	if route and #route >= 2 then
 		local n = #route
 		local nextIdx = follow and follow.idx
@@ -364,11 +379,16 @@ function Overlay:Draw(dt)
 			local poly = R_.LegPoly(route, legs, i)
 			local into = nextIdx and i % n + 1 == nextIdx
 			if not into then
+				local faint = clean and follow and stepsAhead(i) >= A - 1
 				for j = 1, #poly - 1 do
 					local ax, ay = proj(poly[j])
 					local bx, by = proj(poly[j + 1])
-					line("shade", ax, ay, bx, by, 4, 0, 0, 0, 0.3)
-					line("route", ax, ay, bx, by, 2, 1, 0.82, 0.25, 0.6)
+					if faint then
+						line("route", ax, ay, bx, by, 1, 1, 0.82, 0.25, 0.14)
+					else
+						line("shade", ax, ay, bx, by, 4, 0, 0, 0, 0.3)
+						line("route", ax, ay, bx, by, 2, 1, 0.82, 0.25, 0.6)
+					end
 				end
 			end
 		end
@@ -416,7 +436,9 @@ function Overlay:Draw(dt)
 	if d.spots ~= false then
 		local shown = 0
 		for _, s in ipairs(spots(map)) do
-			if not onRoute[s.key] and shown < 250 then
+			-- Clean, on a route: only spots found up (the radar shows them all).
+			local skip = clean and follow and not (Live and Live:UpAgo(map, s.key))
+			if not onRoute[s.key] and shown < 250 and not skip then
 				local px, py = proj(s)
 				if inView(px, py, 4) then
 					shown = shown + 1
@@ -450,14 +472,25 @@ function Overlay:Draw(dt)
 					local left = regrowLeft(map, spotKey(s))
 					local upAgo = Live and Live:UpAgo(map, spotKey(s))
 					if upAgo then left = 0 end
-					local sz = isNext and 24 or 15
+					-- Clean: stops beyond the next few are small dots.
+					local far = clean and follow and not isNext and not upAgo and stepsAhead(i) >= A
+					if far then
+						local dot = take("dot")
+						dot:SetTexture(MEDIA .. "ArrowDisc")
+						dot:SetSize(left > 0 and 4 or 6, left > 0 and 4 or 6)
+						dot:ClearAllPoints()
+						dot:SetPoint("CENTER", canvas, "CENTER", px, py)
+						dot:SetRotation(0)
+						if left > 0 then dot:SetVertexColor(0.5, 0.5, 0.5, 0.4) else dot:SetVertexColor(1, 0.82, 0.25, 0.45) end
+					else
+					local sz = isNext and 24 or (clean and 14 or 15)
 					local icon = tex("icon", R_.StopIcon(s), sz, px, py, 1, 1, 1, left > 0 and 0.45 or 1)
 					icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 					icon:SetDesaturated(left > 0)
 					local hr, hg, hb = 1, 0.82, 0.25
 					if isNext then hr, hg, hb = 0.45, 1, 0.6 end
 					if upAgo then hr, hg, hb = 0.3, 1, 0.4 end
-					tex("halo", MEDIA .. "ArrowRing", sz + (isNext and (8 + pulse * 6) or 6), px, py, hr, hg, hb, isNext and (0.55 + 0.4 * pulse) or 0.7)
+					tex("halo", MEDIA .. "ArrowRing", sz + (isNext and (8 + pulse * 6) or 6), px, py, hr, hg, hb, isNext and (0.55 + 0.4 * pulse) or (clean and not upAgo and 0.35 or 0.7))
 					if isNext and d.labels ~= false then
 						local t = text(11)
 						t:SetText(("%s  |cffffffff%d yd|r"):format(R_.StopName(s), (follow.dist or 0) + 0.5))
@@ -476,6 +509,7 @@ function Overlay:Draw(dt)
 						t:SetTextColor(0.8, 0.8, 0.8)
 						t:ClearAllPoints()
 						t:SetPoint("TOP", canvas, "CENTER", px, py - sz / 2 - 2)
+					end
 					end
 				elseif isNext then
 					-- Off the overlay: a pointer at the rim, with the yards.
@@ -551,10 +585,17 @@ function Overlay:Header(follow, map, yards)
 		local seen = ""
 		if Live and Live:On() and Live:Proven() then
 			local st = Live:Status()
-			seen = ("  -  %d up, %d empty"):format(st.herbs, st.empties)
+			seen = ("  -  |cff73ff80%d up|r / %d empty"):format(st.herbs, st.empties)
 		end
-		f.sub:SetText(("Stop %d/%d  -  loop %d  -  %d picked%s  -  %s (%s/h)%s%s"):format(follow.idx, #follow.route, follow.loops + 1, follow.found, seen,
-			money(follow.earned), money(rate), eta, bags))
+		if d.style ~= 2 then
+			-- Clean: the essentials; bag slots only when they run low.
+			local low = free and free <= 5 and ("  -  |cffff5050%d bag slots|r"):format(free) or ""
+			if eta:find("goal reached") then eta = "" end
+			f.sub:SetText(("%d/%d  -  %d picked%s  -  %s/h%s%s"):format(follow.idx, #follow.route, follow.found, seen, money(rate), eta, low))
+		else
+			f.sub:SetText(("Stop %d/%d  -  loop %d  -  %d picked%s  -  %s (%s/h)%s%s"):format(follow.idx, #follow.route, follow.loops + 1, follow.found, seen,
+				money(follow.earned), money(rate), eta, bags))
+		end
 	else
 		local w, h = ME.HerbMap.MapSize(map)
 		local _, x, y = ME.HerbMap.Here()

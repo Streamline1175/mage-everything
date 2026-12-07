@@ -1072,6 +1072,26 @@ add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group =
 		local moved = #chev1 > 0 and #chev2 > 0 and (chev1[1][1] ~= chev2[1][1] or chev1[1][2] ~= chev2[1][2])
 		e.expect(moved, "The chevrons flow along the way")
 		e.expect((ov.head:GetText() or ""):find("Next:") ~= nil and (ov.sub:GetText() or ""):find("picked") ~= nil, "The header shows the next stop and the run so far")
+		-- The clean look (default) draws far less than the detailed one.
+		local function shown()
+			local n = 0
+			for _, g in ipairs({ canvas:GetRegions() }) do
+				if g:IsShown() then
+					local kind = g:GetObjectType()
+					local file = kind == "Texture" and tostring(g:GetTexture() or "") or ""
+					if kind == "Texture" and (file:find("ArrowRing") or not file:find("MageEverything")) then n = n + 1 end
+					if kind == "Line" and (g:GetThickness() or 0) >= 2 then n = n + 1 end
+				end
+			end
+			return n
+		end
+		local cleanN = shown()
+		ME.db.overlay.style = 2
+		e.wait(0.2)
+		local detailN = shown()
+		ME.db.overlay.style = 1
+		e.wait(0.2)
+		e.expect(cleanN < detailN * 0.75, ("The clean look is less busy (%d icons, rings and bold lines; detailed %d)"):format(cleanN, detailN))
 		-- Turning: the compass turns with you.
 		local function northAt()
 			for _, t in ipairs({ canvas:GetRegions() }) do
