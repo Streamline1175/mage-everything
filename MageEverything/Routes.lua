@@ -610,6 +610,108 @@ local function herbStops(route)
 end
 Routes.HerbStops = herbStops
 
+---------------------------------------------------------------------------
+-- Out-of-the-way stretches
+---------------------------------------------------------------------------
+-- A loop can reach a few herbs only by a long way round: the walk bends
+-- round a canyon through a town, or goes wide round an elite camp. Prune
+-- judges one stop at a time on straight lines, so such a stretch survives
+-- it. Here runs of up to CUT_RUN stops are judged with the ways around and
+-- (once known) the real walks: a run whose legs cost more walking than its
+-- herbs are worth is cut, and the stops either side joined up.
+local RISK_YARDS = 600   -- a leg still past danger counts as this much more walking
+local CUT_RUN = 8        -- herb stops cut at most at once
+local CUT_TRIES = 10     -- cuts tried on the real walks for one loop
+Routes.RISK_YARDS, Routes.CUT_RUN = RISK_YARDS, CUT_RUN
+
+-- The best run to cut. cost(k): yards of leg k (stop k to k + 1) as it is,
+-- risk included; newCost(a, b): yards of the walk that would replace the
+-- run (nil: none). L: the loop's yards on the same terms; skip: runs not to
+-- try again. Returns { prev, nxt, herbs, key, g } (the stops kept either
+-- side, herb stops cut, the gold/hour it should bring) or nil.
+local function bestCut(z, route, L, cost, newCost, skip)
+	local H = {}
+	for k, s in ipairs(route) do if not s.via then H[#H + 1] = k end end
+	local nh, n = #H, #route
+	local maxRun = math.min(CUT_RUN, math.floor(nh * 0.4), nh - MIN_STOPS)
+	if maxRun < 1 then return nil end
+	local ev, pp = sums(route)
+	local _, _, gph = Routes:Numbers(z.map, L, ev, pp)
+	local best = { g = gph * 1.01 }
+	for a = 1, nh do
+		local prev = H[(a - 2) % nh + 1]
+		local yards, dev, dpp, k = 0, 0, 0, prev
+		while k ~= H[a] do yards = yards + cost(k) k = k % n + 1 end
+		for len = 1, maxRun do
+			local s = route[H[(a + len - 2) % nh + 1]]
+			dev, dpp = dev + s.ev, dpp + s.pp
+			local nxt = H[(a + len - 1) % nh + 1]
+			while k ~= nxt do yards = yards + cost(k) k = k % n + 1 end
+			local key = ("%.4f:%.4f:%d"):format(route[H[a]].x, route[H[a]].y, len)
+			if not (skip and skip[key]) then
+				local add = newCost(route[prev], route[nxt])
+				if add then
+					local _, _, g = Routes:Numbers(z.map, math.max(1, L - yards + add), ev - dev, pp - dpp)
+					if g > best.g then best = { g = g, prev = prev, nxt = nxt, herbs = len, key = key } end
+				end
+			end
+			tick()
+		end
+	end
+	return best.prev and best or nil
+end
+Routes.BestCut = bestCut
+
+-- The loop without the stops between prev and nxt (going forward).
+local function cutRun(route, prev, nxt)
+	local n, gone = #route, {}
+	local k = prev % n + 1
+	while k ~= nxt do gone[k] = true k = k % n + 1 end
+	local out = {}
+	for i, s in ipairs(route) do if not gone[i] then out[#out + 1] = s end end
+	return out
+end
+
+-- Yards of the way from a to b on straight lines, round danger if it can
+-- (RISK_YARDS more if not).
+local function aroundYards(z, a, b)
+	if not unsafe(z, threatOn(z.grid, a, b)) then return dist(a, b) end
+	local around = goAround(z, a, b)
+	if not around then return dist(a, b) + RISK_YARDS end
+	local L, p = 0, a
+	for _, m in ipairs(around) do L, p = L + dist(p, m), m end
+	return L + dist(p, b)
+end
+
+-- After the ways round danger are in: cuts the runs not worth their walk
+-- (on straight lines). Returns the loop, its top threat, legs still past
+-- danger and how many herb stops were cut.
+function Routes:CutDetours(z, route, threat, bad)
+	if db().cutDetours == false then return route, threat, bad, 0 end
+	local cut, memo = 0, setmetatable({}, { __mode = "k" })
+	local function newCost(a, b)
+		local m = memo[a]
+		if not m then m = {} memo[a] = m end
+		if not m[b] then m[b] = aroundYards(z, a, b) end
+		return m[b]
+	end
+	for _ = 1, 40 do
+		local costs, L = {}, 0
+		for k = 1, #route do
+			local a, b = route[k], route[k % #route + 1]
+			costs[k] = dist(a, b) + (unsafe(z, threatOn(z.grid, a, b)) and RISK_YARDS or 0)
+			L = L + costs[k]
+		end
+		local c = bestCut(z, route, L, function(k) return costs[k] end, newCost)
+		if not c then break end
+		local herbs = {}
+		for _, s in ipairs(cutRun(route, c.prev, c.nxt)) do if not s.via then herbs[#herbs + 1] = s end end
+		cut = cut + c.herbs
+		route, threat, bad = self:Detour(z, herbs)
+	end
+	return route, threat, bad, cut
+end
+
 -- An elite on a nameplate: remember where you were (it stood within
 -- nameplate range), so loops keep away from it next time.
 function Routes:SawUnit(unit)
@@ -671,15 +773,16 @@ function Routes:BuildArea(z, area, nearX, nearY)
 	local route = twoOpt(nearestNeighbour(area, nearestIndex(z, area, nearX, nearY) or 1))
 	local size = #route
 	route = twoOpt(self:Prune(z, route))
-	local kept = #route
-	local threat, bad
+	local threat, bad, cut
 	route, threat, bad = self:Detour(z, route)
+	route, threat, bad, cut = self:CutDetours(z, route, threat, bad)
+	local kept = herbStops(route)
 	local L, T, copper, gph = self:Measure(z, route)
 	local cx, cy = 0, 0
 	for _, s in ipairs(route) do cx, cy = cx + s.x, cy + s.y end
 	local n = math.max(1, #route)
 	local v = { route = route, L = L, T = T, copper = copper, gph = gph, size = size, dropped = size - kept, cx = cx / n, cy = cy / n,
-		threat = threat, bad = bad, vias = #route - kept, stops = kept }
+		threat = threat, bad = bad, vias = #route - kept, stops = kept, cutOut = cut }
 	v.safety = self:LoopSafety(z, v)
 	return v
 end
@@ -1005,10 +1108,10 @@ end
 -- numbers again from the walking yards. Only on your continent: Polestar
 -- keeps one continent's walking maps in memory.
 function Routes:Ground(p, v)
-	if not (p and p.z and v and #v.route >= 2) or v.legs or db().terrain == false then return end
+	if not (p and p.z and v and #v.route >= 2) or v.legs or db().terrain == false then return false end
 	local here = ME.HerbMap.Here()
 	local b1, b2 = ME.Terrain.Bounds(p.map), here and ME.Terrain.Bounds(here)
-	if not (b1 and b2 and b1.c == b2.c) then return end
+	if not (b1 and b2 and b1.c == b2.c) then return false end
 	ME.Terrain:Cancel()
 	local legs, route = {}, v.route
 	v.legs, v.groundBusy = legs, true
@@ -1021,6 +1124,87 @@ function Routes:Ground(p, v)
 			if left == 0 then self:GroundDone(p, v) end
 		end)
 	end
+	return true
+end
+
+-- Yards of each leg as walked, risk included (see RISK_YARDS); the sum.
+local function legCosts(route, legs)
+	local n, costs, L = #route, {}, 0
+	for k = 1, n do
+		local leg = legs[k]
+		local c = leg and leg.yards or dist(route[k], route[k % n + 1])
+		if leg and leg.risky then c = c + RISK_YARDS end
+		if leg and leg.ok == false then c = c + RISK_YARDS / 2 end
+		costs[k], L = c, L + c
+	end
+	return costs, L
+end
+local function groundScore(z, v)
+	local _, L = legCosts(v.route, v.legs)
+	local ev, pp = sums(v.route)
+	local _, _, g = Routes:Numbers(z.map, L, ev, pp)
+	return g
+end
+
+-- With the real walks known: cuts the run of stops whose walking costs
+-- most against its herbs, and works the walks out again (legs already found
+-- come from the cache, so only the new one is searched). A cut that turns
+-- out worse on the ground is put back and the next one tried, up to
+-- CUT_TRIES. Returns true while a cut is being tried (GroundDone comes again).
+function Routes:Refine(p, v)
+	if db().cutDetours == false then return false end
+	local z = p.z
+	local r = v.refine
+	if not r then
+		r = { tries = 0, tried = {}, cut = 0, saved = 0, gone = {} }
+		v.refine = r
+	end
+	local trial = r.trial
+	r.trial = nil
+	-- Started on the route meanwhile: it stays as it is.
+	if follow and follow.route == v.route then return false end
+	local score = groundScore(z, v)
+	if trial then
+		if score < trial.score * 1.003 then
+			for k, val in pairs(trial.keep) do v[k] = val end
+			score = trial.score
+		else
+			r.cut = r.cut + trial.herbs
+			for _, st in ipairs(trial.gone) do r.gone[#r.gone + 1] = st end
+			r.saved = r.saved + math.max(0, trial.keep.L - v.L)
+		end
+	end
+	if r.tries >= CUT_TRIES then return false end
+	-- A new walk is guessed from the straight line, bent like this loop's walks.
+	local ratios = {}
+	for k, leg in ipairs(v.legs) do
+		local d = dist(v.route[k], v.route[k % #v.route + 1])
+		if leg.ok and leg.yards and d > 30 then ratios[#ratios + 1] = leg.yards / d end
+	end
+	table.sort(ratios)
+	local bend = math.max(1, math.min(2, ratios[math.floor(#ratios / 2) + 1] or 1.15))
+	local costs, L = legCosts(v.route, v.legs)
+	local c = bestCut(z, v.route, L, function(k) return costs[k] end, function(a, b) return aroundYards(z, a, b) * bend end, r.tried)
+	if not c then return false end
+	r.tries = r.tries + 1
+	r.tried[c.key] = true
+	local keep = {}
+	for _, k in ipairs({ "route", "legs", "L", "T", "copper", "gph", "bent", "cut", "riskyPaths", "ground", "safety", "bad", "threat", "stops", "vias", "dropped", "rawL" }) do keep[k] = v[k] end
+	local herbs, kept = {}, {}
+	for _, s in ipairs(cutRun(v.route, c.prev, c.nxt)) do if not s.via then herbs[#herbs + 1] = s kept[s] = true end end
+	local gone = {}
+	for _, s in ipairs(v.route) do if not s.via and not kept[s] then gone[#gone + 1] = s end end
+	r.trial = { score = score, herbs = c.herbs, keep = keep, gone = gone }
+	-- The new leg gets its own way round danger, as the loop's others did.
+	local route = self:Detour(z, herbs)
+	v.route, v.legs = route, nil
+	if p.variants and p.variants[p.pick] == v then p.route = route end
+	if self:Ground(p, v) then return true end
+	-- No walks now (another continent): put it back.
+	r.trial = nil
+	for k, val in pairs(keep) do v[k] = val end
+	if p.variants and p.variants[p.pick] == v then p.route = v.route end
+	return false
 end
 
 function Routes:GroundDone(p, v)
@@ -1044,9 +1228,14 @@ function Routes:GroundDone(p, v)
 		end
 	end
 	local L, bent, cut, risky, src = 0, 0, 0, 0, nil
+	local top = 0
 	for i = 1, n do
 		local leg = legs[i]
 		L = L + (leg and leg.yards or dist(route[i], route[i % n + 1]))
+		if z.grid then
+			top = math.max(top, threatAt(z.grid, route[i].px, route[i].py),
+				leg and pathThreat(z, route[i], leg.pts or {}, route[i % n + 1]) or threatOn(z.grid, route[i], route[i % n + 1]))
+		end
 		if leg then
 			if #leg.pts > 0 then bent = bent + 1 end
 			if leg.ok == false then cut = cut + 1 end
@@ -1055,9 +1244,16 @@ function Routes:GroundDone(p, v)
 		end
 	end
 	v.straightL = v.straightL or v.L
+	v.rawL = L
 	v.L, v.T, v.copper, v.gph = self:Measure(z, route, L)
 	v.bent, v.cut, v.riskyPaths, v.ground = bent, cut, risky, src or "straight"
-	if risky > 0 and v.safety ~= "unchecked" then v.safety = "risky" end
+	-- Safety from the walks themselves (they may pass danger the straight
+	-- lines missed, or miss what the straight lines passed).
+	v.stops = herbStops(route)
+	v.vias, v.dropped = #route - v.stops, (v.size or v.stops) - v.stops
+	if z.grid then v.bad, v.threat = risky, top end
+	v.safety = self:LoopSafety(z, v)
+	if self:Refine(p, v) then return end
 	if p.variants and p.variants[p.pick] == v then
 		p.route, p.L, p.T, p.copper, p.gph = v.route, v.L, v.T, v.copper, v.gph
 	end
@@ -1072,7 +1268,10 @@ function Routes:GroundText(z, v)
 	local drops, stuck = T:Marks(z.map)
 	local learnt = (drops + stuck > 0) and (" %d drop%s and %d stuck place%s you hit here are kept away from."):format(drops, drops == 1 and "" or "s", stuck, stuck == 1 and "" or "s") or ""
 	if db().terrain == false then return "Ground: straight lines (option off)." end
-	if not v or v.groundBusy then return "Ground: working out the walks round cliffs..." end
+	if not v or v.groundBusy then
+		if v and v.refine and v.refine.trial then return "Ground: trying the loop without an out-of-the-way stretch..." end
+		return "Ground: working out the walks round cliffs..."
+	end
 	if not v.legs then
 		return "Ground: straight lines until you are on this continent." .. learnt
 	end
@@ -1080,6 +1279,11 @@ function Routes:GroundText(z, v)
 	if (v.bent or 0) > 0 then bits[#bits + 1] = ("%d leg%s bend round cliffs or hills"):format(v.bent, v.bent == 1 and "" or "s") end
 	if (v.trimmed or 0) > 0 then bits[#bits + 1] = ("%d stop%s no walk reaches left out"):format(v.trimmed, v.trimmed == 1 and "" or "s") end
 	if (v.cut or 0) > 0 then bits[#bits + 1] = ("%d leg%s with no walk found (straight, take care)"):format(v.cut, v.cut == 1 and "" or "s") end
+	local r = v.refine
+	if r and r.cut > 0 then
+		bits[#bits + 1] = ("%d out-of-the-way stop%s cut (the walk there cost more than %s brought; %d yd less a loop)"):format(r.cut, r.cut == 1 and "" or "s",
+			r.cut == 1 and "it" or "they", r.saved + 0.5)
+	end
 	local extra = #bits > 0 and (": " .. table.concat(bits, "; ")) or ""
 	if v.ground == "polestar" or T:Source() == "polestar" then
 		return ("Ground: walks from Polestar's walking maps%s.%s"):format(extra, learnt)
@@ -2054,7 +2258,9 @@ function Routes:RefreshDetails()
 		det.w.subtitle:SetText(("%s  -  %s (%s)"):format(zone, v.name, v.place))
 		line("head", "THE LOOP")
 		line("kv", "Gold per hour", ("%s  (%s a loop)"):format(perHour(v.gph), money(v.copper)))
-		line("kv", "Stops", ("%d of %d spots in the zone; %d dropped as not worth the detour"):format(herbStops(v.route), #z.spots, v.dropped))
+		local outOfWay = (v.cutOut or 0) + (v.refine and v.refine.cut or 0)
+		line("kv", "Stops", ("%d of %d spots in the zone; %d dropped as not worth the detour%s"):format(herbStops(v.route), #z.spots, v.dropped,
+			outOfWay > 0 and (" (%d in out-of-the-way stretches)"):format(outOfWay) or ""))
 		line("kv", "Safety", Routes:SafetyText(z, v))
 		line("kv", "Ground", Routes:GroundText(z, v))
 		line("kv", "Length", ("%.2f km (%d yd) as walked, passing stops within %d yd; %d yd between stops on average"):format(v.L / 1094, v.L + 0.5, reach(), b.gap + 0.5))

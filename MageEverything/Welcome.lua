@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.35.0"] = {
+		"Herb routes no longer take long walks for a few herbs. Once the real walks are known (Polestar), a stretch of stops reached only by a long way round (through a town, round a canyon or ridge) is cut when its herbs are worth less than the walk, and the loop is checked again; a cut that turns out worse is put back. In the Badlands, for example, the loop should no longer go round through Kargath for a handful of herbs.",
+		"Ways round elite camps are weighed the same way: a few stops that need a wide way round, or still pass a camp with no way round, are left out when not worth it, so fewer loops come out Risky.",
+		"The routes window says how many out-of-the-way stops were cut and how much shorter the loop got. Safety on the window now goes by the real walks. An option turns the cutting off (Herb routes: cut out-of-the-way stretches). Press Rebuild in /mage routes to get the new loop.",
+	},
 	["1.34.0"] = {
 		"Gathering overlay: smaller, 260 px across instead of 340 (if you had kept the old size it changes too; the size slider still goes from 200 to 800).",
 		"Herb run focus mode now fades the quest tracker too (the game's and Questie's; an option). Any other add-on's panel can join: put the mouse over it and type /mage focus add (/mage focus remove takes them all off). Their own opacity is put back when the fade ends. /mage diag lists what is faded.",

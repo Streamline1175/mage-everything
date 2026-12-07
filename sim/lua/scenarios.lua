@@ -772,6 +772,103 @@ add({ key = "routesground", name = "Herb route walks round a mountain", group = 
 		e.wait(0.6)
 	end })
 
+add({ key = "routesdetour", name = "Herb route leaves out a stretch behind a ridge", group = "Gathering",
+	desc = "Badlands-like: a long ridge splits the zone, with most herbs east of it and five just over it to the west. On straight lines those five look close, but the only walk to them goes round the ridge's north end, past a town, and back. Once the real walks are known, the loop must cut that stretch (and say so), so it no longer goes round through the town; with the option off it keeps it.",
+	zone = { "Badlands", "" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1418
+		local MW, MH = 3000, 2000
+		local C = rawget(_G, "C_Map")
+		C.GetWorldPosFromMapPos = function(_, v) return 0, CreateVector2D(-v.y * MH, -v.x * MW) end
+		-- The ridge: map x 0.4, from y 0.15 down to the south edge. Its north
+		-- end (y 0.12, the town) is the only way over.
+		local RX, RTOP = -0.4 * MW, -0.15 * MH
+		local END = { x = -0.12 * MH, y = RX }
+		local calls = 0
+		rawset(_G, "Polestar_NavEngine", {
+			Available = function(c) return c == 0 end,
+			Cancel = function() end,
+			Find = function(c, from, to, cb)
+				calls = calls + 1
+				C_Timer.After(0.02, function()
+					local pts = { { map = c, x = from.x, y = from.y } }
+					if (from.y - RX) * (to.y - RX) < 0 then
+						local t = (RX - from.y) / (to.y - from.y)
+						local x = from.x + (to.x - from.x) * t
+						if x < RTOP then pts[#pts + 1] = { map = c, x = END.x, y = END.y } end
+					end
+					pts[#pts + 1] = { map = c, x = to.x, y = to.y }
+					local L = 0
+					for k = 2, #pts do L = L + math.sqrt((pts[k].x - pts[k - 1].x) ^ 2 + (pts[k].y - pts[k - 1].y) ^ 2) end
+					cb(pts, L, { yards = L })
+				end)
+				return {}
+			end,
+		})
+		e.SC.calls = function() return calls end
+		W.addons = W.addons or {}
+		W.addons.Polestar = true
+		local seed = 21
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local herbs = { 3358, 3821, 3818, 3357 }
+		local list = {}
+		for i = 1, 40 do list[#list + 1] = { x = 0.42 + rnd() * 0.4, y = 0.3 + rnd() * 0.5, n = 2, ids = { [herbs[i % #herbs + 1]] = 2 } } end
+		for i = 1, 5 do list[#list + 1] = { x = 0.375 + rnd() * 0.02, y = 0.5 + rnd() * 0.15, n = 3, ids = { [3358] = 3 } } end
+		local ME = SIMAPI.ns
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[1418] = list
+		ME.root.ground = nil
+		ME.db.routes.loopMinutes = 0
+		P.mapX, P.mapY = 0.6, 0.5
+	end,
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local function settled()
+			local p = R.plan
+			local v = p and p.variants and p.variants[p.pick]
+			return v and v.legs and not v.groundBusy and not (v.refine and v.refine.trial) and v or nil
+		end
+		local function west(route)
+			local n = 0
+			for _, s in ipairs(route) do if not s.via and s.x < 0.4 then n = n + 1 end end
+			return n
+		end
+		local function viaTown(route, legs)
+			for i = 1, #route do
+				for _, q in ipairs(R.LegPoly(route, legs, i)) do if q.y < 0.2 then return true end end
+			end
+			return false
+		end
+		-- With the option off: the stretch stays, and the loop goes round by the town.
+		ME.db.routes.cutDetours = false
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.until_(settled, 60)
+		local off = settled()
+		e.expect(off and west(off.route) >= 4 and viaTown(off.route, off.legs),
+			("Option off: the loop keeps the %d stops behind the ridge and walks round by the town"):format(off and west(off.route) or 0))
+		local offG, offL = off and off.gph or 0, off and off.rawL or 0
+		-- On: cut on the straight lines? No, they look close; cut once the walks are known.
+		ME.db.routes.cutDetours = true
+		R:Plan(1418)
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.until_(settled, 90)
+		local v = settled()
+		e.expect(e.SC.calls() > 0, "Polestar's walking router asked for the legs")
+		e.expect(v and west(v.route) == 0, ("The stops behind the ridge are cut (%d left)"):format(v and west(v.route) or -1))
+		e.expect(v and not viaTown(v.route, v.legs), "The loop no longer walks round by the town")
+		e.expect(v and v.refine and v.refine.cut >= 4 and west(v.refine.gone) >= 4,
+			("They were cut on the real walks, not on the straight lines (%s cut there)"):format(tostring(v and v.refine and v.refine.cut)))
+		e.expect(v and v.gph > offG and v.rawL < offL * 0.8,
+			("Shorter and better: %d yd -> %d yd a loop, %.1fg -> %.1fg an hour"):format(offL, v and v.rawL or 0, offG / 10000, (v and v.gph or 0) / 10000))
+		e.expect(R.plan.route == v.route, "The window shows the cut loop")
+		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		e.expect(note:find("out%-of%-the%-way stop") ~= nil, "The window says out-of-the-way stops were cut")
+		e.wait(0.5)
+	end })
+
 add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",
 	desc = "You start at 8% mana against an elite ogre. Mana gem, Evocation and wand advice should appear.",
 	zone = { "Alterac Mountains", "Crushridge Hold" },

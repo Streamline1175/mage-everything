@@ -284,6 +284,9 @@ local function define()
 	slider(db.routes, "arrowScale", "Herb routes: guide arrow size", "Or turn the mouse wheel over the arrow. Drag the arrow to move it.", 0.6, 2, 0.1, "%.1f")
 	check(db.routes, "terrain", "Herb routes: follow the ground round cliffs and drops",
 		"Each leg walks round mountains, cliffs and drops using Polestar's walking maps (loaded out of combat when Polestar is installed; about 26 MB), and round the drops and stuck places you have hit. Off: straight lines.")
+	check(db.routes, "cutDetours", "Herb routes: cut out-of-the-way stretches",
+		"A few stops reached only by a long way round (the walk bends through a town or round a canyon, or goes wide of an elite camp) are left out when their herbs are worth less than the walk. "
+		.. "Checked again on the real walks once they are worked out. Takes effect on the next plan (Replan in /mage routes).")
 	check(db.routes, "learnGround", "Herb routes: remember where I drop off ledges or get stuck",
 		"While you follow a route: a fall of more than a second, or moving for 10 s without getting closer, is kept for that zone, and routes there go round it from then on.")
 	button("Forget the drops and stuck places", "Clears the ledges and stuck places remembered on herb routes, in every zone.", function() ME.Terrain:Forget() ME:Print("Drops and stuck places forgotten.") end)
