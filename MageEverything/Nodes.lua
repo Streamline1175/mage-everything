@@ -298,7 +298,7 @@ function Nodes:OnLogin()
 	ME:On("NAME_PLATE_UNIT_REMOVED", function() Nodes:Refresh() end)
 	local since = 0
 	local retry = 0
-	C_Timer.NewTicker(0.15, function()
+	local function nodeTick()
 		if not current or not fxFrame:IsShown() then
 			-- Not attached: look again now and then, in case the nameplate
 			-- appeared after the events fired (this also keeps the badge's
@@ -319,6 +319,7 @@ function Nodes:OnLogin()
 			since = 0
 			sparkle()
 		end
-	end)
+	end
+	C_Timer.NewTicker(0.15, function() ME.Call("node sparkles", nodeTick) end)
 	setColor(false)
 end

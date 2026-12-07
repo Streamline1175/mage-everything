@@ -175,10 +175,12 @@ function Terrain:Track(map, x, y, w, h)
 		went = true
 	end
 	local fx, fy = track.fx, track.fy
+	local px, py = track.x, track.y
 	track.fallAt, track.x, track.y = nil, x, y
-	-- Ground walked (on foot or mounted).
+	-- Ground walked (on foot or mounted): moving, or (speed hidden) moved.
 	local speed = G("GetUnitSpeed") and num(GetUnitSpeed("player")) or 0
-	if speed > 0 and w and h then
+	local moved = px and w and h and ((x - px) * w) ^ 2 + ((y - py) * h) ^ 2 > 0.25
+	if (speed > 0 or moved) and w and h then
 		local g = ground(map)
 		local key = math.floor(x * w / WALK_CELL) * 100000 + math.floor(y * h / WALK_CELL)
 		if not g.walked[key] and (g.cells or 0) < WALK_CAP then

@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.32.1"
+ME.version = "1.32.2"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -17,15 +17,24 @@ local issecretvalue = issecretvalue or function() return false end
 ME.issecret = issecretvalue
 
 -- Returns v when it is a normal value, or `fallback` when it is nil/secret.
+-- A fallback that is itself secret gives nil: ME.Plain(F()) on a function
+-- returning several values passes F's second value as the fallback (the
+-- realm of UnitName, the run speed of GetUnitSpeed), and in combat that one
+-- can be secret too.
 function ME.Plain(v, fallback)
-	if issecretvalue(v) then return fallback end
-	if v == nil then return fallback end
+	if issecretvalue(v) or v == nil then
+		if issecretvalue(fallback) then return nil end
+		return fallback
+	end
 	return v
 end
 
 -- Boolean read that treats secret/nil as `fallback` (default false).
 function ME.Bool(v, fallback)
-	if issecretvalue(v) then return fallback or false end
+	if issecretvalue(v) then
+		if issecretvalue(fallback) then return false end
+		return fallback and true or false
+	end
 	return v and true or false
 end
 
@@ -149,6 +158,16 @@ function ME:On(event, fn)
 	list[#list + 1] = fn
 end
 
+-- Calls fn(...) safely: an error is logged (with its stack once Errors.lua
+-- has loaded: /mage errors) instead of breaking the caller.
+local function call(where, fn, ...)
+	local ok, err
+	if ME.SafeCall then ok, err = ME.SafeCall(where, fn, ...) else ok, err = pcall(fn, ...) end
+	if not ok then ME:Error(where, err) end
+	return ok, err
+end
+ME.Call = call
+
 -- Internal (non-game) messages between modules.
 local messages = {}
 function ME:Listen(msg, fn)
@@ -158,10 +177,7 @@ end
 function ME:Fire(msg, ...)
 	local list = messages[msg]
 	if not list then return end
-	for i = 1, #list do
-		local ok, err = pcall(list[i], ...)
-		if not ok then ME:Error(msg, err) end
-	end
+	for i = 1, #list do call(msg, list[i], ...) end
 end
 
 local errorsSeen = {}
@@ -179,10 +195,7 @@ end
 frame:SetScript("OnEvent", function(_, event, ...)
 	local list = handlers[event]
 	if not list then return end
-	for i = 1, #list do
-		local ok, err = pcall(list[i], ...)
-		if not ok then ME:Error(event, err) end
-	end
+	for i = 1, #list do call(event, list[i], ...) end
 end)
 
 ---------------------------------------------------------------------------
@@ -214,10 +227,7 @@ ME:On("PLAYER_REGEN_ENABLED", function()
 	if #afterCombat == 0 then return end
 	local list = afterCombat
 	afterCombat = {}
-	for i = 1, #list do
-		local ok, err = pcall(list[i])
-		if not ok then ME:Error("AfterCombat", err) end
-	end
+	for i = 1, #list do call("AfterCombat", list[i]) end
 end)
 
 ---------------------------------------------------------------------------
@@ -577,9 +587,8 @@ ME:On("PLAYER_LOGIN", function()
 	ME.active = true
 	for _, m in ipairs(ME.modules) do
 		if m.OnLogin then
-			local ok, err = pcall(m.OnLogin, m)
+			local ok, err = call("init " .. m.name, m.OnLogin, m)
 			if not ok then
-				ME:Error("init " .. m.name, err)
 				ME:Print("|cffff5555" .. m.name .. " failed to start:|r", err)
 			end
 		end

@@ -155,7 +155,7 @@ local function build()
 		if acc < 1 / 30 then return end
 		local dt = acc
 		acc = 0
-		Overlay:Draw(dt)
+		ME.Call("overlay draw", Overlay.Draw, Overlay, dt)
 	end)
 end
 
@@ -616,7 +616,7 @@ function Overlay:ApplySettings() self:Refresh() end
 function Overlay:OnLogin()
 	Live = ME.LiveNodes
 	ME:Listen("HERB_LOOTED", onPick)
-	C_Timer.NewTicker(0.5, function() Overlay:Refresh() end)
+	C_Timer.NewTicker(0.5, function() ME.Call("overlay refresh", Overlay.Refresh, Overlay) end)
 	ME:On("PLAYER_REGEN_DISABLED", function() Overlay:Refresh() end)
 	ME:On("PLAYER_REGEN_ENABLED", function() Overlay:Refresh() end)
 end

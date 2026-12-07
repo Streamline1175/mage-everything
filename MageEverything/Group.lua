@@ -45,7 +45,7 @@ local function reachable(unit)
 end
 
 local function shortName(unit)
-	local n = ME.Plain(UnitName(unit)) or unit
+	local n = ME.Plain((UnitName(unit))) or unit
 	return #n > 8 and n:sub(1, 8) or n
 end
 
@@ -60,13 +60,13 @@ function Group:Reminders(list)
 		if reachable(unit) then
 			if canDecurse and hasAura(unit, "HARMFUL", function(_, dispel) return dispel == "Curse" end) then
 				list[#list + 1] = { key = "RemoveCurse", label = shortName(unit), unit = unit,
-					tip = { ("%s is cursed."):format(ME.Plain(UnitName(unit)) or unit), "Click to cast Remove Curse on them." } }
+					tip = { ("%s is cursed."):format(ME.Plain((UnitName(unit))) or unit), "Click to cast Remove Curse on them." } }
 			end
 			-- Intellect only helps mana users, unless "everyone" is ticked.
 			local wants = d.intellectAll or ME.Plain(ME.Try(UnitPowerType, unit)) == 0
 			if intKey and ai and wants and hasAura(unit, "HELPFUL", function(name) return name == ai or name == ab end) == false then
 				list[#list + 1] = { key = intKey, label = shortName(unit), unit = unit,
-					tip = { ("%s has no Arcane Intellect."):format(ME.Plain(UnitName(unit)) or unit), "Click to cast it on them." } }
+					tip = { ("%s has no Arcane Intellect."):format(ME.Plain((UnitName(unit))) or unit), "Click to cast it on them." } }
 			end
 		end
 	end
@@ -92,7 +92,7 @@ end
 
 local function names()
 	for _, row in ipairs(rows) do
-		local n = ME.Plain(UnitName(row.unit))
+		local n = ME.Plain((UnitName(row.unit)))
 		row.name:SetText(n or "")
 		local _, class = UnitClass(row.unit)
 		local col = class and G("RAID_CLASS_COLORS") and RAID_CLASS_COLORS[ME.Plain(class) or ""]
@@ -144,7 +144,7 @@ local function buildBar()
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine("Remove Curse", 0.8, 0.5, 1)
-			GameTooltip:AddLine("Click to cast it on " .. (ME.Plain(UnitName(self.unit)) or self.unit) .. ".", 1, 1, 1)
+			GameTooltip:AddLine("Click to cast it on " .. (ME.Plain((UnitName(self.unit))) or self.unit) .. ".", 1, 1, 1)
 			GameTooltip:AddLine("Icons are debuffs you can remove.", 0.6, 0.6, 0.6)
 			GameTooltip:Show()
 		end)
@@ -202,7 +202,7 @@ local function onChat(text, sender)
 	if not what then return end
 	sender = ME.Plain(sender) or "Someone"
 	local short = sender:match("^[^-]+") or sender
-	if short == ME.Plain(UnitName("player")) then return end
+	if short == ME.Plain((UnitName("player"))) then return end
 	local now = GetTime()
 	if asked[short .. what] and now - asked[short .. what] < 60 then return end
 	asked[short .. what] = now

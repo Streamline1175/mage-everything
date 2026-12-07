@@ -153,7 +153,7 @@ end
 local names, nameCount, levels = {}, 0, {}
 local function remember(unit)
 	local guid = ME.Plain(ME.Try(UnitGUID, unit))
-	local name = guid and ME.Plain(UnitName(unit))
+	local name = guid and ME.Plain((UnitName(unit)))
 	if not name then return end
 	local lvl = ME.Plain(ME.Try(UnitLevel, unit))
 	if type(lvl) == "number" and lvl > 0 then levels[guid] = lvl end
@@ -168,7 +168,7 @@ local function seenName(guid)
 	if names[guid] then return names[guid] end
 	for _, unit in ipairs({ "target", "mouseover", "softinteract" }) do
 		if ME.Plain(ME.Try(UnitGUID, unit)) == guid then
-			local n = ME.Plain(UnitName(unit))
+			local n = ME.Plain((UnitName(unit)))
 			if n then names[guid] = n return n end
 		end
 	end
@@ -576,7 +576,7 @@ end
 ---------------------------------------------------------------------------
 local function unitTip(tip)
 	if not db().enabled or not db().tooltips or tip ~= GameTooltip then return end
-	local name = ME.Plain(UnitName("mouseover"))
+	local name = ME.Plain((UnitName("mouseover")))
 	local s = name and data().mobs[name] and Farm:Stats(name)
 	if not s or s.kills < 1 or s.object then return end
 	local line = ("%d kills, %s each"):format(s.kills, Value.Money(s.perKill))

@@ -34,7 +34,7 @@ local function checkUnit(unit)
 	if not title then return end
 	-- Rares that belong to players (pets) or are friendly are not finds.
 	if ME.Bool(UnitIsPlayer(unit)) or not ME.Bool(UnitCanAttack("player", unit)) then return end
-	local name = ME.Plain(UnitName(unit))
+	local name = ME.Plain((UnitName(unit)))
 	if not name then return end
 	local level = ME.Plain(UnitLevel(unit))
 	announce(name, title, name, (level and level > 0) and ("level " .. level) or nil)

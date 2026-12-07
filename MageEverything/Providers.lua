@@ -263,7 +263,7 @@ function P:Owned(itemID)
 	if type(api) ~= "table" or (api.IsReady and not try(api.IsReady)) then return nil end
 	local info = try(api.GetInventoryInfoByItemID, itemID, true, false)
 	if type(info) ~= "table" or type(info.characters) ~= "table" then return nil end
-	local me = ME.Plain(UnitName("player"))
+	local me = ME.Plain((UnitName("player")))
 	local total, parts = 0, {}
 	for _, c in ipairs(info.characters) do
 		local n = (c.bags or 0) + (c.bank or 0) + (c.mail or 0) + (c.equipped or 0) + (c.auctions or 0)

@@ -1236,6 +1236,55 @@ add({ key = "livenodes", name = "Live herb detection", group = "Gathering",
 		e.expect(L:Status().herbs == 2, "Each herb up counts once (" .. L:Status().herbs .. ")")
 	end })
 
+add({ key = "routecombat", name = "Fight while on a herb route", group = "Gathering",
+	desc = "Following a herb route with the gathering overlay and live herb detection, a mob attacks and the game hides your speed, facing and the like (combat secrets). Nothing in the route, overlay or detection may error. Then the error log: an error is kept with where it came from and /mage errors opens it ready to copy.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.mode.secrets = "combat"
+	end,
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = W.zone.mapID or 1424
+		local seed = 7
+		local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+		local list = {}
+		for i = 1, 40 do list[#list + 1] = { x = 0.35 + rnd() * 0.3, y = 0.35 + rnd() * 0.3, n = 2, ids = { [({ 3818, 3821, 3358, 3357 })[i % 4 + 1]] = 2 } } end
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[map] = list
+		rawset(_G, "GatherMate2HerbDB", nil)
+		ME.root.errors = nil
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Start()
+		R:Toggle()
+		e.wait(1)
+		local mob = SC.spawn("apprentice", { dist = 20, angle = 0.2, firstCast = 2 })
+		e.target(mob)
+		W.aggro(mob)
+		e.wait(1)
+		e.expect(P.combat, "In combat while following the route")
+		e.fight(mob, { "Fire Blast", "Frostbolt" })
+		e.wait(1.5)
+		e.expect(ME.Errors:Count() == 0, "No errors during the fight (" .. ME.Errors:Count() .. ")")
+		e.expect(rawget(_G, "MageEverythingGatherOverlay"):IsShown(), "The overlay is still up after the fight")
+		-- The error log.
+		ME.Errors:Record("sim test", "Interface/AddOns/MageEverything/Test.lua:1: a test error", "Interface/AddOns/MageEverything/Test.lua:1: in function <test>")
+		ME.Errors:Record("sim test", "Interface/AddOns/MageEverything/Test.lua:1: a test error")
+		e.expect(e.chatHas("/mage errors"), "Chat says an error was caught and how to copy it")
+		SlashCmdList.MAGEEVERYTHING("errors")
+		e.wait(0.3)
+		local copy = rawget(_G, "MageEverythingCopy")
+		local text = copy and copy.edit:GetText() or ""
+		e.expect(copy and copy:IsShown() and text:find("a test error", 1, true) ~= nil and text:find("x2", 1, true) ~= nil, "/mage errors opens the log ready to copy, each error once with its count")
+		e.expect(text:find("in function <test>", 1, true) ~= nil, "The log keeps the stack")
+		copy:Hide()
+		SlashCmdList.MAGEEVERYTHING("errors clear")
+		e.expect(ME.Errors:Count() == 0, "/mage errors clear empties it")
+	end })
+
 add({ key = "routesdense", name = "Herb route in a crowded zone", group = "Gathering",
 	desc = "680 herb spots across the zone (like Stranglethorn with GatherMate2_Data): the loop covers the best area for a 15-minute run, and cheap herbs are left out.",
 	zone = { "Hillsbrad Foothills", "Darrow Hill" },

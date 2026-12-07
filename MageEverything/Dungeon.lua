@@ -645,7 +645,7 @@ function Dungeon:Thirsty()
 	for i = 1, 4 do
 		local unit = "party" .. i
 		if ME.Bool(UnitExists(unit)) and ME.Plain(ME.Try(UnitPowerType, unit)) == 0 then
-			local name = ME.Plain(UnitName(unit))
+			local name = ME.Plain((UnitName(unit)))
 			if name and not l.given[name] then out[#out + 1] = name end
 		end
 	end
@@ -756,7 +756,7 @@ function Dungeon:OnLogin()
 	ME:On("ENCOUNTER_LOOT_RECEIVED", function(_, _, link, qty, who)
 		link, who = ME.Plain(link), ME.Plain(who)
 		if not Dungeon.run or not link or not who then return end
-		if keyOf(who) == keyOf(ME.Plain(UnitName("player")) or "") then return end
+		if keyOf(who) == keyOf(ME.Plain((UnitName("player"))) or "") then return end
 		pickup(who, link, ME.Plain(qty) or 1)
 	end)
 	ME:On("LOOT_HISTORY_UPDATE_DROP", onDrop)
@@ -790,7 +790,7 @@ function Dungeon:OnLogin()
 	local told = {}
 	ME:On("PLAYER_TARGET_CHANGED", function()
 		local run = Dungeon.run
-		local name = run and ME.Plain(UnitName("target"))
+		local name = run and ME.Plain((UnitName("target")))
 		local d = run and saved().dungeons[run.name]
 		local b = d and name and d.bosses[name]
 		if not b or told[name .. run.start] then return end
@@ -810,7 +810,7 @@ function Dungeon:OnLogin()
 	-- Services.
 	ME:On("TRADE_SHOW", function()
 		if not db().services then return end
-		trade = { who = ME.Plain(UnitName("NPC")) or "Someone", items = 0, tip = 0 }
+		trade = { who = ME.Plain((UnitName("NPC"))) or "Someone", items = 0, tip = 0 }
 	end)
 	ME:On("TRADE_ACCEPT_UPDATE", tradeSnapshot)
 	ME:On("TRADE_PLAYER_ITEM_CHANGED", tradeSnapshot)

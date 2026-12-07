@@ -322,6 +322,9 @@ local function define()
 	check(db.group, "requests", "Group: banner when someone asks for water, food or a portal", nil)
 
 	tab("Chores")
+	head("Troubleshooting")
+	button("Copy the error log", "Lua errors and blocked actions caught from Mage Everything, with their stacks (/mage errors).", function() ME.Errors:Show() end)
+	button("Clear the error log", "Empties the error log (/mage errors clear).", function() ME.Errors:Clear() end)
 	head("Vendors")
 	check(db.qol, "sellJunk", "Sell junk at vendors", nil)
 	check(db.qol, "autoRepair", "Repair at vendors", nil)
@@ -899,6 +902,10 @@ function Options:Diagnose(quiet)
 		if not quiet then print(line) end
 	end
 	p("Mage Everything diagnostics")
+	if ME.Errors then
+		local n, now = ME.Errors:Count()
+		p(("  errors logged: %d distinct, %d this session%s"):format(n, now, n > 0 and " (/mage errors to copy them)" or ""))
+	end
 	p("  client:", (select(4, GetBuildInfo())), "project:", tostring(WOW_PROJECT_ID),
 		"Forever:", yn(WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT))
 	p("  spec:", ME.spec, ("(Arcane %d / Fire %d / Frost %d, detected: %s)"):format(
@@ -1151,6 +1158,7 @@ local function help()
 	print("  /mage nodes - saved herb spots (/mage nodes clear to forget them)")
 	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
+	print("  /mage errors - Lua errors and blocked actions with their stacks, ready to copy (/mage errors clear empties it)")
 	print("  /mage herbicons - turn herb and ore icons back on (and keep them on)")
 	print("  /mage xplog - show / hide the XP log (/mage xplog clear empties it)")
 	print("  /mage rescan - re-read your spellbook and talents now")
@@ -1213,6 +1221,10 @@ local function slash(msg)
 		pcall(set, "enableFloatingCombatText", "1")
 		pcall(set, "floatingCombatTextAuras_v2", "1")
 		ME:Print("Game combat text for buffs is on: you will see '+Fingers of Frost' (and other procs) when they happen.")
+	elseif msg == "errors" or msg == "error" or msg == "bugs" or msg == "lua" then
+		ME.Errors:Show()
+	elseif msg == "errors clear" or msg == "bugs clear" then
+		ME.Errors:Clear()
 	elseif msg == "session" or msg == "log" then
 		ME.Session:Show()
 	elseif msg == "way herb" or msg == "way" then

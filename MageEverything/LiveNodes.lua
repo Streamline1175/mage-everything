@@ -128,7 +128,9 @@ local function seeHerb(id, name)
 	local map, x, y = ME.HerbMap.Here()
 	if not map then return end
 	local guid = ME.Plain(ME.Try(UnitGUID, "softinteract"))
-	if GetTime() - picked.at < 10 and (guid == nil or guid == picked.guid) then return end
+	-- The herb just picked, still marked a moment (its GUID, or any herb for 3 s when GUIDs are hidden).
+	local since = GetTime() - picked.at
+	if (guid ~= nil and guid == picked.guid and since < 10) or (guid == nil and since < 3) then return end
 	local r = Live.Range()
 	local known = type(id) == "number" and id or nil
 	local spot = nearest(map, x, y, r + 12, known)
@@ -337,7 +339,7 @@ function Live:OnLogin()
 	ME:Listen("HERB_LOOTED", onPick)
 	C_Timer.NewTicker(0.2, function()
 		if not (ME.Routes:Following() or (ME.Overlay and ME.Overlay:Shown())) then lastTick = nil return end
-		tick()
+		ME.Call("live herbs", tick)
 	end)
 	-- Old marks go.
 	local cutoff = time() - 3600

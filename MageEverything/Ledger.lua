@@ -168,7 +168,7 @@ function Ledger:Snapshot(withBags, withBank)
 	local key = ME.charKey or "?"
 	local w = ME.root.worth[key] or {}
 	ME.root.worth[key] = w
-	w.name = ME.Plain(UnitName("player")) or key
+	w.name = ME.Plain((UnitName("player"))) or key
 	w.class = select(2, UnitClass("player"))
 	w.gold = GetMoney() or 0
 	w.when = time()

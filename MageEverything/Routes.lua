@@ -1324,7 +1324,7 @@ local function onDrop(fx, fy)
 end
 local function watchStuck(map, x, y, target)
 	local now = GetTime()
-	local speed = G("GetUnitSpeed") and tonumber(ME.Plain(GetUnitSpeed("player"))) or 0
+	local speed = G("GetUnitSpeed") and tonumber(ME.Plain((GetUnitSpeed("player")))) or 0
 	local fighting = G("UnitAffectingCombat") and ME.Plain(UnitAffectingCombat("player"))
 	local d = yd(x, y, target.x, target.y)
 	local st = follow.stuck
@@ -2603,7 +2603,7 @@ local function buildArrow()
 		GameTooltip:Show()
 	end)
 	arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	arrow:SetScript("OnUpdate", function(_, elapsed) Routes:UpdateArrow(elapsed) end)
+	arrow:SetScript("OnUpdate", function(_, elapsed) ME.Call("route arrow", Routes.UpdateArrow, Routes, elapsed) end)
 end
 
 -- Green when you are heading at it, gold when it is to the side, red when
@@ -2925,8 +2925,8 @@ function Routes:OnLogin()
 		Routes:RefreshHUD()
 	end)
 	ME:Listen("HERB_SEEN", function() if follow then Routes:RefreshHUD() end end)
-	C_Timer.NewTicker(0.25, followTick)
-	C_Timer.NewTicker(0.1, liveTick)
+	C_Timer.NewTicker(0.25, function() ME.Call("route follow", followTick) end)
+	C_Timer.NewTicker(0.1, function() ME.Call("route live", liveTick) end)
 	-- Elites on nameplates: remembered so loops keep away from them.
 	ME:On("NAME_PLATE_UNIT_ADDED", function(unit) Routes:SawUnit(unit) end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function()

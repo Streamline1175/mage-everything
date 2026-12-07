@@ -366,7 +366,7 @@ function HerbMap:OnLogin()
 			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", function() HerbMap:RefreshWorld() end) end
 		end)
 	end
-	C_Timer.NewTicker(0.25, function() HerbMap:RefreshMinimap() end)
+	C_Timer.NewTicker(0.25, function() ME.Call("herb minimap", HerbMap.RefreshMinimap, HerbMap) end)
 	C_Timer.After(15, function() HerbMap:LoadGatherMateData() end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function() HerbMap.cache = nil end)
 	ME:On("SKILL_LINES_CHANGED", function() HerbMap.cache = nil end)

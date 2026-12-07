@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.32.2"] = {
+		"Fixed: errors over and over in combat while following a herb route. The check for being stuck read your speed in a way that, once the game hides it in combat, compared a hidden value (about four errors a second). The same kind of read of names (and anything else returning several values) is made safe everywhere.",
+		"Error log: /mage errors opens every Lua error from Mage Everything, and any action the game blocked for it, ready to copy: each error once with how often, when, in or out of combat, the zone, the call stack and the locals, plus the add-ons you have loaded. Kept across /reload; /mage errors clear empties it (also buttons under Chores, Troubleshooting). Chat says once when an error is caught. Errors still reach BugSack and the game's own error window as before.",
+		"The herb route, overlay, live detection, herb minimap and herb sparkles now run safely: a fault in them is logged once instead of interrupting every quarter second. Ground walked on a route is now also learned when the game hides your speed.",
+	},
 	["1.32.1"] = {
 		"Gathering overlay: a new clean look, now the default. The next stop and its herb are large, the following stops (3, an option) show their icons and legs, and the rest of the loop is a faint thread with small dots instead of an icon and ring at every stop. Drops and stuck places show only close to you, herb spots off the route only when found up, only North is lettered, and it zooms in closer (to 300 yd at most). The header's second line is shorter: stop, picks, up/empty, gold per hour, and bag slots only when 5 or fewer are left. The old look is 'Detailed' in /mage options.",
 	},
