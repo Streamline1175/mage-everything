@@ -200,7 +200,10 @@ local function define()
 	check(db.loot, "boe", "Loot: alert on bind-on-equip gear with no auction price yet",
 		"Green or better gear you can sell that the price addon has no data for. It may be worth far more than its vendor price.")
 	check(db.loot, "chat", "Loot: also print valuable drops in chat", nil)
-	check(db.loot, "feed", "Loot: feed of pickups above the gold bar", "Each item or coin you loot, with its icon and value, fading after a few seconds.")
+	check(db.loot, "feed", "Loot: feed of pickups above the gold bar", "Each item or coin you loot, with its icon and value.")
+	check(db.loot, "feedKeep", "Loot: keep the last 10 items listed above the gold bar",
+		"The last 10 items you looted stay listed (newest next to the bar, older ones dimmer) and are kept across a reload or relog. Coin lines still fade. Off: every line fades after a few seconds. Clear the list from the bar's right-click menu.")
+	dropdown(db.loot, "feedSide", "Loot: list the pickups", { "Above the gold bar (below when there is no room)", "Above the gold bar", "Below the gold bar" })
 	check(db.loot, "coinIcons", "Loot window: coin icons for money", "Gold, silver and copper icons in place of g / s / c.")
 	check(db.loot, "bar", "Loot: session gold bar", "Session loot value and gold per hour. Hover for the best drops; click to print them; drag to move.")
 	slider(db.loot, "barScale", "Loot bar scale", nil, 0.6, 2, 0.05, "%.2f")
@@ -293,6 +296,7 @@ local function define()
 		"The XP log, gold tracker, herbalism bar, reminders, procs, HUD and other Mage Everything panels fade while you follow a herb route out of combat. "
 		.. "A panel comes back while the mouse is over it, and all come back the moment a fight starts. /mage focus toggles it.")
 	slider(db.routes, "focusAlpha", "Herb routes: focus mode panel opacity", nil, 0, 1, 0.05, "%.2f")
+	check(db.routes, "focusTracker", "Herb routes: focus mode fades the quest tracker too", "The game's quest tracker and Questie's. Other add-ons' panels: put the mouse over one and type /mage focus add.")
 	check(db.routes, "focusHover", "Herb routes: focus mode shows a panel while the mouse is over it", nil)
 	check(db.routes, "bagWarnRun", "Herb routes: warn once per run when bags are nearly full", "3 free slots or fewer (bags for herbs or other special bags are not counted).")
 	check(db.routes, "skipRegrowing", "Herb routes: skip stops still regrowing",
@@ -914,6 +918,12 @@ function Options:Diagnose(quiet)
 		local n, now = ME.Errors:Count()
 		p(("  errors logged: %d distinct, %d this session%s"):format(n, now, n > 0 and " (/mage errors to copy them)" or ""))
 	end
+	if ME.Focus then
+		local names = {}
+		for _, f in ipairs(ME.Focus.ExternalFrames()) do names[#names + 1] = tostring(f.GetName and f:GetName() or "?") end
+		p(("  herb run focus mode: %s, fading now: %s, other panels faded: %s"):format(ME.db.routes.focus ~= false and "on" or "off",
+			yn(ME.Focus:Active()), #names > 0 and table.concat(names, ", ") or "none found"))
+	end
 	p("  client:", (select(4, GetBuildInfo())), "project:", tostring(WOW_PROJECT_ID),
 		"Forever:", yn(WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT))
 	p("  spec:", ME.spec, ("(Arcane %d / Fire %d / Frost %d, detected: %s)"):format(
@@ -1148,7 +1158,7 @@ local function help()
 	print("  /mage routes - Herb routes: most profitable herbs in this zone and the best loop to farm them")
 	print("  /mage farm - Where to farm herbs: every zone's best loop for your level, best gold per hour first")
 	print("  /mage overlay - the gathering overlay (live map of herbs round you); /mage overlay + and - zoom, auto (auto zoom back on), reset (back to the middle). Hold Alt over it to drag it or zoom with the wheel")
-	print("  /mage run - start / stop the herb route here; /mage skip - skip the stop; /mage focus - fade other panels on herb runs (toggle)")
+	print("  /mage run - start / stop the herb route here; /mage skip - skip the stop; /mage focus - fade other panels on herb runs (toggle); /mage focus add - with the mouse over another add-on's panel, fade it too; /mage focus remove")
 	print("  /mage prices - scan herb prices at the open auction house")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
@@ -1220,6 +1230,10 @@ local function slash(msg)
 		ME.Routes:StartOrStop()
 	elseif msg == "skip" or msg == "route skip" then
 		ME.Routes:Skip()
+	elseif msg:find("^focus add") then
+		ME.Focus:Add(raw:match("^%s*[Ff][Oo][Cc][Uu][Ss]%s+[Aa][Dd][Dd]%s+(%S+)"))
+	elseif msg == "focus remove" or msg == "focus clear" then
+		ME.Focus:RemoveAll()
 	elseif msg == "focus" then
 		ME.db.routes.focus = not (ME.db.routes.focus ~= false)
 		ME:Print("Herb run focus mode " .. (ME.db.routes.focus and "on: other panels fade while you follow a herb route." or "off."))

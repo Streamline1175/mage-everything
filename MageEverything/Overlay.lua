@@ -205,7 +205,7 @@ function Overlay:Refresh()
 	if on then
 		if not f then build() end
 		local d = db()
-		f:SetSize(d.size or 340, d.size or 340)
+		f:SetSize(d.size or 260, d.size or 260)
 		f:SetScale(d.scale or 1)
 		f:SetAlpha(d.alpha or 0.9)
 		f:Show()
@@ -281,7 +281,7 @@ function Overlay:Draw(dt)
 	local follow = R_.FollowState()
 	if follow and follow.map ~= map then follow = nil end
 	local w, h = ME.HerbMap.MapSize(map)
-	local size = d.size or 340
+	local size = d.size or 260
 	local half = size / 2
 	local square = d.shape == "square"
 	local R = half * (square and 0.98 or 0.97)
@@ -669,6 +669,12 @@ function Overlay:ApplySettings() self:Refresh() end
 
 function Overlay:OnLogin()
 	Live = ME.LiveNodes
+	-- 1.34.0: smaller by default (340 -> 260 px); a size you picked stays.
+	local d = db()
+	if not d.sizeMoved then
+		if d.size == 340 then d.size = 260 end
+		d.sizeMoved = true
+	end
 	ME:Listen("HERB_LOOTED", onPick)
 	C_Timer.NewTicker(0.5, function() ME.Call("overlay refresh", Overlay.Refresh, Overlay) end)
 	ME:On("PLAYER_REGEN_DISABLED", function() Overlay:Refresh() end)

@@ -643,29 +643,85 @@ function Loot:Refresh()
 end
 
 ---------------------------------------------------------------------------
--- Loot feed: the last few pickups above the bar, each with its icon and
--- value, fading after a few seconds.
+-- Loot feed: the last pickups above the bar, each with its icon and value.
+-- With loot.feedKeep (default) the last 10 items stay listed (newest at
+-- the bottom, older ones dimmer) and are kept per character across a
+-- reload or relog; coin lines fade after a few seconds. Otherwise every
+-- line fades after a few seconds, as before.
 ---------------------------------------------------------------------------
 local feed, feedLines = nil, {}
-local FEED_LINES, FEED_TIME = 6, 9
+local FEED_LINES, FEED_TIME, KEEP = 10, 9, 10
+
+local function keeping() return db().feedKeep ~= false end
+local function recentStore()
+	ME.root.lootRecent = ME.root.lootRecent or {}
+	local key = ME.charKey or "?"
+	ME.root.lootRecent[key] = ME.root.lootRecent[key] or {}
+	return ME.root.lootRecent[key]
+end
+-- The kept items, saved (without the feed's own timing).
+local function saveRecent()
+	local list = {}
+	for _, e in ipairs(feedLines) do
+		if e.keep and #list < KEEP then list[#list + 1] = { icon = e.icon, text = e.text, value = e.value, t = e.t } end
+	end
+	ME.root.lootRecent = ME.root.lootRecent or {}
+	ME.root.lootRecent[ME.charKey or "?"] = list
+end
+
+-- Above the bar, or below it when there is no room above (or as chosen:
+-- loot.feedSide 1 auto, 2 above, 3 below). The newest line is next to the bar.
+local feedBelow
+local function placeFeed(n)
+	local side = db().feedSide or 1
+	local below = side == 3
+	if side == 1 then
+		local top = UIParent:GetTop() or 768
+		local barTop = bar:GetTop()
+		local scale = (bar:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+		below = barTop ~= nil and (top - barTop * scale) < (n * 16 + 12) * scale
+	end
+	if below == feedBelow then return end
+	feedBelow = below
+	feed:ClearAllPoints()
+	if below then feed:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -4) else feed:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4) end
+	for i, fs in ipairs(feed.lines) do
+		fs:ClearAllPoints()
+		if below then fs:SetPoint("TOPLEFT", feed, "TOPLEFT", 2, -(i - 1) * 16) else fs:SetPoint("BOTTOMLEFT", feed, "BOTTOMLEFT", 2, (i - 1) * 16) end
+	end
+end
 
 local function feedDraw()
 	if not feed then return end
+	pcall(placeFeed, keeping() and KEEP or 6)
 	local now = GetTime()
-	local any = false
-	for i = 1, FEED_LINES do
-		local e, fs = feedLines[i], feed.lines[i]
-		if e and now - e.at < FEED_TIME then
-			local age = now - e.at
+	local keep = keeping()
+	local shown = 0
+	for _, e in ipairs(feedLines) do
+		if shown >= FEED_LINES then break end
+		local age = now - e.at
+		local live = age < FEED_TIME
+		if live or (keep and e.keep) then
+			shown = shown + 1
+			local fs = feed.lines[shown]
 			fs:SetText(("|T%s:14:14:0:0:64:64:5:59:5:59|t %s  |cffffd100%s|r"):format(tostring(e.icon), e.text, Value.Money(e.value)))
-			fs:SetAlpha(age > FEED_TIME - 2 and (FEED_TIME - age) / 2 or 1)
+			local a = 1
+			if keep and e.keep then
+				a = shown <= 3 and 1 or math.max(0.45, 1 - (shown - 3) * 0.08)
+			elseif age > FEED_TIME - 2 then
+				a = (FEED_TIME - age) / 2
+			end
+			fs:SetAlpha(a)
 			fs:Show()
-			any = true
-		else
-			fs:Hide()
 		end
 	end
-	feed:SetShown(any)
+	for i = shown + 1, FEED_LINES do feed.lines[i]:Hide() end
+	feed:SetShown(shown > 0)
+end
+function Loot:ClearRecent()
+	for i = #feedLines, 1, -1 do if feedLines[i].keep then table.remove(feedLines, i) end end
+	saveRecent()
+	feedDraw()
 end
 
 -- The second line (last kill, dungeon run) reaches the right edge, less
@@ -699,10 +755,9 @@ function Loot:FitSubLine()
 end
 
 -- merge: add to the newest line when it is the same kind (coin).
-function Loot:Feed(icon, text, value, merge)
-	local d = db()
-	if not d.feed or not bar or ME.Providers:Yield("lootFeed") then return end
-	if not feed then
+local function ensureFeed()
+	if feed or not bar then return end
+	do
 		feed = CreateFrame("Frame", nil, bar)
 		feed:SetSize(260, FEED_LINES * 16)
 		feed:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4)
@@ -716,12 +771,28 @@ function Loot:Feed(icon, text, value, merge)
 		end
 		C_Timer.NewTicker(0.5, feedDraw)
 	end
+end
+
+function Loot:Feed(icon, text, value, merge)
+	local d = db()
+	if not d.feed or not bar or ME.Providers:Yield("lootFeed") then return end
+	ensureFeed()
 	local newest = feedLines[1]
 	if merge and newest and newest.merge and GetTime() - newest.at < 6 then
 		newest.value, newest.at = newest.value + value, GetTime()
 	else
-		table.insert(feedLines, 1, { icon = icon or "Interface\\Icons\\INV_Misc_QuestionMark", text = text, value = value, at = GetTime(), merge = merge })
-		feedLines[FEED_LINES + 1] = nil
+		table.insert(feedLines, 1, { icon = icon or "Interface\\Icons\\INV_Misc_QuestionMark", text = text, value = value, at = GetTime(), merge = merge,
+			keep = not merge, t = time() })
+		-- Coin lines go once faded; items up to KEEP stay.
+		local kept = 0
+		for i = 1, #feedLines do
+			local e = feedLines[i]
+			if e and e.keep then kept = kept + 1 end
+			if e and ((e.keep and kept > KEEP) or (not e.keep and GetTime() - e.at > FEED_TIME)) then feedLines[i] = false end
+		end
+		for i = #feedLines, 1, -1 do if not feedLines[i] then table.remove(feedLines, i) end end
+		while #feedLines > KEEP + FEED_LINES do table.remove(feedLines) end
+		if not merge then saveRecent() end
 	end
 	feedDraw()
 end
@@ -741,7 +812,9 @@ function Loot:Menu(anchor)
 		{ "Mobs: what is worth farming", function() ME.LootWindow:Toggle(3) end },
 		{ "Report the dungeon run to the party", function() ME.Dungeon:Report() end },
 		{ "Print the best drops to chat", function() Loot:Print() end },
-		{ function() return "Loot feed: " .. (db().feed and "on" or "off") end, function() db().feed = not db().feed end },
+		{ function() return "Loot feed: " .. (db().feed and "on" or "off") end, function() db().feed = not db().feed feedDraw() end },
+		{ function() return "Keep the last 10 items listed: " .. (keeping() and "on" or "off") end, function() db().feedKeep = not keeping() feedDraw() end },
+		{ "Clear the recent loot list", function() Loot:ClearRecent() end },
 		{ function() return "Alerts for valuable drops: " .. (db().alerts and "on" or "off") end, function() db().alerts = not db().alerts end },
 		{ "Start a new session", function() Loot:NewSession() end },
 	}
@@ -822,6 +895,15 @@ function Loot:OnLogin()
 	end
 	ME.root.lootSession[key] = self.session
 	build()
+	-- The last items looted, as they were before the reload or relog.
+	local recent = recentStore()
+	if #recent > 0 then
+		for i, e in ipairs(recent) do
+			if i > KEEP then break end
+			feedLines[#feedLines + 1] = { icon = e.icon, text = e.text, value = e.value or 0, at = -1000, keep = true, t = e.t }
+		end
+		if db().feed and not ME.Providers:Yield("lootFeed") then ensureFeed() C_Timer.After(0, feedDraw) end
+	end
 	ME:On("CHAT_MSG_LOOT", onLoot)
 	ME:On("CHAT_MSG_MONEY", onMoney)
 	ME:Listen("DEMO", function() Loot:Refresh() end)

@@ -7,6 +7,11 @@
 -- back the moment a fight starts or the route ends. The route's own parts
 -- (overlay, arrow, bar), alerts and the herb badge never fade.
 --
+-- The quest tracker fades too (the game's, Questie's), and any other
+-- add-on's panel you add with /mage focus add (with the mouse over it).
+-- Those frames are not the add-on's own, so their alpha is only set, never
+-- wrapped: it is put back to what it was when the fade ends.
+--
 -- Also: a warning once per run when your bags are nearly full.
 local _, ME = ...
 local Focus = ME:NewModule("Focus")
@@ -53,10 +58,64 @@ function Focus:Active()
 	return db().focus ~= false and ME.Routes:Following() and not fighting()
 end
 
+-- Quest trackers (the game's own across versions, and Questie's).
+Focus.TRACKERS = { "ObjectiveTrackerFrame", "QuestWatchFrame", "WatchFrame", "Questie_BaseFrame", "QuestieTrackerBaseFrame", "Questie_TrackerBaseFrame" }
+
+-- Other add-ons' frames: alpha set directly, the frame's own put back after.
+local ext = setmetatable({}, { __mode = "k" }) -- frame -> { base = alpha before, m = factor }
+local function setExternal(f, m)
+	local st = ext[f]
+	if m >= 1 then
+		if st then
+			pcall(f.SetAlpha, f, st.base)
+			ext[f] = nil
+		end
+		return
+	end
+	local cur = tonumber(ME.Try(f.GetAlpha, f)) or 1
+	if not st then
+		st = { base = cur, m = m }
+		ext[f] = st
+	elseif math.abs(cur - st.base * st.m) > 0.02 then
+		-- Its add-on changed it meanwhile: that is its alpha now.
+		st.base = cur
+	end
+	st.m = m
+	local want = st.base * m
+	if math.abs(cur - want) > 0.01 then pcall(f.SetAlpha, f, want) end
+end
+
+local function externalFrames()
+	local list = {}
+	if db().focusTracker ~= false then
+		for _, name in ipairs(Focus.TRACKERS) do
+			local f = G(name)
+			if type(f) == "table" and f.SetAlpha then list[#list + 1] = f end
+		end
+	end
+	for _, name in ipairs(db().focusExtra or {}) do
+		local f = G(name)
+		if type(f) == "table" and f.SetAlpha then list[#list + 1] = f end
+	end
+	return list
+end
+Focus.ExternalFrames = externalFrames
+
 function Focus:Update()
 	local active = self:Active()
 	local a = math.max(0, math.min(1, tonumber(db().focusAlpha) or 0.25))
 	local hover = db().focusHover ~= false and G("MouseIsOver")
+	for _, f in ipairs(externalFrames()) do
+		local m = 1
+		if active and not (hover and ME.Try(MouseIsOver, f)) then m = a end
+		setExternal(f, m)
+	end
+	-- One taken off the list, or the tracker option turned off: back to normal.
+	for f in pairs(ext) do
+		local listed = false
+		for _, g in ipairs(externalFrames()) do if g == f then listed = true break end end
+		if not listed then setExternal(f, 1) end
+	end
 	for _, key in ipairs(Focus.FADE) do
 		local f = ME.movableByKey[key]
 		if f then
@@ -68,6 +127,42 @@ function Focus:Update()
 end
 
 function Focus:ApplySettings() self:Update() end
+
+-- /mage focus add: the named panel under the mouse (its outermost named
+-- parent below the screen) fades on herb runs too.
+local function underMouse()
+	local foci = G("GetMouseFoci") and ME.Try(GetMouseFoci)
+	local f = type(foci) == "table" and foci[1] or (G("GetMouseFocus") and ME.Try(GetMouseFocus))
+	local best
+	local up = 0
+	while type(f) == "table" and f ~= UIParent and f ~= G("WorldFrame") and up < 20 do
+		local name = f.GetName and ME.Try(f.GetName, f)
+		if type(name) == "string" and name ~= "" then best = name end
+		f = f.GetParent and ME.Try(f.GetParent, f)
+		up = up + 1
+	end
+	return best
+end
+function Focus:Add(name)
+	name = name and name ~= "" and name or underMouse()
+	if not name then
+		ME:Print("Put the mouse over the panel you want faded on herb runs, then type /mage focus add (or /mage focus add FrameName).")
+		return
+	end
+	if name:find("^MageEverything") then ME:Print("Mage Everything's own panels already fade in focus mode.") return end
+	local list = db().focusExtra or {}
+	db().focusExtra = list
+	for _, n in ipairs(list) do if n == name then ME:Print(name .. " is already on the focus list.") return end end
+	list[#list + 1] = name
+	ME:Print(("%s fades on herb runs from now on (/mage focus remove takes everything off the list)."):format(name))
+	self:Update()
+end
+function Focus:RemoveAll()
+	local list = db().focusExtra or {}
+	db().focusExtra = {}
+	self:Update()
+	ME:Print(#list > 0 and ("Taken off the focus list: " .. table.concat(list, ", ") .. ".") or "Nothing was on the focus list.")
+end
 
 ---------------------------------------------------------------------------
 -- Bags nearly full on a run

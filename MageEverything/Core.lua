@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.33.0"
+ME.version = "1.34.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -96,8 +96,8 @@ ME.defaults = {
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
 	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, loopMinutes = 15, cheapPercent = 25, nearMe = false,
 		farmAbove = 10, enemyZones = false, goldGoal = 0, avoidDanger = true, miniThickness = 1, miniAlpha = 0.55, terrain = true, learnGround = true, passYards = 100, arrowScale = 1, scanHours = 12, ahPanel = true,
-		liveNodes = true, skipRegrowing = true, focus = true, focusAlpha = 0.25, focusHover = true, upSound = true, bagWarnRun = true },
-	overlay = { enabled = true, always = false, replaceHud = true, size = 340, yards = 220, autoZoom = true, rotate = true, alpha = 0.9, scale = 1, spots = true,
+		liveNodes = true, skipRegrowing = true, focus = true, focusAlpha = 0.25, focusHover = true, focusTracker = true, focusExtra = {}, upSound = true, bagWarnRun = true },
+	overlay = { enabled = true, always = false, replaceHud = true, size = 260, yards = 220, autoZoom = true, rotate = true, alpha = 0.9, scale = 1, spots = true,
 		chevrons = true, danger = true, labels = true, header = true, backdrop = true, backdropAlpha = 0.22, hideCombat = false, shape = "round",
 		style = 1, aheadStops = 3, dangerAlpha = 0.35 },
 	herbs = { mini = true, miniScale = 1.0, pins = true, minimapPins = true, gatherMate = true, pinsWithGatherMate = false },
@@ -116,7 +116,7 @@ ME.defaults = {
 		nodeFX = true, nodeFXSize = 36, nodeFXObjectsOnly = true, nodeFXSound = false, nodeBadge = true },
 	reagents = { warn = true, warnBelow = 1, autoBuy = false, keepFree = 2,
 		stock = { teleport = 5, portal = 5, powder = 10, feather = 10 } },
-	loot = { enabled = true, alerts = true, chat = true, bar = true, barScale = 1.0, minValue = 1, qualityAt = 3, keepJunk = true, boe = true, runs = true, rollAdvice = true, tooltips = true, goal = 0, hourLimit = 5, services = true, feed = true, coinIcons = true,
+	loot = { enabled = true, alerts = true, chat = true, bar = true, barScale = 1.0, minValue = 1, qualityAt = 3, keepJunk = true, boe = true, runs = true, rollAdvice = true, tooltips = true, goal = 0, hourLimit = 5, services = true, feed = true, feedKeep = true, feedSide = 1, coinIcons = true,
 		ignore = {}, prices = {}, goals = {}, wish = {}, sourceTips = true, sellOldGear = false, autoGreed = false, autoGreedMax = 2,
 		slowNudge = true, lapOnZone = true, barLine = 1, barText = "{net}/h net  luck {luck}" },
 	upgrades = { enabled = true, loot = true, quest = true, tooltip = true, margin = 5, pawn = true },

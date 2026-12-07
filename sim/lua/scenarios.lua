@@ -1255,14 +1255,21 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		ME.root.nodes[map] = list
 		rawset(_G, "GatherMate2HerbDB", nil)
 		ME.root.errors = nil
+		local trk = CreateFrame("Frame", "ObjectiveTrackerFrame", UIParent)
+		trk:SetSize(200, 300)
+		trk:SetPoint("TOPRIGHT", -40, -220)
+		trk:Show()
 		P.mapX, P.mapY = 0.5, 0.5
 		R:Toggle()
 		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
 		R:Start()
 		R:Toggle()
 		e.wait(1)
-		-- Focus mode: other panels fade on the run.
+		-- Focus mode: other panels fade on the run (the quest tracker too).
 		e.wait(0.6)
+		local tracker = rawget(_G, "ObjectiveTrackerFrame")
+		e.expect(tracker and tracker:GetAlpha() < 0.5, ("The quest tracker fades on the run (alpha %.2f)"):format(tracker and tracker:GetAlpha() or -1))
+		e.expect(math.floor(rawget(_G, "MageEverythingGatherOverlay"):GetWidth() + 0.5) == 260, "The overlay is 260 px across by default")
 		local feed = ME.movableByKey.xpfeed
 		local alphaBefore = feed and feed:GetAlpha() or 1
 		e.expect(feed and alphaBefore < 0.5, ("Focus mode fades the XP log on the run (alpha %.2f)"):format(alphaBefore))
@@ -1293,6 +1300,7 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		e.wait(1)
 		e.expect(P.combat, "In combat while following the route")
 		e.expect(feed:GetAlpha() > 0.9, "In a fight every panel comes back")
+		e.expect(tracker:GetAlpha() > 0.9, "The quest tracker comes back in a fight")
 		e.fight(mob, { "Fire Blast", "Frostbolt" })
 		e.wait(1.5)
 		e.expect(ME.Errors:Count() == 0, "No errors during the fight (" .. ME.Errors:Count() .. ")")
@@ -1310,6 +1318,20 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		copy:Hide()
 		SlashCmdList.MAGEEVERYTHING("errors clear")
 		e.expect(ME.Errors:Count() == 0, "/mage errors clear empties it")
+		-- The gold tracker keeps the last 10 items looted, across a reload.
+		for i = 1, 12 do ME.Loot:Feed(136246, ("|cffffffff[Herb %d]|r"):format(i), 1000 * i) end
+		ME.Loot:Feed(133784, "12s 30c", 1230, true)
+		e.wait(12)
+		local kept = ME.root.lootRecent[ME.charKey or "?"]
+		e.expect(kept and #kept == 10 and kept[1].text:find("Herb 12", 1, true) ~= nil, "The last 10 items are kept (" .. (kept and #kept or 0) .. "), newest first")
+		local lines = 0
+		local lootbar = rawget(_G, "MageEverythingLoot")
+		for _, g in ipairs({ lootbar:GetChildren() }) do
+			for _, r in ipairs({ g:GetRegions() }) do
+				if r:GetObjectType() == "FontString" and r:IsShown() and (r:GetText() or ""):find("Herb %d+") then lines = lines + 1 end
+			end
+		end
+		e.expect(lines == 10, "They stay listed above the gold tracker after the feed would have faded (" .. lines .. " lines)")
 	end })
 
 add({ key = "routesdense", name = "Herb route in a crowded zone", group = "Gathering",

@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.34.0"] = {
+		"Gathering overlay: smaller, 260 px across instead of 340 (if you had kept the old size it changes too; the size slider still goes from 200 to 800).",
+		"Herb run focus mode now fades the quest tracker too (the game's and Questie's; an option). Any other add-on's panel can join: put the mouse over it and type /mage focus add (/mage focus remove takes them all off). Their own opacity is put back when the fade ends. /mage diag lists what is faded.",
+		"Gold tracker: the last 10 items you looted stay listed beside it (newest next to the bar, older ones dimmer) instead of fading after a few seconds, and are kept across a reload or relog, per character. Coin lines still fade. The list goes above the bar, or below it when there is no room above (an option); turn it off or clear it from the bar's right-click menu.",
+	},
 	["1.33.0"] = {
 		"Herb run focus mode: while you follow a herb route out of combat, the other Mage Everything panels (XP log, gold tracker, herbalism bar, reminders, procs, HUD, portals, cooldowns) fade to 25%, so the overlay and the world stand out. A panel comes back while the mouse is over it, and all of them come back the moment a fight starts or the route ends. Opacity and hover are options; /mage focus toggles it.",
 		"Gathering overlay: move it any time by holding Alt over it and dragging (the wheel zooms, right-click puts it back in the middle); without Alt your clicks still go through it to the world. /mage overlay reset and /mage overlay auto (auto zoom back on).",
