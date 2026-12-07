@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.32.2"
+ME.version = "1.33.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -96,10 +96,10 @@ ME.defaults = {
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
 	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, loopMinutes = 15, cheapPercent = 25, nearMe = false,
 		farmAbove = 10, enemyZones = false, goldGoal = 0, avoidDanger = true, miniThickness = 1, miniAlpha = 0.55, terrain = true, learnGround = true, passYards = 100, arrowScale = 1, scanHours = 12, ahPanel = true,
-		liveNodes = true, skipRegrowing = true },
+		liveNodes = true, skipRegrowing = true, focus = true, focusAlpha = 0.25, focusHover = true, upSound = true, bagWarnRun = true },
 	overlay = { enabled = true, always = false, replaceHud = true, size = 340, yards = 220, autoZoom = true, rotate = true, alpha = 0.9, scale = 1, spots = true,
 		chevrons = true, danger = true, labels = true, header = true, backdrop = true, backdropAlpha = 0.22, hideCombat = false, shape = "round",
-		style = 1, aheadStops = 3 },
+		style = 1, aheadStops = 3, dangerAlpha = 0.35 },
 	herbs = { mini = true, miniScale = 1.0, pins = true, minimapPins = true, gatherMate = true, pinsWithGatherMate = false },
 	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true,
 		container = true, threat = true, fade = true, style = 1, texture = 1, width = 128, height = 11,
@@ -316,7 +316,10 @@ ME.scalers = {
 	herbmini = { "herbs", "miniScale" }, routearrow = { "routes", "arrowScale" }, overlay = { "overlay", "scale" }, lootbar = { "loot", "barScale" }, decurse = { "group", "barScale" },
 }
 
+ME.SavePosition = savePosition
+ME.movableByKey = {}
 function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
+	ME.movableByKey[key] = f
 	f.meDefault = { point or "CENTER", x or 0, y or 0 }
 	f.meKey = key
 	self:RestorePosition(f, key, point, x, y)

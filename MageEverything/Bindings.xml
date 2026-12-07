@@ -34,4 +34,10 @@
 	<Binding name="MAGEEVERYTHING_OVERLAYOUT" category="ADDONS">
 		MageEverything_Bind("overlayout")
 	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE" category="ADDONS">
+		MageEverything_Bind("route")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_SKIP" category="ADDONS">
+		MageEverything_Bind("skip")
+	</Binding>
 </Bindings>

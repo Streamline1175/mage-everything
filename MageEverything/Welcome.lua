@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.33.0"] = {
+		"Herb run focus mode: while you follow a herb route out of combat, the other Mage Everything panels (XP log, gold tracker, herbalism bar, reminders, procs, HUD, portals, cooldowns) fade to 25%, so the overlay and the world stand out. A panel comes back while the mouse is over it, and all of them come back the moment a fight starts or the route ends. Opacity and hover are options; /mage focus toggles it.",
+		"Gathering overlay: move it any time by holding Alt over it and dragging (the wheel zooms, right-click puts it back in the middle); without Alt your clicks still go through it to the world. /mage overlay reset and /mage overlay auto (auto zoom back on).",
+		"Gathering overlay: the red areas round elites are much lighter, a thin ring with a faint hatch instead of a solid disc, and no longer spill past the overlay's edge. How strongly they are filled is an option (0: ring only).",
+		"Herb runs: a soft ping when a herb is found up (an option); a warning once per run when your bags are down to 3 free slots; when you stop, gold per hour, loops and what you gathered by herb. New key bindings: start / stop the herb route (it works out the loop first if there is none) and skip a stop; also /mage run and /mage skip.",
+	},
 	["1.32.2"] = {
 		"Fixed: errors over and over in combat while following a herb route. The check for being stuck read your speed in a way that, once the game hides it in combat, compared a hidden value (about four errors a second). The same kind of read of names (and anything else returning several values) is made safe everywhere.",
 		"Error log: /mage errors opens every Lua error from Mage Everything, and any action the game blocked for it, ready to copy: each error once with how often, when, in or out of combat, the zone, the call stack and the locals, plus the add-ons you have loaded. Kept across /reload; /mage errors clear empties it (also buttons under Chores, Troubleshooting). Chat says once when an error is caught. Errors still reach BugSack and the game's own error window as before.",

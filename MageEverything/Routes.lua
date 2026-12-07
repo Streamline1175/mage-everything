@@ -1249,7 +1249,18 @@ function Routes:Stop()
 	local mins = (GetTime() - follow.started) / 60
 	local live = ""
 	if (follow.skipped or 0) > 0 then live = (" %d regrowing stops skipped."):format(follow.skipped) end
-	ME:Print(("Herb route stopped: %d herbs picked in %d min (%s).%s"):format(follow.found, mins + 0.5, ME.Value.Money(follow.earned), live))
+	local rate = mins >= 1 and (", %s/h"):format(ME.Value.Money(follow.earned / mins * 60)) or ""
+	ME:Print(("Herb route stopped: %d herbs picked in %d min (%s%s), %d loop%s.%s"):format(follow.found, mins + 0.5, ME.Value.Money(follow.earned), rate,
+		follow.loops, follow.loops == 1 and "" or "s", live))
+	-- What you gathered, most first.
+	local got = {}
+	for id, n in pairs(follow.herbs or {}) do got[#got + 1] = { id = id, n = n } end
+	table.sort(got, function(a, b) return a.n > b.n end)
+	if #got > 0 then
+		local parts = {}
+		for i = 1, math.min(6, #got) do parts[#parts + 1] = ("%dx %s"):format(got[i].n, (ME.Herbs.NodeInfo(got[i].id)) or ("item " .. got[i].id)) end
+		ME:Print("  Gathered: " .. table.concat(parts, ", ") .. (#got > 6 and ", ..." or ""))
+	end
 	follow = nil
 	self:RefreshHUD()
 	self:Refresh()
@@ -1264,6 +1275,27 @@ function Routes:Skip()
 end
 
 function Routes:Following() return follow ~= nil end
+-- Key binding: stop the route, or start the one planned for this zone
+-- (planning it first when there is none).
+function Routes:StartOrStop()
+	if follow then self:Stop() return end
+	local map = ME.HerbMap.Here()
+	if self.plan and self.plan.route and #self.plan.route > 0 and self.plan.map == map and not self.plan.busy then self:Start() return end
+	if not map then ME:Print("No herb route here.") return end
+	ME:Print("Working out the best herb loop here...")
+	self:Plan(map)
+	local tries, t = 0, nil
+	t = C_Timer.NewTicker(0.5, function()
+		tries = tries + 1
+		local p = self.plan
+		if p and p.map == map and not p.busy and p.route then
+			t:Cancel()
+			if #p.route > 0 then self:Start() else ME:Print("No herb loop worth running here yet (no known spots of herbs you can pick).") end
+		elseif tries > 60 then
+			t:Cancel()
+		end
+	end)
+end
 -- Current stop: index, stop, stops passed, herbs picked (nil when not following).
 function Routes:Current()
 	if not follow then return nil end
@@ -1394,6 +1426,8 @@ local function onHerb(id, qty)
 		c[follow.map] = c[follow.map] or { passed = 0, found = 0 }
 		c[follow.map].found = c[follow.map].found + 1
 		follow.earned = follow.earned + (Routes:Price(id)) * (qty or 1)
+		follow.herbs = follow.herbs or {}
+		follow.herbs[id] = (follow.herbs[id] or 0) + (qty or 1)
 		-- Picked at the stop (spots from other sources sit a little off): on you go.
 		local d = yardsTo(follow.route[follow.idx])
 		if d and d <= math.max(45, reach()) then advance(true) Routes:RefreshHUD() end

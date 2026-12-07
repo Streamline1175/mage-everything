@@ -1261,11 +1261,38 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		R:Start()
 		R:Toggle()
 		e.wait(1)
+		-- Focus mode: other panels fade on the run.
+		e.wait(0.6)
+		local feed = ME.movableByKey.xpfeed
+		local alphaBefore = feed and feed:GetAlpha() or 1
+		e.expect(feed and alphaBefore < 0.5, ("Focus mode fades the XP log on the run (alpha %.2f)"):format(alphaBefore))
+		e.expect(rawget(_G, "MageEverythingGatherOverlay"):GetAlpha() > 0.5, "The overlay itself does not fade")
+		-- Alt over the overlay: it can be dragged; let go of Alt and clicks go through again.
+		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local alt = true
+		rawset(_G, "IsAltKeyDown", function() return alt end)
+		rawset(_G, "MouseIsOver", function(fr) return fr == ov end)
+		e.wait(0.2)
+		e.expect(ov:IsMouseEnabled() and ov.hint:IsShown(), "Holding Alt over the overlay lets you drag it (with a hint)")
+		local _, _, _, x0, y0 = ov:GetPoint(1)
+		UI.mouseX, UI.mouseY = UI.mouseX or 600, UI.mouseY or 400
+		ov:GetScript("OnDragStart")(ov)
+		ov:ClearAllPoints()
+		ov:SetPoint("CENTER", UIParent, "CENTER", (x0 or 0) + 220, (y0 or 0) - 60)
+		ov:GetScript("OnDragStop")(ov)
+		local saved = ME.db.pos.overlay
+		e.expect(saved and math.abs((saved[3] or 0) - ((x0 or 0) + 220)) < 1, "Dragging moves the overlay and keeps the new place")
+		alt = false
+		e.wait(0.2)
+		e.expect(not ov:IsMouseEnabled() and not ov.hint:IsShown(), "Without Alt, clicks go through the overlay again")
+		rawset(_G, "IsAltKeyDown", nil)
+		rawset(_G, "MouseIsOver", nil)
 		local mob = SC.spawn("apprentice", { dist = 20, angle = 0.2, firstCast = 2 })
 		e.target(mob)
 		W.aggro(mob)
 		e.wait(1)
 		e.expect(P.combat, "In combat while following the route")
+		e.expect(feed:GetAlpha() > 0.9, "In a fight every panel comes back")
 		e.fight(mob, { "Fire Blast", "Frostbolt" })
 		e.wait(1.5)
 		e.expect(ME.Errors:Count() == 0, "No errors during the fight (" .. ME.Errors:Count() .. ")")

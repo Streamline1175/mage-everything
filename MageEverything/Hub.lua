@@ -209,6 +209,8 @@ function MageEverything_Bind(what)
 	elseif what == "overlay" then ME.Overlay:Toggle()
 	elseif what == "overlayin" then ME.Overlay:Zoom(-40)
 	elseif what == "overlayout" then ME.Overlay:Zoom(40)
+	elseif what == "route" then ME.Routes:StartOrStop()
+	elseif what == "skip" then ME.Routes:Skip()
 	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end end
 end
 
@@ -216,6 +218,8 @@ BINDING_NAME_MAGEEVERYTHING_MENU = "Quick menu"
 BINDING_NAME_MAGEEVERYTHING_OVERLAY = "Gathering overlay"
 BINDING_NAME_MAGEEVERYTHING_OVERLAYIN = "Gathering overlay: zoom in"
 BINDING_NAME_MAGEEVERYTHING_OVERLAYOUT = "Gathering overlay: zoom out"
+BINDING_NAME_MAGEEVERYTHING_ROUTE = "Herb route: start / stop"
+BINDING_NAME_MAGEEVERYTHING_SKIP = "Herb route: skip this stop"
 BINDING_NAME_MAGEEVERYTHING_OPTIONS = "Options"
 BINDING_NAME_MAGEEVERYTHING_LOOT = "Loot and gold window"
 BINDING_NAME_MAGEEVERYTHING_PLATES = "Nameplate editor"

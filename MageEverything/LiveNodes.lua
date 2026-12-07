@@ -177,7 +177,10 @@ local function seeHerb(id, name)
 	if not Live:On() then return end
 	local fresh = not chase or chase.key ~= k
 	chase = { map = map, x = sx, y = sy, id = known, key = k, name = name or (known and ME.Herbs.NodeInfo(known)) or "Herb", at = GetTime(), guid = guid }
-	if fresh then ME:Fire("HERB_SEEN", map, k, sx, sy, known) end
+	if fresh then
+		if db().upSound ~= false then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175, "SFX") end
+		ME:Fire("HERB_SEEN", map, k, sx, sy, known)
+	end
 end
 
 local function markEmpty(map, s)

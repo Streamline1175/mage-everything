@@ -242,12 +242,13 @@ local function define()
 		"A live map round you over the game world: the loop as walked, chevrons along the way to go, herb icons at the stops, every herb spot near you (dimmed while it regrows), danger in red and a header with gold per hour. /mage overlay shows it any time as a gathering radar.")
 	dropdown(db.overlay, "style", "Gathering overlay: look", { "Clean (the next few stops, the rest faint)", "Detailed (the whole loop, every spot)" },
 		"Clean shows the next stops as icons with their legs, the rest of the loop as a faint thread and dots, drops and stuck places only near you, spots off the route only when found up, and a short header.")
+	slider(db.overlay, "dangerAlpha", "Gathering overlay: elite / danger area fill", "How strongly the areas round elites and mobs well above you are filled in (0: outline only).", 0, 1, 0.05, "%.2f")
 	slider(db.overlay, "aheadStops", "Gathering overlay: stops shown in full ahead (clean look)", nil, 1, 8, 1, "%d")
 	check(db.overlay, "replaceHud", "Gathering overlay: hide the route arrow and route bar while it shows", "It shows the way ahead and the run's numbers itself.")
 	check(db.overlay, "rotate", "Gathering overlay: turn with me (off: north up)", nil)
 	check(db.overlay, "autoZoom", "Gathering overlay: zoom to keep the next stop in view", "Off: the zoom below (or /mage overlay + and -).")
 	slider(db.overlay, "yards", "Gathering overlay: yards from the middle to the edge", nil, 80, 600, 20, "%d yd")
-	slider(db.overlay, "size", "Gathering overlay: size on screen", "Move it with /mage unlock.", 200, 800, 20, "%d px")
+	slider(db.overlay, "size", "Gathering overlay: size on screen", "Hold Alt over it to drag it (or /mage unlock).", 200, 800, 20, "%d px")
 	slider(db.overlay, "alpha", "Gathering overlay: opacity", nil, 0.3, 1, 0.05, "%.2f")
 	slider(db.overlay, "backdropAlpha", "Gathering overlay: backdrop darkness", "A faint dark disc under it so lines read on bright ground (0: none).", 0, 0.6, 0.02, "%.2f")
 	check(db.overlay, "spots", "Gathering overlay: every herb spot near me", "Dimmed with minutes left while a spot you picked regrows.")
@@ -287,6 +288,13 @@ local function define()
 		"Uses the herb the game marks in front of you (the herb icon option above): a marked herb shows as UP on the overlay and the arrow leads to it; "
 		.. "a known spot close in front of you with nothing marked counts as empty and regrowing. Spots learn how often they are up, and routes weigh them by it. "
 		.. "Needs 'Show an icon over herbs and ore' (or the game's Interact Key) on; switches itself off if the game never marks a herb you pick.")
+	check(db.routes, "upSound", "Herb routes: a ping when a herb is found up", "Plays the map ping sound when live detection marks a herb in front of you.")
+	check(db.routes, "focus", "Herb routes: focus mode (other panels fade while I follow a route)",
+		"The XP log, gold tracker, herbalism bar, reminders, procs, HUD and other Mage Everything panels fade while you follow a herb route out of combat. "
+		.. "A panel comes back while the mouse is over it, and all come back the moment a fight starts. /mage focus toggles it.")
+	slider(db.routes, "focusAlpha", "Herb routes: focus mode panel opacity", nil, 0, 1, 0.05, "%.2f")
+	check(db.routes, "focusHover", "Herb routes: focus mode shows a panel while the mouse is over it", nil)
+	check(db.routes, "bagWarnRun", "Herb routes: warn once per run when bags are nearly full", "3 free slots or fewer (bags for herbs or other special bags are not counted).")
 	check(db.routes, "skipRegrowing", "Herb routes: skip stops still regrowing",
 		"A stop you picked, or found empty, within the regrow time is passed over and the arrow goes on to the next.")
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
@@ -1139,7 +1147,8 @@ local function help()
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
 	print("  /mage routes - Herb routes: most profitable herbs in this zone and the best loop to farm them")
 	print("  /mage farm - Where to farm herbs: every zone's best loop for your level, best gold per hour first")
-	print("  /mage overlay - the gathering overlay (live map of herbs round you); /mage overlay + and - zoom")
+	print("  /mage overlay - the gathering overlay (live map of herbs round you); /mage overlay + and - zoom, auto (auto zoom back on), reset (back to the middle). Hold Alt over it to drag it or zoom with the wheel")
+	print("  /mage run - start / stop the herb route here; /mage skip - skip the stop; /mage focus - fade other panels on herb runs (toggle)")
 	print("  /mage prices - scan herb prices at the open auction house")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
@@ -1202,6 +1211,19 @@ local function slash(msg)
 		ME.Routes:ToggleFarm()
 	elseif msg == "overlay" or msg == "radar" or msg == "gather" then
 		ME.Overlay:Toggle()
+	elseif msg == "overlay reset" then
+		ME.Overlay:ResetPosition()
+	elseif msg == "overlay auto" then
+		ME.db.overlay.autoZoom = true
+		ME:Print("Gathering overlay: auto zoom on.")
+	elseif msg == "route start" or msg == "route stop" or msg == "run" then
+		ME.Routes:StartOrStop()
+	elseif msg == "skip" or msg == "route skip" then
+		ME.Routes:Skip()
+	elseif msg == "focus" then
+		ME.db.routes.focus = not (ME.db.routes.focus ~= false)
+		ME:Print("Herb run focus mode " .. (ME.db.routes.focus and "on: other panels fade while you follow a herb route." or "off."))
+		ME.Focus:Update()
 	elseif msg == "overlay +" or msg == "overlay in" then
 		ME.Overlay:Zoom(-40)
 	elseif msg == "overlay -" or msg == "overlay out" then

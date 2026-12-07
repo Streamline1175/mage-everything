@@ -30,6 +30,7 @@ local MEDIA = "Interface\\AddOns\\MageEverything\\Media\\"
 
 local f, canvas
 local acc, zoom = 0, nil -- frame time saved up; the zoom shown (eased)
+local grabbing, moving = false, false -- Alt held over it; being dragged
 local pools, used = {}, {}
 local spotsCache = { map = nil, at = 0, list = {} }
 
@@ -137,6 +138,24 @@ local function build()
 	f:SetFrameStrata("LOW")
 	f:EnableMouse(false) -- clicks go through to the world
 	ME:MakeMovable(f, "overlay", "Gathering overlay", "CENTER", 0, 10)
+	-- Hold Alt over it: drag to move, wheel to zoom, right-click to put it back.
+	f:SetMovable(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) if grabbing then moving = true self:StartMoving() end end)
+	f:SetScript("OnDragStop", function(self)
+		if not moving then return end
+		moving = false
+		ME.SavePosition(self)
+	end)
+	f:SetScript("OnMouseUp", function(self, which)
+		if which == "RightButton" and grabbing then Overlay:ResetPosition() end
+	end)
+	f:SetScript("OnMouseWheel", function(_, delta) if grabbing then Overlay:Zoom(-delta * 30, true) end end)
+	f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	FX.Font(f.hint, 11, "OUTLINE")
+	f.hint:SetPoint("BOTTOM", f, "TOP", 0, 4)
+	f.hint:SetText("|cff69ccf0Alt:|r drag to move  -  wheel to zoom  -  right-click to put it back")
+	f.hint:Hide()
 	canvas = CreateFrame("Frame", nil, f)
 	f.canvas = canvas
 	canvas:SetAllPoints()
@@ -150,7 +169,15 @@ local function build()
 	f.sub:SetJustifyH("CENTER")
 	f.sub:SetTextColor(0.85, 0.85, 0.85)
 	zoom = db().yards or 220
-	f:SetScript("OnUpdate", function(_, elapsed)
+	f:SetScript("OnUpdate", function(self, elapsed)
+		-- Alt over the overlay makes it grabbable; otherwise clicks go through.
+		local grab = moving or (G("IsAltKeyDown") and IsAltKeyDown() and G("MouseIsOver") and MouseIsOver(self)) and true or false
+		if grab ~= grabbing then
+			grabbing = grab
+			self:EnableMouse(grab)
+			if self.EnableMouseWheel then self:EnableMouseWheel(grab) end
+			self.hint:SetShown(grab)
+		end
 		acc = acc + (elapsed or 0)
 		if acc < 1 / 30 then return end
 		local dt = acc
@@ -207,11 +234,20 @@ function Overlay:Toggle()
 	self:Refresh()
 end
 
-function Overlay:Zoom(delta)
+function Overlay:Zoom(delta, quiet)
 	local d = db()
-	d.yards = math.max(80, math.min(600, (d.yards or 220) + delta))
+	-- From auto zoom: start from what is shown now.
+	local from = (d.autoZoom ~= false and zoom) or d.yards or 220
+	d.yards = math.floor(math.max(80, math.min(600, from + delta)) + 0.5)
 	d.autoZoom = false
-	ME:Print(("Gathering overlay: %d yd across the middle to the edge (auto zoom off)."):format(d.yards))
+	if not quiet then ME:Print(("Gathering overlay: %d yd across the middle to the edge (auto zoom off)."):format(d.yards)) end
+end
+
+-- Back to its first place (above the middle of the screen).
+function Overlay:ResetPosition()
+	ME.db.pos.overlay = nil
+	if f then ME:RestorePosition(f, "overlay", "CENTER", 0, 10) end
+	ME:Print("Gathering overlay moved back to the middle.")
 end
 
 ---------------------------------------------------------------------------
@@ -332,16 +368,34 @@ function Overlay:Draw(dt)
 	-- Danger: elite camps and mobs well above you; drops and stuck places.
 	local plan = R_.plan
 	local z = plan and plan.z
-	if d.danger ~= false and z and z.map == map and z.grid then
-		local n = 0
+	-- Each danger area is a thin ring with a faint hatch, both drawn with
+	-- lines, which are cut off at the overlay's edge (a filled texture
+	-- cannot be, and spilled past it).
+	local da = math.max(0, math.min(1, tonumber(d.dangerAlpha) or 0.35))
+	if d.danger ~= false and da > 0 and z and z.map == map and z.grid then
+		local n, cap = 0, clean and 24 or 60
 		for _, th in ipairs(z.grid.threats) do
-			if th.t >= z.level + 4 and n < 80 then
+			if th.t >= z.level + 4 and n < cap then
 				local px, py = proj(th)
 				local rr = th.r * k
 				if inView(px, py, -rr) then
 					n = n + 1
-					local t = tex("danger", MEDIA .. "ArrowDisc", rr * 2, px, py, 1, th.elite and 0.12 or 0.45, 0.1, th.elite and 0.3 or 0.22)
-					t:SetRotation(0)
+					local r, g, b = 1, th.elite and 0.15 or 0.45, 0.1
+					local segs = math.max(16, math.min(40, math.floor(rr / 3)))
+					local la = math.min(0.9, 0.2 + da * 0.8)
+					for i = 0, segs - 1 do
+						local a1, a2 = i / segs * 2 * math.pi, (i + 1) / segs * 2 * math.pi
+						line("mark", px + math.cos(a1) * rr, py + math.sin(a1) * rr, px + math.cos(a2) * rr, py + math.sin(a2) * rr, 1.5, r, g, b, la)
+					end
+					if da > 0.01 then
+						local step = math.max(6, rr / 12)
+						local yy = -rr + step / 2
+						while yy < rr do
+							local half = math.sqrt(rr * rr - yy * yy)
+							line("danger", px - half, py + yy, px + half, py + yy, 2, r, g, b, 0.45 * da)
+							yy = yy + step
+						end
+					end
 				end
 			end
 		end
