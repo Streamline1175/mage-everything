@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.35.1"] = {
+		"Herb routes: a stop now counts when you look down at it from a cliff or ledge above (or across a gap), instead of only once the walk to it was short. Within 60 yd (with stops passed at 100 yd) it counts at once; from further off but still in reach, after you stand looking at it for 2 seconds. No more walking down among its mobs to check an empty spot. The arrow then leads on from where you stand.",
+	},
 	["1.35.0"] = {
 		"Herb routes no longer take long walks for a few herbs. Once the real walks are known (Polestar), a stretch of stops reached only by a long way round (through a town, round a canyon or ridge) is cut when its herbs are worth less than the walk, and the loop is checked again; a cut that turns out worse is put back. In the Badlands, for example, the loop should no longer go round through Kargath for a handful of herbs.",
 		"Ways round elite camps are weighed the same way: a few stops that need a wide way round, or still pass a camp with no way round, are left out when not worth it, so fewer loops come out Risky.",

@@ -280,7 +280,7 @@ local function define()
 		"Uses where every mob stands (Questie's QuestieDB) and the elites you have seen on nameplates: spots near elites, or mobs 4+ levels above you, are left out, and loops go around camps. Drawn in red on the routes map.")
 	button("Forget the elites I have seen", "Clears the elite sightings remembered from nameplates (QuestieDB's data stays).", function() ME.Routes:ForgetDanger(true) ME:Print("Elite sightings forgotten.") end)
 	slider(db.routes, "passYards", "Herb routes: a stop counts as passed within this many yards",
-		"Herbs that are up show on your minimap from well off, so the arrow moves on once you are this close instead of walking you onto every spot. Loop times count the corners you no longer walk into.", 20, 200, 10, "%d yd")
+		"Herbs that are up show on your minimap from well off, so the arrow moves on once you are this close instead of walking you onto every spot. Loop times count the corners you no longer walk into. From a cliff or ledge above a stop it counts too (at once within 60% of this, or after 2 s of looking from further off), so you need not walk down to it.", 20, 200, 10, "%d yd")
 	slider(db.routes, "arrowScale", "Herb routes: guide arrow size", "Or turn the mouse wheel over the arrow. Drag the arrow to move it.", 0.6, 2, 0.1, "%.1f")
 	check(db.routes, "terrain", "Herb routes: follow the ground round cliffs and drops",
 		"Each leg walks round mountains, cliffs and drops using Polestar's walking maps (loaded out of combat when Polestar is installed; about 26 MB), and round the drops and stuck places you have hit. Off: straight lines.")

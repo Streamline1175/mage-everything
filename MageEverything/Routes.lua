@@ -1344,6 +1344,8 @@ end
 -- walk into the stop you are heading to, or a walk from where you stand
 -- (follow.live) after a drop, getting stuck or wandering off.
 local CORNER = 9      -- yards: a corner counts as passed this close
+local OVERLOOK = 0.6  -- share of reach: a stop this close counts even when the walk to it is long
+local LINGER = 2      -- seconds in reach, not getting nearer along the walk, before a stop counts
 local STRAY = 40      -- yards off the walk before it is worked out again from you
 local function yd(x1, y1, x2, y2)
 	local dx, dy = (x2 - x1) * follow.w, (y2 - y1) * follow.h
@@ -1606,10 +1608,34 @@ local function followTick()
 	local target, left = aim(x, y)
 	local d = dist({ px = x * follow.w, py = y * follow.h }, s)
 	follow.dist = left
-	-- Close enough to see whether its herb is up; not across a ravine
-	-- (the walk there much longer than the gap).
-	if d <= reach() and left <= reach() * 1.6 then
+	-- Close enough to see whether its herb is up. When the walk there is
+	-- much longer than the gap (you stand on a ledge or cliff above it, or
+	-- across a ravine), it still counts if you are well inside reach, or
+	-- once you stay in reach for a moment without getting nearer along the
+	-- walk (looking down at it): no walking down among its mobs to check.
+	local R = reach()
+	local near, short, over = d <= R, left <= R * 1.6, false
+	if near and not short then
+		local ln = follow.linger
+		if d <= R * OVERLOOK then
+			over = true
+		elseif not ln or ln.idx ~= follow.idx or left < ln.left - 5 then
+			follow.linger = { idx = follow.idx, left = left, at = GetTime() }
+		elseif GetTime() - ln.at >= LINGER then
+			over = true
+		end
+	else
+		follow.linger = nil
+	end
+	if near and (short or over) then
 		advance(true)
+		follow.linger = nil
+		if over then
+			follow.overlooked = (follow.overlooked or 0) + 1
+			sayOnce("overlook", ("Stop counted from up here (%d yd away; the walk down is %d yd). If its herb is up it shows on your minimap; the arrow leads on from where you stand."):format(d + 0.5, left + 0.5), 300)
+			follow.rerouteAt = nil
+			reroute()
+		end
 		syncWp(x, y)
 	else
 		watchStuck(map, x, y, target)

@@ -869,6 +869,107 @@ add({ key = "routesdetour", name = "Herb route leaves out a stretch behind a rid
 		e.wait(0.5)
 	end })
 
+add({ key = "routesledge", name = "Herb route stop seen from a cliff above it", group = "Gathering",
+	desc = "A stop lies at the foot of a cliff; you stand on the cliff top looking down at it. The walk down to it goes the long way round, but the stop must count from up there: at once when well inside reach, or after a moment of looking from further off; walking on along the way down does not count it early.",
+	zone = { "Badlands", "" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1418
+		local MW, MH = 3000, 2000
+		local C = rawget(_G, "C_Map")
+		C.GetWorldPosFromMapPos = function(_, v) return 0, CreateVector2D(-v.y * MH, -v.x * MW) end
+		-- The cliff: map y 0.5, from x 0.3 to 0.7; the way down is round its east end.
+		local WX, W1, W2 = -0.5 * MH, -0.7 * MW, -0.3 * MW
+		rawset(_G, "Polestar_NavEngine", {
+			Available = function(c) return c == 0 end,
+			Cancel = function() end,
+			Find = function(c, from, to, cb)
+				C_Timer.After(0.02, function()
+					local pts = { { map = c, x = from.x, y = from.y } }
+					if (from.x - WX) * (to.x - WX) < 0 then
+						local t = (WX - from.x) / (to.x - from.x)
+						local y = from.y + (to.y - from.y) * t
+						if y > W1 and y < W2 then
+							pts[#pts + 1] = { map = c, x = WX + (from.x < WX and -25 or 25), y = -0.75 * MW }
+							pts[#pts + 1] = { map = c, x = WX + (to.x < WX and -25 or 25), y = -0.75 * MW }
+						end
+					end
+					pts[#pts + 1] = { map = c, x = to.x, y = to.y }
+					local L = 0
+					for k = 2, #pts do L = L + math.sqrt((pts[k].x - pts[k - 1].x) ^ 2 + (pts[k].y - pts[k - 1].y) ^ 2) end
+					cb(pts, L, { yards = L })
+				end)
+				return {}
+			end,
+		})
+		W.addons = W.addons or {}
+		W.addons.Polestar = true
+		-- Three spots on the cliff top, one at its foot (30 yd below the edge).
+		local list = {
+			{ x = 0.5, y = 0.36, n = 3, ids = { [3358] = 3 } }, { x = 0.42, y = 0.42, n = 3, ids = { [3358] = 3 } },
+			{ x = 0.58, y = 0.42, n = 3, ids = { [3358] = 3 } }, { x = 0.5, y = 0.515, n = 3, ids = { [3358] = 3 } },
+		}
+		local ME = SIMAPI.ns
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[1418] = list
+		ME.root.ground = nil
+		ME.db.routes.loopMinutes = 0
+		ME.db.routes.cutDetours = false
+		ME.db.routes.passYards = 100
+		P.mapX, P.mapY = 0.5, 0.49
+		e.SC.MH = MH
+	end,
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local MH = e.SC.MH
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.until_(function()
+			local p = R.plan
+			local v = p and p.variants and p.variants[p.pick]
+			return v and v.legs and not v.groundBusy
+		end, 40)
+		local p = R.plan
+		local foot
+		for i, s in ipairs(p.route) do if s.y > 0.5 then foot = i end end
+		e.expect(foot ~= nil and #p.route == 4, "The stop at the foot of the cliff is on the loop")
+		local function startAt(y)
+			if R:Following() then R:Stop() end
+			P.mapX, P.mapY = 0.5, y
+			R:Start()
+			local idx = R:Current()
+			return idx
+		end
+		-- 50 yd above it on the cliff edge: counts at once, though the walk down is long.
+		local idx = startAt(0.49)
+		e.expect(idx == foot, "Heading for the stop at the foot of the cliff")
+		e.wait(0.6)
+		local st = R.FollowState()
+		e.expect(R:Current() ~= foot and (st.overlooked or 0) == 1, "Seen from 50 yd above, the stop counts without walking down")
+		e.expect(e.chatHas("counted from up here"), "Chat says the stop was counted from up there")
+		-- 80 yd off: counts after a moment of looking, not at once.
+		idx = startAt(0.475)
+		e.expect(idx == foot, "Heading for it again, from 80 yd")
+		e.wait(1)
+		e.expect(R:Current() == foot, "From 80 yd it does not count at once (the walk down is long)")
+		e.wait(2)
+		e.expect(R:Current() ~= foot, "After a moment looking down at it, it counts")
+		-- Walking on along the way down (getting nearer along the walk) does not count it early.
+		idx = startAt(0.475)
+		local counted = false
+		for _ = 1, 12 do
+			local t = R.Aim()
+			local dx, dy = (t.x - P.mapX) * 3000, (t.y - P.mapY) * MH
+			local d = math.sqrt(dx * dx + dy * dy)
+			if d > 0 then P.mapX, P.mapY = P.mapX + dx / d * 7 / 3000, P.mapY + dy / d * 7 / MH end
+			e.wait(0.25)
+			if R:Current() ~= foot then counted = true end
+		end
+		e.expect(not counted, "Walking along the way down does not count it early")
+		R:Stop()
+	end })
+
 add({ key = "oom", name = "Out of mana mid-fight", group = "Combat",
 	desc = "You start at 8% mana against an elite ogre. Mana gem, Evocation and wand advice should appear.",
 	zone = { "Alterac Mountains", "Crushridge Hold" },
