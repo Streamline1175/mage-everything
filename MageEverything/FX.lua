@@ -267,6 +267,27 @@ function FX.Font(fs, size, flags)
 	return false
 end
 
+-- Shrinks a font string's text until it fits maxHeight: from normalSize
+-- down 1 px at a time to minSize (never below; about 10 px stays readable),
+-- same face and flags. Set its width first. Returns the size used and
+-- whether the text fits. A text that fits at normalSize gets it back.
+function FX.FitText(fs, maxHeight, normalSize, minSize)
+	local face, size, flags = fs:GetFont()
+	normalSize = math.floor(normalSize or size or 12)
+	minSize = math.floor(math.min(normalSize, minSize or 10))
+	if not face then return normalSize, true end
+	for s = normalSize, minSize, -1 do
+		fs:SetFont(face, s, flags or "")
+		-- Line spacing counted once more, in case the client leaves it out.
+		local extra = 0
+		local sp = fs.GetSpacing and fs:GetSpacing() or 0
+		if sp > 0 and fs.GetNumLines then extra = math.max(0, (fs:GetNumLines() or 1) - 1) * sp end
+		if (fs:GetStringHeight() or 0) + extra <= maxHeight then return s, true end
+	end
+	return minSize, false
+end
+ME.FitText = FX.FitText
+
 local function grad(tex, orient, r1, g1, b1, a1, r2, g2, b2, a2)
 	tex:SetTexture(WHITE)
 	if tex.SetGradient and CreateColor then

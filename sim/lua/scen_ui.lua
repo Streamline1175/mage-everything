@@ -1,0 +1,420 @@
+-- Mage Everything simulator: scenarios for the interface (options, plate
+-- editor, demo mode, welcome window, hide everything, confirm boxes,
+-- profiles, key bindings and the layout tools).
+local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
+local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
+
+local function G(name) return rawget(_G, name) end
+
+-- Calls a widget's script as a click would.
+local function press(b, ...)
+	local fn = b and b:GetScript("OnClick")
+	if fn then fn(b, ...) return true end
+	return false
+end
+
+local function findTab(O, name)
+	for i, t in ipairs(O.tabs or {}) do if t.name == name then return i, t end end
+end
+
+-- The widget of a setting row on a tab (rows and widgets are in the same order).
+local function widgetFor(t, key)
+	local n = 0
+	for _, r in ipairs(t.rows) do
+		if r.kind ~= "head" then
+			n = n + 1
+			if r.key == key then return t.widgets[n], r end
+		end
+	end
+end
+
+-- Every visible text and button of a window, with where it is drawn.
+local function visibleParts(win)
+	local texts, buttons = {}, {}
+	local function walk(f, depth)
+		if depth > 12 or not f:IsVisible() then return end
+		for _, r in ipairs({ f:GetRegions() }) do
+			if r.GetObjectType and r:GetObjectType() == "FontString" and r:IsVisible() then
+				local t = r:GetText()
+				if t and tostring(t):match("%S") then
+					local l, top = r:GetLeft(), r:GetTop()
+					if l and top then
+						local w = r:GetStringWidth() or 0
+						local bw = r:GetWidth() or 0
+						if bw > 0 then
+							local jh = r:GetJustifyH()
+							w = math.min(w, bw)
+							if jh == "CENTER" then l = l + (bw - w) / 2 elseif jh == "RIGHT" then l = l + bw - w end
+						end
+						texts[#texts + 1] = { r = r, owner = f, l = l, t = top, rt = l + w, b = top - (r:GetStringHeight() or 0), text = tostring(t) }
+					end
+				end
+			end
+		end
+		for _, c in ipairs({ f:GetChildren() }) do
+			if c:IsVisible() then
+				if c:GetObjectType() == "Button" and c ~= win then
+					local l, top, rt, b = c:GetLeft(), c:GetTop(), c:GetRight(), c:GetBottom()
+					if l and top then buttons[#buttons + 1] = { f = c, l = l, t = top, rt = rt, b = b } end
+				end
+				walk(c, depth + 1)
+			end
+		end
+	end
+	walk(win, 0)
+	return texts, buttons
+end
+
+local function overlaps(a, b, slack)
+	slack = slack or 1
+	return math.min(a.rt, b.rt) - math.max(a.l, b.l) > slack and math.min(a.t, b.t) - math.max(a.b, b.b) > slack
+end
+
+local function isInside(child, f)
+	local p = child
+	while p do
+		if p == f then return true end
+		p = p.GetParent and p:GetParent() or nil
+	end
+	return false
+end
+
+-- Problems on the window as drawn: parts outside it, texts on texts or on buttons.
+local function layoutProblems(win)
+	local L, T, R, B = win:GetLeft(), win:GetTop(), win:GetRight(), win:GetBottom()
+	local texts, buttons = visibleParts(win)
+	local out = {}
+	for _, x in ipairs(texts) do
+		if x.l < L - 1 or x.rt > R + 1 or x.t > T + 1 or x.b < B - 1 then out[#out + 1] = "outside: " .. x.text:sub(1, 40) end
+	end
+	for _, x in ipairs(buttons) do
+		if x.l < L - 1 or x.rt > R + 1 or x.t > T + 1 or x.b < B - 1 then out[#out + 1] = "button outside" end
+	end
+	for i = 1, #texts do
+		for j = i + 1, #texts do
+			if overlaps(texts[i], texts[j]) then out[#out + 1] = ("'%s' on '%s'"):format(texts[i].text:sub(1, 30), texts[j].text:sub(1, 30)) end
+		end
+		for _, b in ipairs(buttons) do
+			if not isInside(texts[i].r, b.f) and overlaps(texts[i], b, 2) then out[#out + 1] = ("'%s' on a button"):format(texts[i].text:sub(1, 30)) end
+		end
+	end
+	return out, #texts
+end
+
+---------------------------------------------------------------------------
+add({ key = "uifixes", name = "Interface fixes: plate editor, demo mode, option sliders", group = "Setup",
+	desc = "Escape closes the plate editor and its sample plates; demo mode keeps unlocked frames unlocked and leaves the editor's samples alone; the wheel over an option slider scrolls the list unless Shift is held.",
+	zone = TARREN,
+	script = function(e)
+		local ME = SIMAPI.ns
+		local Pl = ME.Plates
+		-- 1. Escape closes the editor, and the sample plates go with it.
+		ME.PlateEditor:Open()
+		e.wait(0.3)
+		e.expect(Pl.testing and G("MageEverythingPlateTest"):IsShown(), "The plate editor shows sample plates")
+		e.key("ESCAPE")
+		e.wait(0.3)
+		e.expect(not G("MageEverythingPlateEditor"):IsShown(), "Escape closes the plate editor")
+		e.expect(not Pl.testing and not G("MageEverythingPlateTest"):IsShown(), "Closing with Escape puts the sample plates away")
+		Pl:ApplySettings()
+		e.wait(0.2)
+		e.expect(not G("MageEverythingPlateTest"):IsShown(), "They stay away when settings are applied again")
+		-- 8. Demo mode: frames you had unlocked stay unlocked after it.
+		ME:SetLocked(false, true)
+		ME.Demo:Start()
+		e.wait(0.5)
+		ME.Demo:Stop()
+		e.expect(ME.db.locked == false, "Demo mode leaves frames unlocked when they were unlocked before")
+		ME:SetLocked(true, true)
+		ME.Demo:Start()
+		e.wait(0.3)
+		ME.Demo:Stop()
+		e.expect(ME.db.locked == true, "...and locked when they were locked")
+		-- 8. Ending demo mode leaves the editor's sample plates showing.
+		ME.PlateEditor:Open()
+		ME.Demo:Start()
+		e.wait(0.5)
+		ME.Demo:Stop()
+		e.wait(0.2)
+		e.expect(G("MageEverythingPlateEditor"):IsShown() and Pl.testing and G("MageEverythingPlateTest"):IsShown(), "Ending demo mode keeps the editor's sample plates")
+		ME.PlateEditor:Close()
+		e.wait(0.2)
+		e.expect(not Pl.testing, "Closing the editor ends the samples")
+		-- 3 and 4. Option sliders: the wheel scrolls the list unless Shift is held.
+		SlashCmdList.MAGEEVERYTHING("")
+		e.wait(0.5)
+		local O = ME.Options
+		local i, t = findTab(O, "Nameplates")
+		O:SelectTab(i)
+		e.wait(0.2)
+		local w = widgetFor(t, "width")
+		local s = w and w.slider
+		local lo, hi = s:GetMinMaxValues()
+		e.expect(lo == 60 and hi == 240, ("Nameplate width slider matches the editor (%s-%s)"):format(tostring(lo), tostring(hi)))
+		local hw = widgetFor(t, "height")
+		local hlo, hhi = hw.slider:GetMinMaxValues()
+		e.expect(hlo == 2 and hhi == 30, ("Nameplate height slider matches the editor (%s-%s)"):format(tostring(hlo), tostring(hhi)))
+		local scroll = G("MageEverythingOptionsScroll")
+		local before, top = ME.db.plates.width, scroll:GetVerticalScroll()
+		s:GetScript("OnMouseWheel")(s, -1)
+		e.wait(0.1)
+		e.expect(ME.db.plates.width == before, "The wheel over a slider does not change it")
+		e.expect(scroll:GetVerticalScroll() > top, ("...it scrolls the options list instead (%d -> %d)"):format(top, scroll:GetVerticalScroll()))
+		SIMHOST_KEYS.shift = true
+		s:GetScript("OnMouseWheel")(s, -1)
+		SIMHOST_KEYS.shift = false
+		e.expect(ME.db.plates.width == before - 2, "Shift + wheel changes the slider by one step")
+		w.Set(before)
+		-- 7. Searching twice reuses its headings (no new ones each time).
+		O:Search("nameplate")
+		O:Search("loot")
+		O:Search("nameplate")
+		e.expect((O.searching or 0) > 3, "Search still finds settings")
+		O:Search("")
+		local sp = G("SettingsPanel")
+		if sp then sp:Hide() end
+		e.wait(0.3)
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "uiwelcome", name = "Welcome window fits any amount of news", group = "Setup",
+	desc = "Many long changes since the version last seen: the welcome window shrinks its text to fit (never below 10 px), shortens what it lists if it must, and nothing runs off the window or over other text on any page.",
+	zone = TARREN,
+	script = function(e)
+		local ME = SIMAPI.ns
+		local Wl = ME.Welcome
+		local C = Wl.CHANGES
+		local saved = C[ME.version]
+		local function long(n)
+			local list = {}
+			for k = 1, n do
+				list[k] = ("Change %d: a long description of something that changed, written out in full the way release notes are, with enough words to wrap over two or three lines of the welcome window at its normal size."):format(k)
+			end
+			return list
+		end
+		-- Short news first: the text keeps its normal size.
+		C[ME.version] = { "A small fix." }
+		Wl.lastSeen = ME.version
+		Wl:Open(false)
+		e.wait(0.5)
+		local win = G("MageEverythingWelcome")
+		local page1
+		for _, c in ipairs({ win:GetChildren() }) do if c:IsShown() and c.body then page1 = c end end
+		local body = page1 and page1.body
+		local _, size = body:GetFont()
+		e.expect(body and size >= 12, ("Short news keeps the normal text size (%s px)"):format(tostring(size)))
+		-- Lots of long news since an old version.
+		C[ME.version] = long(4)
+		Wl.lastSeen = "1.28.0"
+		Wl:ShowPage(1)
+		e.wait(0.3)
+		_, size = body:GetFont()
+		local level = Wl.whatsNewLevel
+		e.expect(size < 12 and size >= 10, ("Long news shrinks the text, but not below 10 px (%s px, detail level %s)"):format(tostring(size), tostring(level)))
+		e.expect(body:GetText():find("1.30.0", 1, true) ~= nil, "Older versions since the last one seen are listed too")
+		local probs = layoutProblems(win)
+		e.expect(#probs == 0, "What's new fits the window with nothing on top of anything" .. (#probs > 0 and (": " .. probs[1]) or ""))
+		-- Much more: it shortens what it shows instead of overflowing.
+		C[ME.version] = long(12)
+		Wl.lastSeen = "1.10.0"
+		Wl:ShowPage(1)
+		e.wait(0.3)
+		_, size = body:GetFont()
+		e.expect(Wl.whatsNewLevel and Wl.whatsNewLevel >= 2 and size >= 10, ("A very long list is shortened (level %s, %s px)"):format(tostring(Wl.whatsNewLevel), tostring(size)))
+		probs = layoutProblems(win)
+		e.expect(#probs == 0, "Still inside the window with no overlaps" .. (#probs > 0 and (": " .. probs[1]) or ""))
+		-- Every page.
+		local bad, n = {}, Wl:PageCount()
+		for pg = 1, n do
+			Wl:ShowPage(pg)
+			e.wait(0.2)
+			local list, count = layoutProblems(win)
+			if #list > 0 then bad[#bad + 1] = ("page %d: %s"):format(pg, list[1]) end
+			if count == 0 then bad[#bad + 1] = ("page %d: no text"):format(pg) end
+		end
+		e.expect(#bad == 0, ("All %d pages fit the window with nothing overlapping"):format(n) .. (#bad > 0 and (" - " .. bad[1]) or ""))
+		-- The full changelog.
+		Wl:ShowChanges()
+		e.wait(0.3)
+		local ch = G("MageEverythingChanges")
+		e.expect(ch and ch:IsShown(), "Full changelog window opens")
+		ch:Hide()
+		SlashCmdList.MAGEEVERYTHING("changes")
+		e.expect(ch:IsShown(), "/mage changes opens it too")
+		ch:Hide()
+		-- End on the shortened what's new page, for the screenshot.
+		Wl:ShowPage(1)
+		e.wait(0.2)
+		C[ME.version] = saved
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bindings, layout tools", group = "Setup",
+	desc = "Hide everything and back; resets ask first and can be undone; profiles export and import; the new key bindings; arrow-key nudging, grid snapping and the global scale while unlocked.",
+	zone = TARREN,
+	script = function(e)
+		local ME = SIMAPI.ns
+		local T = ME.Tools
+		local hud = G("MageEverythingHUD")
+		local xp = G("MageEverythingXPBar")
+		e.wait(0.5)
+		-- A. Hide everything.
+		local hudShown = hud:IsShown()
+		SlashCmdList.MAGEEVERYTHING("hide")
+		e.wait(0.3)
+		e.expect(ME.hiddenAll and not hud:IsShown() and not xp:IsShown(), "/mage hide hides the HUD and the XP bar")
+		local mm = G("MageEverythingMinimapButton")
+		e.expect(not (mm and mm:IsShown()), "...and the minimap button")
+		hud:Show()
+		e.expect(not hud:IsShown(), "A part that tries to show while hidden stays hidden")
+		ME.Hub:ApplySettings()
+		MageEverything_Bind("hide")
+		e.wait(0.3)
+		e.expect(not ME.hiddenAll and xp:IsShown() and hud:IsShown() == hudShown, "The key binding brings everything back")
+		e.expect(mm == nil or mm:IsShown(), "...the minimap button too")
+		-- In a fight: secure buttons wait until it ends.
+		local mob = SC.spawn("lion", { dist = 20, angle = 0.1 })
+		e.target(mob)
+		W.aggro(mob)
+		e.wait(1)
+		local sheep = G("MageEverythingSheep")
+		local sheepShown = sheep and sheep:IsShown()
+		T:SetHidden(true)
+		e.wait(0.2)
+		e.expect(not xp:IsShown(), "In a fight, ordinary parts hide at once")
+		e.expect(not sheepShown or sheep:IsShown(), "...secure buttons are left alone until the fight ends")
+		e.fight(mob, { "Fire Blast", "Frostbolt", "Fireball" })
+		e.wait(2)
+		e.expect(not (sheep and sheep:IsShown()), "After the fight the secure buttons are hidden too")
+		T:SetHidden(false)
+		e.wait(0.3)
+		e.expect(xp:IsShown(), "Shown again")
+		-- B. Resets ask first, and can be undone.
+		SlashCmdList.MAGEEVERYTHING("")
+		e.wait(0.5)
+		local O = ME.Options
+		O:SelectTab((findTab(O, "Chores")))
+		ME.db.chores.bagWarnAt = 9
+		O:ConfirmResetTab()
+		local box = G("MageEverythingConfirm")
+		e.expect(box and box:IsShown() and ME.db.chores.bagWarnAt == 9, "Reset this tab asks first and changes nothing yet")
+		press(box.yes)
+		e.expect(ME.db.chores.bagWarnAt == 2, "Yes resets the tab")
+		press(box.yes)
+		e.expect(ME.db.chores.bagWarnAt == 9, "Undo puts the old value back")
+		ME.db.chores.bagWarnAt = 2
+		O:SelectTab((findTab(O, "Nameplates")))
+		ME.db.plates.hostileColor = { 0, 0, 1 }
+		O:ConfirmResetTab()
+		press(box.yes)
+		local c = ME.db.plates.hostileColor
+		e.expect(math.abs(c[1] - 0.72) < 0.01 and c[3] < 0.5, "Reset this tab resets the plate colours too")
+		box:Hide()
+		ME.db.plates.neutralColor = { 0, 1, 0 }
+		ME.PlateEditor:Open()
+		ME.PlateEditor:ResetColors()
+		press(box.yes)
+		e.expect(math.abs(ME.db.plates.neutralColor[1] - 0.9) < 0.01, "The plate editor resets colours (after asking)")
+		SlashCmdList.MAGEEVERYTHING("undo")
+		e.expect(ME.db.plates.neutralColor[2] == 1, "/mage undo brings them back")
+		ME.db.plates.neutralColor = { 0.9, 0.75, 0.15 }
+		ME.PlateEditor:Close()
+		box:Hide()
+		O:Profile("reset")
+		e.expect(box:IsShown() and ME.root.profiles[ME.profileName] == ME.db, "Profile reset asks first")
+		box:Hide()
+		-- C. Profiles: export and import.
+		local Pr = ME.Profiles
+		local text = Pr:Export()
+		e.expect(text:find("^MageEverything1:") ~= nil, "Export gives copyable text")
+		local back = Pr.Parse(text:sub(#"MageEverything1:" + 1))
+		e.expect(type(back) == "table" and back.hud and back.hud.scale == ME.db.hud.scale, "The text reads back to the same settings")
+		local was = ME.db.hud.scale
+		ME.db.hud.scale = 1.7
+		local undo = Pr:Import(text)
+		e.expect(undo and ME.db.hud.scale == was, "Importing puts the exported settings back")
+		undo()
+		e.expect(ME.db.hud.scale == 1.7, "...and Undo returns to what was there")
+		ME.db.hud.scale = was
+		local u2, skipped = Pr:Import('MageEverything1:{hud={scale="big",showQueue=false},bogus=1,pos={hud={"CENTER","CENTER",5,6}}}')
+		e.expect(u2 and ME.db.hud.scale == was and ME.db.hud.showQueue == false and skipped == 2, ("Import takes only known settings of the right type (%s left out)"):format(tostring(skipped)))
+		u2()
+		local bad, why = Pr:Import("MageEverything1:{hud=os.exit()}")
+		e.expect(bad == nil and why, "Text with code in it is refused: " .. tostring(why))
+		e.expect(Pr:Import("hello") == nil, "Text that is not settings is refused")
+		local ok = Pr:Create("Spare", true)
+		e.expect(ok and ME.root.profiles.Spare, "A new profile can be created")
+		local d = Pr:Delete("Spare")
+		e.expect(d and not ME.root.profiles.Spare, "...and deleted")
+		d()
+		e.expect(ME.root.profiles.Spare, "...and the delete undone")
+		Pr:Delete("Spare")
+		e.expect(Pr:Delete(ME.profileName) == nil, "This character's own profile cannot be deleted")
+		O:ShowProfiles()
+		e.wait(0.3)
+		e.expect(O.onProfiles, "The Profiles page opens")
+		O:SelectTab(1)
+		local sp = G("SettingsPanel")
+		if sp then sp:Hide() end
+		-- D. Key bindings.
+		for _, k in ipairs({ "DEMO", "FOCUS", "ROUTES", "FARM", "ERRORS", "DIAG", "HIDE" }) do
+			e.expect(type(G("BINDING_NAME_MAGEEVERYTHING_" .. k)) == "string", "Key binding: " .. k)
+		end
+		MageEverything_Bind("demo")
+		e.expect(ME.demo, "The demo key binding starts demo mode")
+		MageEverything_Bind("demo")
+		e.expect(not ME.demo, "...and stops it")
+		local f0 = ME.db.routes.focus ~= false
+		MageEverything_Bind("focus")
+		e.expect((ME.db.routes.focus ~= false) ~= f0, "The focus mode key binding toggles it")
+		MageEverything_Bind("focus")
+		MageEverything_Bind("errors")
+		local copy = G("MageEverythingCopy")
+		e.expect(copy and copy:IsShown(), "The error log key binding opens the log")
+		copy:Hide()
+		-- E. Layout tools while unlocked.
+		ME:SetLocked(false, true)
+		e.wait(0.2)
+		local h = hud.meHandle
+		UI.Fire(h, "OnEnter")
+		e.expect(UI.state[h].keyboard == true, "Over an unlocked part the arrow keys are taken")
+		UI.NewPass()
+		local l0, b0 = hud:GetLeft(), hud:GetBottom()
+		UI.Fire(h, "OnKeyDown", "LEFT"); UI.NewPass()
+		e.expect(math.abs(hud:GetLeft() - (l0 - 1)) < 0.01, ("Left arrow nudges it 1 px (%s -> %s)"):format(tostring(l0), tostring(hud:GetLeft())))
+		SIMHOST_KEYS.shift = true
+		UI.Fire(h, "OnKeyDown", "UP"); UI.NewPass()
+		SIMHOST_KEYS.shift = false
+		e.expect(math.abs(hud:GetBottom() - (b0 + 10)) < 0.01, "Shift + Up nudges it 10 px")
+		UI.Fire(h, "OnKeyDown", "W"); UI.NewPass()
+		e.expect(math.abs(hud:GetLeft() - (l0 - 1)) < 0.01, "Other keys (W) do nothing to it and go on to the game")
+		UI.Fire(h, "OnLeave")
+		e.expect(not UI.state[h].keyboard, "Moving the mouse off it gives the keyboard back")
+		ME.db.layout.grid = true
+		UI.mouseX, UI.mouseY = 700, 400
+		UI.Fire(h, "OnDragStart")
+		UI.mouseX, UI.mouseY = 713, 407
+		e.wait(0.1)
+		UI.Fire(h, "OnDragStop"); UI.NewPass()
+		local ui = UIParent:GetEffectiveScale()
+		local g = 8 * ui / hud:GetEffectiveScale()
+		local function onGrid(v) return math.abs(v / g - math.floor(v / g + 0.5)) < 0.01 end
+		e.expect(onGrid(hud:GetLeft()) and onGrid(hud:GetBottom()), ("With snapping on, a dragged part lands on the 8 px grid (%.1f, %.1f)"):format(hud:GetLeft(), hud:GetBottom()))
+		ME.db.layout.grid = false
+		ME.db.pos.hud = nil
+		ME:ResetPositions()
+		local s0 = hud:GetScale()
+		ME.db.layout.scale = 1.5
+		T:ApplySettings(); UI.NewPass()
+		e.expect(math.abs(hud:GetScale() - s0 * 1.5) < 0.01, ("The global scale multiplies a part's own (%.2f -> %.2f)"):format(s0, hud:GetScale()))
+		ME.HUD:ApplySettings(); UI.NewPass()
+		e.expect(math.abs(hud:GetScale() - s0 * 1.5) < 0.01, "...and stays when the part sets its own scale again")
+		ME.db.layout.scale = 1
+		T:ApplySettings(); UI.NewPass()
+		e.expect(math.abs(hud:GetScale() - s0) < 0.01, "Back to 1")
+		ME:SetLocked(true, true)
+		e.wait(0.3)
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })

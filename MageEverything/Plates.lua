@@ -863,8 +863,10 @@ local THREAT = { [1] = { 1, 0.85, 0.2 }, [2] = { 1, 0.5, 0.1 }, [3] = { 0.95, 0.
 
 local function short(v)
 	if AbbreviateNumbers then
+		-- In combat s is a hidden (secret) string: testing it would error,
+		-- so only the pcall's own result is checked.
 		local ok, s = pcall(AbbreviateNumbers, v)
-		if ok and s then return s end
+		if ok and (ME.issecret(s) or s ~= nil) then return s end
 	end
 	return v
 end
@@ -1519,7 +1521,7 @@ end
 -- Plate lifecycle
 ---------------------------------------------------------------------------
 local function wanted(unit)
-	if not db().enabled then return false end
+	if not db().enabled or ME.hiddenAll then return false end
 	if ME.Bool(ME.Try(UnitIsGameObject, unit)) then return false end
 	return ME.Bool(UnitCanAttack("player", unit)) and not ME.Bool(UnitIsDead(unit))
 end
@@ -1545,6 +1547,25 @@ local function release(unit)
 	pool[#pool + 1] = o
 end
 
+-- Fills a freshly attached overlay for unit.
+local function paint(o, unit)
+	setName(o, unit)
+	setLook(o, unit)
+	o.trailSnap = true
+	setHealth(o, unit)
+	setAbsorb(o, unit)
+	setRaid(o, unit)
+	setAuras(o, unit)
+	setStates(o, unit)
+	setRange(o, unit)
+	if ME.QuestMarks then ME.QuestMarks:Paint(o, unit) end
+	-- "Is it casting?" without testing a hidden value: hidden counts as yes.
+	local function has(v) return ME.issecret(v) or v ~= nil end
+	if has(UnitCastingInfo(unit)) then castStart(o, unit, false)
+	elseif has((UnitChannelInfo or function() end)(unit)) then castStart(o, unit, true)
+	else o.cast:Hide(); o.casting = false end
+end
+
 local function attach(unit)
 	release(unit)
 	if not wanted(unit) then return end
@@ -1564,21 +1585,9 @@ local function attach(unit)
 	end
 	byPlate[plate] = o
 	if db().replace then hideDefault(plate, true) end
-	setName(o, unit)
-	setLook(o, unit)
-	o.trailSnap = true
-	setHealth(o, unit)
-	setAbsorb(o, unit)
-	setRaid(o, unit)
-	setAuras(o, unit)
-	setStates(o, unit)
-	setRange(o, unit)
-	if ME.QuestMarks then ME.QuestMarks:Paint(o, unit) end
-	-- "Is it casting?" without testing a hidden value: hidden counts as yes.
-	local function has(v) return ME.issecret(v) or v ~= nil end
-	if has(UnitCastingInfo(unit)) then castStart(o, unit, false)
-	elseif has((UnitChannelInfo or function() end)(unit)) then castStart(o, unit, true)
-	else o.cast:Hide(); o.casting = false end
+	-- The default bars are hidden by now: whatever goes wrong while painting,
+	-- the overlay is still shown (an error is logged, not an invisible plate).
+	ME.Call("plate paint", paint, o, unit)
 	o:Show()
 end
 
@@ -1676,7 +1685,11 @@ function Plates:OnLogin()
 		end
 	end)
 	C_Timer.NewTicker(0.1, castTimers)
-	ME:Listen("DEMO", function(on) Plates:Test(on) end)
+	-- Demo mode ending leaves the plate editor's samples alone while it is open.
+	ME:Listen("DEMO", function(on)
+		if not on and ME.PlateEditor and ME.PlateEditor:IsOpen() then return end
+		Plates:Test(on)
+	end)
 	-- Build a few plates up front, so none have to be made mid-fight.
 	for _ = 1, 8 do pool[#pool + 1] = create() end
 	C_Timer.After(1, function() Plates:RefreshAll() end)

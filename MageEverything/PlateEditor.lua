@@ -216,6 +216,8 @@ local function build()
 	end)
 	ME:RestorePosition(panel, "plateeditor2", "BOTTOM", 0, 24)
 	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingPlateEditor") end
+	-- However it closes (Done, the X, Escape, a fight), the samples go too.
+	panel:HookScript("OnHide", function() Editor:Closed() end)
 	FX.Glass(panel, 0.41, 0.8, 0.94, { tint = 60 })
 	panel:HookScript("OnShow", function(self) FX.Appear(self) end)
 	local close = FX.CloseButton(panel)
@@ -294,7 +296,7 @@ local function build()
 	-- Footer across the panel.
 	colX, width = 0, FULL
 	cursor = math.max(end1, end2, end3) + 8
-	buttonRow({ "onoff", "reset", "done" }, 3, function(kind, _, bw)
+	buttonRow({ "onoff", "reset", "colours", "done" }, 4, function(kind, _, bw)
 		local b
 		if kind == "onoff" then
 			b = button(panel, "Plates on / off", bw, function()
@@ -303,10 +305,11 @@ local function build()
 			end)
 			panel.onoff = b
 		elseif kind == "reset" then
-			b = button(panel, "Reset size, texture and font to the style's", bw, function()
-				ME.Plates:ApplyStyleDefaults(true)
-				apply()
-			end)
+			b = button(panel, "Reset size, texture and font", bw, function() Editor:ResetStyle() end,
+				"Back to the chosen style's own size, texture and font. Asks first; Undo puts yours back.")
+		elseif kind == "colours" then
+			b = button(panel, "Reset colours", bw, function() Editor:ResetColors() end,
+				"Enemy and neutral colours back to the defaults. Asks first; Undo puts yours back.")
 		else
 			b = button(panel, "Done", bw, function() Editor:Close() end)
 		end
@@ -391,9 +394,58 @@ function Editor:Open()
 	self:Refresh()
 end
 
+function Editor:IsOpen() return panel ~= nil and panel:IsShown() end
+
 function Editor:Close()
 	if panel then panel:Hide() end
-	ME.Plates:Test(false)
+	-- Hiding runs Closed (OnHide); called here too in case it was hidden already.
+	self:Closed()
+end
+
+-- The panel was hidden by any route: put the sample plates away (back to
+-- their own place while demo mode still plays).
+function Editor:Closed()
+	local P = ME.Plates
+	if ME.demo then
+		P.testAnchorTo = nil
+		if P.demoAnchor then
+			local d = P.demoAnchor.meDefault or { "TOP", 0, -60 }
+			ME:RestorePosition(P.demoAnchor, "platetest2", d[1], d[2], d[3])
+		end
+		P:Test(true)
+	else
+		P:Test(false)
+	end
+end
+
+local STYLE_KEYS = { "width", "height", "texture", "castHeight", "auraSize", "font", "appliedStyle" }
+
+-- Keeps the listed settings so Undo can put them back.
+local function snapshot(keys)
+	local d, saved = db(), {}
+	for _, k in ipairs(keys) do saved[k] = type(d[k]) == "table" and CopyTable(d[k]) or d[k] end
+	return function()
+		for _, k in ipairs(keys) do db()[k] = saved[k] end
+		apply()
+	end
+end
+
+function Editor:ResetStyle()
+	ME.Confirm("Reset the plates' size, texture and font to the chosen style's own?", function()
+		local undo = snapshot(STYLE_KEYS)
+		ME.Plates:ApplyStyleDefaults(true)
+		apply()
+		return undo
+	end, { yes = "Reset", what = "resetting the plate size, texture and font", done = "Size, texture and font are back to the style's." })
+end
+
+function Editor:ResetColors()
+	ME.Confirm("Reset the enemy and neutral plate colours to the defaults?", function()
+		local undo = snapshot({ "hostileColor", "neutralColor" })
+		for _, k in ipairs({ "hostileColor", "neutralColor" }) do db()[k] = CopyTable(ME.defaults.plates[k]) end
+		apply()
+		return undo
+	end, { yes = "Reset", what = "resetting the plate colours", done = "Plate colours are back to the defaults." })
 end
 
 function Editor:Toggle()

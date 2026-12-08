@@ -61,6 +61,36 @@ function Hub:Menu(anchor)
 		menu.version:SetPoint("RIGHT", menu, "TOPRIGHT", -9, -14)
 		menu.buttons = {}
 		if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingMenu") end
+		-- Two small icon buttons in the header: hide everything, what's new.
+		local function headerButton(icon, title, tip, fn)
+			local b = CreateFrame("Button", nil, menu)
+			b:SetSize(16, 16)
+			local t = b:CreateTexture(nil, "ARTWORK")
+			t:SetAllPoints()
+			t:SetTexture(icon)
+			t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			local hl = b:CreateTexture(nil, "HIGHLIGHT")
+			hl:SetAllPoints()
+			hl:SetColorTexture(1, 1, 1, 0.25)
+			b:SetScript("OnClick", function() menu:Hide() ME.Call("menu", fn) end)
+			b:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText(type(title) == "function" and title() or title, 1, 1, 1)
+				GameTooltip:AddLine(tip, nil, nil, nil, true)
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			return b
+		end
+		menu.hideAll = headerButton("Interface\\Icons\\Spell_Nature_Invisibilty",
+			function() return ME.hiddenAll and "Show everything" or "Hide everything" end,
+			"Hides every Mage Everything frame at once, or brings them back (/mage hide, or a key binding).", function() ME.Tools:ToggleHidden() end)
+		menu.changes = headerButton("Interface\\Icons\\INV_Misc_Note_02", "What's new",
+			"Every version's changes, newest first (/mage changes).", function() ME.Welcome:ShowChanges() end)
+		menu.version:ClearAllPoints()
+		menu.version:SetPoint("RIGHT", menu, "TOPRIGHT", -9, -14)
+		menu.hideAll:SetPoint("RIGHT", menu.version, "LEFT", -6, 0)
+		menu.changes:SetPoint("RIGHT", menu.hideAll, "LEFT", -4, 0)
 	end
 	menu.version:SetText(tostring(ME.version))
 	for i, e in ipairs(list) do
@@ -188,7 +218,7 @@ local function build()
 end
 
 function Hub:ApplySettings()
-	if db().minimap then
+	if db().minimap and not ME.hiddenAll then
 		build()
 		if button then button:Show() end
 	elseif button then
@@ -211,7 +241,15 @@ function MageEverything_Bind(what)
 	elseif what == "overlayout" then ME.Overlay:Zoom(40)
 	elseif what == "route" then ME.Routes:StartOrStop()
 	elseif what == "skip" then ME.Routes:Skip()
-	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end end
+	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end
+	elseif what == "demo" then ME.Demo:Toggle()
+	elseif what == "focus" then ME.Focus:Toggle()
+	elseif what == "routes" then ME.Routes:Toggle()
+	elseif what == "farm" then ME.Routes:ToggleFarm()
+	elseif what == "errors" then ME.Errors:Show()
+	elseif what == "diag" then ME.Options:Diagnose()
+	elseif what == "hide" then ME.Tools:ToggleHidden()
+	end
 end
 
 BINDING_NAME_MAGEEVERYTHING_MENU = "Quick menu"
@@ -227,6 +265,13 @@ BINDING_NAME_MAGEEVERYTHING_PORTALS = "Portal menu"
 BINDING_NAME_MAGEEVERYTHING_HERBS = "Herbalism tracker"
 BINDING_NAME_MAGEEVERYTHING_LOCK = "Unlock / lock the frames"
 BINDING_NAME_MAGEEVERYTHING_BAGSFULL = "Bags full: destroy the item offered"
+BINDING_NAME_MAGEEVERYTHING_DEMO = "Demo mode on / off"
+BINDING_NAME_MAGEEVERYTHING_FOCUS = "Herb run focus mode on / off"
+BINDING_NAME_MAGEEVERYTHING_ROUTES = "Herb routes window"
+BINDING_NAME_MAGEEVERYTHING_FARM = "Where to farm herbs"
+BINDING_NAME_MAGEEVERYTHING_ERRORS = "Error log"
+BINDING_NAME_MAGEEVERYTHING_DIAG = "Diagnostics"
+BINDING_NAME_MAGEEVERYTHING_HIDE = "Hide everything / show it again"
 
 function Hub:OnLogin()
 	self:ApplySettings()
