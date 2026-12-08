@@ -186,12 +186,15 @@ function Alerts:OnLogin()
 		end
 	end)
 
-	-- Polymorph about to run out (timer from your own cast).
+	-- Polymorph about to run out (timer from your own cast). These banners
+	-- belong to the sheep timer: off with it.
+	local function sheepOn() return ME.db.hud.sheepTimer ~= false end
 	local sheepWarned = true
 	ME:Listen("SHEEP", function() sheepWarned = false end)
 	ME:Listen("SHEEP_ENDED", function() sheepWarned = true end)
 	ME:Listen("SHEEP_BROKE", function(why)
 		sheepWarned = true
+		if not sheepOn() then return end
 		Alerts:Show("sheep", ME.SpellIcon("Polymorph"), "SHEEP BROKE", why or "", 1, 0.25, 0.25,
 			(SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959)
 	end)
@@ -202,6 +205,7 @@ function Alerts:OnLogin()
 			sheepWarned = true
 		elseif left < 5 and ME.state.inCombat then
 			sheepWarned = true
+			if not sheepOn() then return end
 			Alerts:Show("sheep", ME.SpellIcon("Polymorph"), "SHEEP ENDING", "Polymorph again", 0.95, 0.55, 0.95)
 		end
 	end)

@@ -10,6 +10,8 @@ local _, ME = ...
 local Rotation = ME:NewModule("Rotation")
 local S = ME.state
 
+-- oom: the filler itself cannot be paid for (an unaffordable Pyroblast
+-- while Fireball is fine is not "out of mana").
 local out, oom, situation
 
 local function add(key, reason, glow, once)
@@ -17,11 +19,7 @@ local function add(key, reason, glow, once)
 	for i = 1, #out do
 		if out[i].key == key then return false end
 	end
-	local ready, why = ME.Ready(key)
-	if not ready then
-		if why == "mana" then oom = true end
-		return false
-	end
+	if not ME.Ready(key) then return false end
 	if once and S.casting == key then return false end
 	out[#out + 1] = { key = key, reason = reason, glow = glow }
 	return true
@@ -32,10 +30,11 @@ local function aoe()
 end
 
 -- Cone of Cold / Arcane Explosion / Blast Wave reach 10 yards. n enemies
--- must be that close; when no range check can answer, the old rule (any
--- enemy count) stands.
+-- must be that close. When no range check can answer (in combat most of
+-- them are blocked on enemies), nothing counts as close: suggesting a cone
+-- at 30 yards is worse than missing one.
 local function close(n)
-	if not S.closeKnown then return true end
+	if not S.closeKnown then return false end
 	return (S.close or 0) >= (n or 1)
 end
 local function closeAoE()
@@ -51,15 +50,27 @@ end
 -- Shared pieces
 ---------------------------------------------------------------------------
 local function fillerOrWand(filler, reason)
-	local before = oom
-	oom = false
+	-- Checked even when the queue is already full, so the mana reaction
+	-- (gem / Evocation) follows the filler alone.
+	local fillerOOM = filler ~= nil and ME.Known(filler) and ME.OutOfMana(filler)
+	if fillerOOM then oom = true end
 	local ok = add(filler, reason)
-	local fillerOOM = oom
-	oom = before or oom
 	if not ok and fillerOOM and ME.db.hud.useWand then
 		add("Shoot", "Out of mana - wand")
 	end
 	return ok
+end
+
+-- Clearcasting in a Fire or Frost build (Arcane Concentration): the next
+-- spell is free, so spend it on the dearest one that is useful now.
+local function clearcastFree(filler)
+	if not S.inCombat or not ME.Proc("Clearcasting") then return end
+	situation = "PROC"
+	if aoe() and not S.moving then
+		add(ME.spec == "FIRE" and "Flamestrike" or "Blizzard", "Clearcasting - free AoE", true)
+	end
+	if close(1) then add("ConeOfCold", "Clearcasting - free cone", true) end
+	if not S.moving then add(filler, "Clearcasting - free", true) end
 end
 
 -- Fire Blast and Ice Lance share one 8 s cooldown, so only ever queue one.
@@ -109,6 +120,7 @@ local function frost()
 			if not S.moving then add("Frostbolt", "Frozen - shatter crit", true) end
 		end
 	end
+	clearcastFree(ME.FirstKnown("Frostbolt", "Fireball"))
 	if aoe() then
 		situation = "AOE x" .. S.enemies
 		if closeAoE() then add("ConeOfCold", "AoE - cone") end
@@ -161,6 +173,7 @@ local function fire()
 		situation = "PROC"
 		add("Pyroblast", "Heating Up x3", true)
 	end
+	clearcastFree(filler)
 	if aoe() then
 		situation = "AOE x" .. S.enemies
 		if not S.moving then add("Flamestrike", "AoE") end
@@ -278,11 +291,98 @@ end
 
 local LISTS = { FROST = frost, FIRE = fire, ARCANE = arcane, NONE = apprentice }
 
+-- Nothing hostile targeted (shown when "Only with an enemy targeted" is
+-- off). Out of combat: get ready for the next pull. In a fight: spells
+-- that need no target, for enemies right next to you.
+local function noTarget()
+	if S.inCombat then
+		situation = "NO TARGET"
+		if close(2) then add("ArcaneExplosion", "Enemies close - no target needed") end
+		if close(1) then add("ConeOfCold", "Enemy close - no target needed") end
+		return
+	end
+	situation = "READY UP"
+	if ME.HasBuff("ArcaneIntellect") == false and ME.HasBuff("ArcaneBrilliance") == false then
+		add("ArcaneIntellect", "Missing Intellect")
+	end
+	if not ME.Remembered("Armor") and ME.HasBuff("IceArmor") == false and ME.HasBuff("FrostArmor") == false
+		and ME.HasBuff("MageArmor") == false then
+		add(ME.FirstKnown("IceArmor", "FrostArmor", "MageArmor"), "Missing armor")
+	end
+	-- Ice Barrier also raises Frost damage, so it goes up before the pull.
+	if ME.spec == "FROST" and not ME.Remembered("IceBarrier") and ME.HasBuff("IceBarrier") == false then
+		add("IceBarrier", "Shield before the pull")
+	end
+end
+
 ---------------------------------------------------------------------------
 -- Reactions
 ---------------------------------------------------------------------------
 local function barrierDown()
 	return not ME.Remembered("IceBarrier") and ME.HasBuff("IceBarrier") ~= true and ME.Ready("IceBarrier")
+end
+
+-- Counterspell: only casts it can stop, within its range. Heals and fears
+-- come first, the target before the focus.
+local function focusUsable()
+	return ME.Bool(UnitExists("focus")) and ME.Bool(UnitCanAttack("player", "focus")) and not ME.Bool(UnitIsDead("focus"))
+end
+local function counterspellRange(unit)
+	if unit == "target" then return ME.InRange("Counterspell") end
+	local id = ME.Spell("Counterspell")
+	local v = id and ME.Try(C_Spell.IsSpellInRange, id, unit)
+	if v == nil or ME.issecret(v) then return nil end
+	return v and true or false
+end
+local IMPORTANT = { heal = "Interrupt the heal!", control = "Interrupt the fear / sleep!" }
+local function interrupt(r)
+	if not r.counterspell or not ME.Ready("Counterspell") then return nil end
+	local found = {}
+	for _, unit in ipairs({ "target", "focus" }) do
+		local ok = ME.Kickable(unit) and (unit == "target" and S.hasTarget or unit == "focus" and focusUsable())
+		-- The focus may be your target too: one prompt is enough.
+		if ok and unit == "focus" and ME.Bool(UnitIsUnit("focus", "target")) then ok = false end
+		if ok and counterspellRange(unit) ~= false then
+			local c = ME.CastInfo(unit)
+			found[#found + 1] = { unit = unit, kind = c and c.kind }
+		end
+	end
+	local function prompt(f)
+		local text = IMPORTANT[f.kind]
+		if f.unit == "focus" then
+			return { key = "Counterspell", glow = true,
+				reason = text and (text:gsub("!$", "") .. " on your FOCUS") or "Interrupt your FOCUS" }
+		end
+		return { key = "Counterspell", reason = text or "Interrupt!", glow = true }
+	end
+	for _, f in ipairs(found) do
+		if IMPORTANT[f.kind] then return prompt(f) end
+	end
+	if found[1] then return prompt(found[1]) end
+	return nil
+end
+
+-- Fire Ward / Frost Ward against a Fire or Frost spell on its way to you.
+local function ward(r)
+	if r.wards == false or not S.inCombat then return nil end
+	local school = ME.IncomingSchool()
+	local key = (school == "FIRE" and "FireWard") or (school == "FROST" and "FrostWard") or nil
+	if not key or ME.Remembered(key) or not ME.Ready(key) then return nil end
+	return { key = key, reason = (school == "FIRE" and "Fire" or "Frost") .. " spell coming - the ward soaks it up" }
+end
+
+-- A humanoid fleeing at low health: stop it before it brings friends.
+local function flee(r)
+	if r.flee == false or not S.inCombat or not ME.TargetFleeing() then return nil end
+	if close(1) and ME.Ready("FrostNova") then return { key = "FrostNova", reason = "It is running away - root it", glow = true } end
+	if close(1) and ME.Ready("ConeOfCold") then return { key = "ConeOfCold", reason = "It is running away - slow it", glow = true } end
+	if not S.moving and ME.Ready("Frostbolt") and ME.InRange("Frostbolt") ~= false then
+		return { key = "Frostbolt", reason = "It is running away - slow it", glow = true }
+	end
+	if ME.Known("Shoot") and ME.HasWand() and ME.Ready("Shoot") then
+		return { key = "Shoot", reason = "It is running away - finish it with the wand", glow = true }
+	end
+	return nil
 end
 
 local function reaction()
@@ -295,15 +395,13 @@ local function reaction()
 		-- When the game hides the kind of loss of control it may be a stun or
 		-- root, which Will of the Forsaken does not break: no prompt then.
 	end
+	local kick = interrupt(r)
+	if kick then return kick end
+	local w = ward(r)
+	if w then return w end
 	if not S.hasTarget then return nil end
-	if r.counterspell and S.targetCasting and ME.Ready("Counterspell") then
-		return { key = "Counterspell", reason = "Interrupt!", glow = true }
-	end
-	-- A casting focus: Counterspell needs a focus macro to reach it.
-	if r.counterspell and S.focusCasting and ME.Ready("Counterspell")
-		and ME.Bool(UnitExists("focus")) and ME.Bool(UnitCanAttack("player", "focus")) then
-		return { key = "Counterspell", reason = "Interrupt your FOCUS", glow = true }
-	end
+	local run = flee(r)
+	if run then return run end
 	-- Dampen / Amplify Magic before the pull, chosen by the target.
 	if not S.inCombat and r.magicWard then
 		local ward = ME.MagicWardAdvice()
@@ -345,8 +443,18 @@ local function reaction()
 		if left > 0 and left < 6 and S.enemies >= 2 then
 			return { key = "Polymorph", reason = ("Re-sheep (%ds left)"):format(math.ceil(left)) }
 		end
-		if left == 0 and S.enemies >= 2 and S.enemies <= 3 and GetTime() - S.addsAt < 8 then
+		-- Only Beasts, Humanoids and Critters can be polymorphed.
+		if left == 0 and S.enemies >= 2 and S.enemies <= 3 and GetTime() - S.addsAt < 8 and ME.SheepableAdd() then
 			return { key = "Polymorph", reason = "Sheep the add (not your target)" }
+		end
+	end
+	-- Mana gem as soon as the mana it gives is missing, before running dry
+	-- (its cooldown is back long before the fight ends).
+	if r.gem and r.gemEarly ~= false then
+		local gem = ME.ReadyManaGem()
+		local need = gem and ME.GemMana(gem)
+		if need and ME.ManaMissingAtLeast(need) == true then
+			return { key = gem, reason = "Mana gem - none of it goes to waste now" }
 		end
 	end
 	if oom then
@@ -437,6 +545,8 @@ function Rotation:Build()
 			local list = LISTS[ME.spec] or apprentice
 			list()
 		end
+	elseif ME.db.hud.onlyWithTarget == false then
+		noTarget()
 	end
 
 	result.queue = out

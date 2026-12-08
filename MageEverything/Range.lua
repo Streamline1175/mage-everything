@@ -113,10 +113,31 @@ function Range:Rebuild()
 	table.sort(checkers, function(a, b) return a.range < b.range end)
 end
 
+-- Item and interact-distance checks on an enemy are blocked for add-ons
+-- in combat on this engine (the block is not an error pcall can catch), so
+-- they are skipped then; spell range checks still work.
+-- The block comes with the modern engine; its own APIs mark it (older
+-- engines, where the checks still work in combat, lack both).
+local modern
+local function modernEngine()
+	if modern == nil then
+		local sec = rawget(_G, "C_Secrets")
+		modern = rawget(_G, "C_RestrictedActions") ~= nil or (type(sec) == "table" and sec.HasSecretRestrictions ~= nil)
+	end
+	return modern
+end
+local function restricted(unit)
+	return InCombatLockdown() and modernEngine() and ME.Bool(UnitCanAttack("player", unit))
+end
+Range.Restricted = restricted
+-- Are item / interact-distance checks on enemies blocked right now?
+function Range.Blocked() return InCombatLockdown() and modernEngine() end
+
 -- true / false, or nil when the check cannot answer (hidden, invalid target,
--- item not loaded yet).
-local function check(c, unit)
+-- item not loaded yet, or blocked: `blocked` skips item / interact checks).
+local function check(c, unit, blocked)
 	local r
+	if c.kind ~= "spell" and blocked then return nil end
 	if c.kind == "spell" then
 		r = Plain(Try(C_Spell.IsSpellInRange, c.id, unit))
 	elseif c.kind == "interact" then
@@ -179,8 +200,9 @@ end
 -- be checked.
 function Range:Get(unit)
 	local lo, answered = 0, false
+	local blocked = restricted(unit)
 	for _, c in ipairs(checkers) do
-		local r = check(c, unit)
+		local r = check(c, unit, blocked)
 		if r == true then return lo, c.range end
 		if r == false then lo, answered = c.range, true end
 	end
@@ -191,16 +213,24 @@ end
 -- Is the enemy inside Cone of Cold / Frost Nova range (10 yd)? true / false,
 -- or nil when no check at or under that range can answer. Uses only the
 -- checks up to 10 yards, so it is cheap enough to run on every plate.
+-- In combat (item checks blocked) it falls back to the exact distance when
+-- the client gives one, then to melee range (Auto Attack's range check).
+local ATTACK = 6603
 function Range:Close(unit, yards)
 	yards = yards or Range.CLOSE_YARDS
-	if #checkers == 0 then return nil end
+	local blocked = restricted(unit)
 	for i = #checkers, 1, -1 do
 		local c = checkers[i]
 		if c.range <= yards then
-			local r = check(c, unit)
+			local r = check(c, unit, blocked)
 			if r ~= nil then return r end
 		end
 	end
+	if not blocked then return nil end
+	local d = Range:Exact(unit)
+	if d then return d <= yards end
+	local melee = Plain(Try(C_Spell.IsSpellInRange, ATTACK, unit))
+	if melee == true then return true end
 	return nil
 end
 
