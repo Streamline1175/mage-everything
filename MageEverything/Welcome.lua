@@ -10,6 +10,16 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.36.0"] = {
+		"A big review release: about 50 fixes and new features across the whole add-on. Mage Everything now goes first wherever another add-on does the same job; pick the other add-on per job in Options > Chores > When another add-on does the same thing.",
+		"Fights: no more false 'sheep broke' alerts, Counterspell works on channelled spells (and skips ones it can't stop or can't reach; heals and fears first), Evocation and the mana gem only when your main spell is out of reach, and no Cone of Cold suggestions from range. New: a Counterspell button for your focus, mana gem as soon as its mana is missing, Fire / Frost Ward against incoming spells, a cue when a humanoid flees, Polymorph only on what it can hit, and Clearcasting spent in Fire and Frost builds.",
+		"Reminders: one for each mana gem you know, low water and food (not only when you run out; more in dungeons), conjure the new rank after training, an Evocate button instead of drinking, and rune counts in the portal menu.",
+		"Herb routes: a skill-up mode (skill points an hour), saved loops you can edit, each zone's own regrowth time, run history with estimate vs actual, and a Find Herbs check. Fixes for loops stuck on 'working out the walks', the overlay drawing another zone's loop, and one herb pinging over and over.",
+		"Vendors and mail: junk is no longer sold by itself; a Sell junk button below the vendor window does it in one click (selling by itself is an option). Open all at the mailbox, with an auction sales summary.",
+		"Gold and XP: losses show their minus sign, bank value counts the right bags, kills to level ignore quest XP, loot in combat or dungeons counts. New: level history (/mage levels), gold and XP per hour by zone at your level, rested XP planning, quest log XP, supplies and hearthstone notes, repair cost in the durability warning.",
+		"Settings: hide everything with one key (/mage hide), resets ask first and can be undone (/mage undo), a Profiles page with export and import, more key bindings, arrow-key nudging and grid snap while unlocked, one scale for every part, and the mouse wheel no longer changes sliders by accident.",
+		"This window now fits its text, lists every version since you last looked, and the full changelog is one click away (/mage changes).",
+	},
 	["1.35.1"] = {
 		"Herb routes: a stop now counts when you look down at it from a cliff or ledge above (or across a gap), instead of only once the walk to it was short. Within 60 yd (with stops passed at 100 yd) it counts at once; from further off but still in reach, after you stand looking at it for 2 seconds. No more walking down among its mobs to check an empty spot. The arrow then leads on from where you stand.",
 	},

@@ -314,8 +314,23 @@ function Tools:Attach(f, h)
 		if self.SetPropagateKeyboardInput then pcall(self.SetPropagateKeyboardInput, self, false) end
 		local step = (IsShiftKeyDown and IsShiftKeyDown()) and 10 or 1
 		Tools.Nudge(f, d[1] * step, d[2] * step)
+		-- Only this arrow press is kept from the game: every later key goes on again.
+		C_Timer.After(0, function()
+			if self.SetPropagateKeyboardInput and not inCombat() then pcall(self.SetPropagateKeyboardInput, self, true) end
+		end)
 	end)
 end
+
+-- A fight starting while the mouse rests on a handle: let go of the keyboard
+-- at once, so movement keys can never be held back in combat.
+local releaser = CreateFrame("Frame")
+releaser:RegisterEvent("PLAYER_REGEN_DISABLED")
+releaser:SetScript("OnEvent", function()
+	for h in pairs(keysOn) do
+		keysOn[h] = nil
+		pcall(h.EnableKeyboard, h, false)
+	end
+end)
 
 -- A faint grid on screen while a part is dragged with snapping on.
 local GRID = 8
