@@ -1718,7 +1718,10 @@ end
 -- four decimals), t = when saved, off = true while not used }. It is built
 -- again from these stops whatever the prices or settings (the stops never
 -- change by themselves), with no stops cut or reordered.
-local SAVED_STOPS, SAVED_ZONES = 80, 40
+-- A loop keeps up to SAVED_STOPS stops: a safety limit on saved data and on
+-- the walks worked out per loop (one per leg), far above any loop worth
+-- running (a whole zone's best loop is rarely past 150).
+local SAVED_STOPS, SAVED_ZONES = 300, 40
 local function savedLoops()
 	ME.root.savedLoops = ME.root.savedLoops or {}
 	return ME.root.savedLoops
@@ -1785,13 +1788,18 @@ function Routes:DefaultPick(p)
 end
 
 local function writeSaved(map, stops)
-	local flat = {}
+	local flat, extra = {}, 0
 	for _, s in ipairs(stops) do
-		if not s.via and #flat < SAVED_STOPS * 2 then
-			flat[#flat + 1] = r4(s.x)
-			flat[#flat + 1] = r4(s.y)
+		if not s.via then
+			if #flat < SAVED_STOPS * 2 then
+				flat[#flat + 1] = r4(s.x)
+				flat[#flat + 1] = r4(s.y)
+			else
+				extra = extra + 1
+			end
 		end
 	end
+	if extra > 0 then ME:Print(("This loop has more than %d stops: the first %d were saved, %d left off."):format(SAVED_STOPS, SAVED_STOPS, extra)) end
 	local all = savedLoops()
 	all[map] = { s = flat, t = time() }
 	-- A few zones at most: the one saved longest ago goes.
@@ -2068,7 +2076,8 @@ function Routes:Resize(bigger)
 	local p = self.plan
 	if not (p and p.z and p.route and herbStops(p.route) >= MIN_STOPS) then ME:Print("No loop here yet: open the routes window in a zone with herb spots (/mage routes).") return false end
 	if p.busy then ME:Print("The loop is still being worked out; try again in a moment.") return false end
-	local route = (follow and follow.map == p.map and follow.route) or p.route
+	if follow and follow.map ~= p.map then ME:Print("Open the routes window in this loop's zone first (/mage routes).") return false end
+	local route = (follow and follow.route) or p.route
 	local stops = herbList(route)
 	local before, L0 = #stops, loopYards(stops)
 	local new, why, n = self:Resized(p.z, p.set or {}, stops, bigger)

@@ -170,6 +170,29 @@ local function build()
 	f.sub:SetPoint("TOP", f.head, "BOTTOM", 0, -3)
 	f.sub:SetJustifyH("CENTER")
 	f.sub:SetTextColor(0.85, 0.85, 0.85)
+	-- Smaller / Bigger loop, in the top corners (outside the round map).
+	-- Only these two small buttons take clicks; the rest stays click-through.
+	local function sizeButton(label, bigger, point, x)
+		local b = FX.Button(f, label, 26, 22, { size = 16 })
+		b.text:SetJustifyH("CENTER")
+		b:SetPoint(point, f, point, x, -2)
+		b:SetAlpha(0.75)
+		b:SetScript("OnClick", function() ME.Call("overlay resize", ME.Routes.Resize, ME.Routes, bigger) end)
+		b:SetScript("OnEnter", function(self)
+			self:SetAlpha(1)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(bigger and "Bigger loop" or "Smaller loop")
+			GameTooltip:AddLine(bigger and "About a third longer: adds the known spots worth the most for the walking they add (never ones in danger or stops you left out)."
+				or "About a quarter shorter: drops the stops worth the least for the walking they cost.", 1, 1, 1, true)
+			GameTooltip:AddLine("You keep following; the loop is saved for this zone (Forget in the routes window brings the automatic one back).", 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function(self) self:SetAlpha(0.75) GameTooltip:Hide() end)
+		b:Hide()
+		return b
+	end
+	f.smaller = sizeButton("-", false, "TOPLEFT", 2)
+	f.bigger = sizeButton("+", true, "TOPRIGHT", -2)
 	zoom = db().yards or 220
 	f:SetScript("OnUpdate", function(self, elapsed)
 		-- Alt over the overlay makes it grabbable; otherwise clicks go through.
@@ -282,6 +305,8 @@ function Overlay:Draw(dt)
 	local R_ = ME.Routes
 	local follow = R_.FollowState()
 	if follow and follow.map ~= map then follow = nil end
+	local sizing = follow ~= nil and d.sizeButtons ~= false
+	if f.bigger:IsShown() ~= sizing then f.bigger:SetShown(sizing) f.smaller:SetShown(sizing) end
 	local w, h = ME.HerbMap.MapSize(map)
 	local size = d.size or 260
 	local half = size / 2

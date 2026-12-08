@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.39.0"] = {
+		"Gathering overlay: - and + in its top corners while you follow a herb route make the loop smaller or bigger, as in the routes window; you keep following (an option hides them). Only those two small buttons take clicks.",
+		"A loop can now keep up to 300 stops (was 80), and you are told if a loop ever has more than that.",
+	},
 	["1.38.0"] = {
 		"Herb routes: Bigger and Smaller buttons in the routes window (also /mage routes bigger | smaller, or a key binding) make any loop about a third longer or a quarter shorter. Bigger adds the spots worth the most for the walking they add and keeps every stop you had; it never adds spots in danger or stops you left out. Works while you follow the loop; the new loop is saved, and Forget brings the automatic one back.",
 	},

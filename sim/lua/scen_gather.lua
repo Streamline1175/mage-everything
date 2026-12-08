@@ -621,3 +621,46 @@ add({ key = "gathersize", name = "Herb route: make any loop bigger or smaller", 
 		e.wait(0.5)
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatheroversize", name = "Gathering overlay: - and + make the loop smaller or bigger", group = "Gathering",
+	desc = "While following a herb route, the gathering overlay has - and + in its top corners: they shrink or grow the loop just like Smaller and Bigger in the routes window, and you keep following. They show only while following, and an option hides them.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1424
+		W.zone.mapID = map
+		seedSpots(map, 90, { 3818, 3821, 3358, 3357 }, 77, 0.3, 0.7, 0.3, 0.7)
+		ME.db.overlay.enabled, ME.db.overlay.always = true, true
+		ME.db.routes.loopMinutes = 4
+		ME.root.savedLoops, ME.root.routeOut = nil, nil
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Toggle()
+		ME.Overlay:Refresh()
+		e.wait(0.4)
+		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		e.expect(ov and ov:IsShown() and not ov.bigger:IsShown(), "As a radar (not following) the overlay has no - / +")
+		R:Start()
+		e.wait(0.4)
+		e.expect(ov.bigger:IsShown() and ov.smaller:IsShown(), "While following, - and + are in its corners")
+		local n0 = R.HerbStops(R.FollowState().route)
+		UI.Click(ov.bigger, "LeftButton", false)
+		local n1 = R.HerbStops(R.FollowState().route)
+		e.expect(R:Following() and n1 >= n0 + 2, ("+ grows the loop and you keep following (%d -> %d stops)"):format(n0, n1))
+		e.expect(ME.root.savedLoops[map] ~= nil, "The new loop is saved for the zone")
+		UI.Click(ov.smaller, "LeftButton", false)
+		local n2 = R.HerbStops(R.FollowState().route)
+		e.expect(R:Following() and n2 < n1, ("- shrinks it (%d -> %d stops)"):format(n1, n2))
+		ME.db.overlay.sizeButtons = false
+		e.wait(0.3)
+		e.expect(not ov.bigger:IsShown(), "The option hides them")
+		ME.db.overlay.sizeButtons = true
+		UI.Click(ov.bigger, "LeftButton", false)
+		e.wait(0.6)
+		e.expect(ov.bigger:IsShown() and R:Following(), "Back on: shown again (the screenshot shows the bigger loop)")
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
