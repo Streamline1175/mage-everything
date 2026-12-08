@@ -49,7 +49,8 @@ local function define()
 	check(db.hud, "showKeybind", "Show keybinds on icons", "Print the key that casts the suggested spell.")
 	check(db.hud, "showBars", "Show health and mana bars", "Thin bars under the HUD.")
 	check(db.hud, "showRing", "Animated rune ring", "Rotating ring behind the main icon.")
-	check(db.hud, "onlyWithTarget", "Only with an enemy targeted", "Hide suggestions when nothing hostile is targeted.")
+	check(db.hud, "onlyWithTarget", "Only with an enemy targeted",
+		"Off: with nothing targeted the HUD still suggests buffs before a pull, and spells that need no target when enemies are right next to you.")
 	slider(db.hud, "scale", "HUD scale", nil, 0.6, 2, 0.05, "%.2f")
 	slider(db.hud, "alphaOOC", "HUD opacity out of combat", nil, 0, 1, 0.05, "%.2f")
 	check(db.hud, "gameProcs", "Procs drawn by the game (exact stacks in combat)",
@@ -69,12 +70,18 @@ local function define()
 
 	tab("Reactions")
 	check(db.reaction, "enabled", "Reaction icon", "Interrupts, roots, shields and Evocation beside the main icon.")
-	check(db.reaction, "counterspell", "Reaction: Counterspell", "When your target starts casting.")
+	check(db.reaction, "counterspell", "Reaction: Counterspell", "When your target or focus casts something you can interrupt and it is in range. Heals and fears come first.")
 	check(db.reaction, "nova", "Reaction: Frost Nova", "When an enemy has turned on you.")
 	check(db.reaction, "shields", "Reaction: Ice Barrier / Mana Shield", nil)
 	check(db.reaction, "evocation", "Reaction: Evocation", "When the filler spell is unaffordable.")
 	check(db.reaction, "gem", "Reaction: mana gem", "Suggested before Evocation when out of mana.")
-	check(db.reaction, "polymorph", "Reaction: Polymorph", "Sheep the add when a second enemy joins, and re-sheep before the timer ends.")
+	check(db.reaction, "gemEarly", "Reaction: mana gem early",
+		"In a fight, suggests your mana gem as soon as you are missing at least the mana it gives back, so none of it is wasted. Off: only when your main spell is unaffordable.")
+	check(db.reaction, "wards", "Reaction: Fire Ward / Frost Ward",
+		"When your target, or an enemy that has you targeted, starts casting a Fire or Frost spell and you cannot interrupt it.")
+	check(db.reaction, "flee", "Reaction: enemy running away",
+		"When a humanoid runs away at low health: Frost Nova, Cone of Cold, Frostbolt or your wand to stop it bringing friends.")
+	check(db.reaction, "polymorph", "Reaction: Polymorph", "Sheep the add when a second enemy joins (only Beasts, Humanoids and Critters), and re-sheep before the timer ends.")
 	check(db.reaction, "magicWard", "Dampen / Amplify Magic badge and prompts",
 		"A badge on the HUD for the targeted enemy: Dampen against casters, Amplify only in a group with a healer against enemies that do not cast, 'No ward' otherwise. Also prompted before a pull, and in combat against casters.")
 	check(db.reaction, "forsaken", "Reaction: Will of the Forsaken (Undead)",
@@ -87,7 +94,9 @@ local function define()
 		"The keys that cast Polymorph from your action bars also make the sheep your focus, so the sheep button re-sheeps the right mob. Clicking the action button with the mouse casts it as before.")
 	check(db.hud, "markSheep", "Mark the remembered sheep with a moon",
 		"The 'Polymorph target and remember it' keybind also puts a moon marker on it.")
-	check(db.hud, "sheepTimer", "Polymorph timer", "Countdown from your own Polymorph cast. Ends early when the sheep is seen to break or die.")
+	check(db.hud, "sheepTimer", "Polymorph timer", "Countdown from your own Polymorph cast, and the 'sheep ending' / 'sheep broke' banners. Ends early when the sheep is seen to break or die.")
+	check(db.hud, "csButton", "Counterspell button",
+		"A clickable Counterspell next to the sheep button: interrupts your focus if it is an enemy, otherwise your target, without changing targets. Lights up when one of them casts something you can interrupt. Drag it with /mage unlock.")
 	check(db.hud, "wandFinish", "Wand finisher badge", "Shows when your target is nearly dead, to save mana on the kill.")
 	slider(db.hud, "wandFinishAt", "Wand finisher threshold", "Target health at which the wand badge appears.", 0.05, 0.5, 0.05, "%.2f")
 	head("Low health and mana")
@@ -174,9 +183,19 @@ local function define()
 	check(db.reminders, "intellect", "Remind: Arcane Intellect", nil)
 	check(db.reminders, "armor", "Remind: armor spell", nil)
 	check(db.reminders, "conjure", "Remind: conjure water and food", nil)
+	slider(db.reminders, "waterLow", "Remind when you carry fewer drinks than", nil, 1, 40, 1, "%d")
+	slider(db.reminders, "foodLow", "Remind when you carry less food than", nil, 1, 40, 1, "%d")
+	check(db.reminders, "groupStock", "Carry extra in dungeons and when the group needs it",
+		"Twice the amount above inside a dungeon, for two minutes after someone in your group asks for water or food, and while a party member is low on mana. Also one line in chat when you enter a dungeon short of water or food.")
+	check(db.reminders, "oldRank", "Remind: water and food from an older rank",
+		"After you learn a better Conjure Water or Conjure Food, asks you to conjure fresh. The old ones can go.")
 	check(db.reminders, "gem", "Remind: mana gem", nil)
+	check(db.reminders, "gemAll", "Remind for every mana gem you know",
+		"You can carry one of each gem (Agate, Jade, Citrine, Ruby). Off: only when you carry no gem at all.")
 	check(db.reminders, "drink", "Button: drink",
 		"Appears when mana is low. Uses your best conjured water. Mana is hidden from addons, so 'low' is detected when you can no longer afford one of your spells that costs less than the threshold.")
+	check(db.reminders, "evocate", "Button: Evocate instead of drinking",
+		"Out of combat, when mana is low, Evocation is ready and no enemy is targeted. Never in combat.")
 	check(db.reminders, "eat", "Button: eat", "Appears when health is low. Uses your best conjured food.")
 	check(db.reminders, "cannibalize", "Button: Cannibalize (Undead)", "Appears when health is low and Cannibalize is off cooldown.")
 	slider(db.reminders, "drinkAt", "Show Drink below this mana", nil, 0.1, 0.95, 0.05, "%.2f")
@@ -187,6 +206,9 @@ local function define()
 	check(db.reminders, "wand", "Remind: no wand equipped", nil)
 	check(db.reminders, "curse", "Button: Remove Lesser Curse", "Out of combat only; curses are hidden from addons during a fight.")
 	check(db.reminders, "trainer", "Remind: new spells at the trainer", "Also announces them when you level up.")
+	head("Portal menu")
+	check(db.portals, "enabled", "Portal menu",
+		"The teleport and portal menu (/mage portals). It shows how many runes you carry and greys out what you cannot cast. Off: the menu stays closed.")
 	head("Reagents")
 	check(db.reagents, "warn", "Remind: out of reagents", "Rune of Teleportation, Rune of Portals, Arcane Powder and Light Feather, for spells you know.")
 	slider(db.reagents, "warnBelow", "Remind when fewer than", nil, 1, 10, 1, "%d")
@@ -277,6 +299,10 @@ local function define()
 	check(db.routes, "worldLine", "Herb routes: draw the loop on the world map", nil)
 	slider(db.routes, "loopMinutes", "Herb routes: loop length in minutes (0 = the whole zone)",
 		"Routes cover the best area of the zone for a loop this long, so busy zones like Stranglethorn get a loop you can run, not one through every spot.", 0, 60, 5, "%d")
+	check(db.routes, "skillUp", "Herb routes: skill-up mode (rate by Herbalism skill points an hour)",
+		"Herbs, loops and Where to farm are rated by skill points an hour instead of gold: orange herbs give a point every pick, yellow most picks, green now and then, grey none. The routes window has a button for it too.")
+	slider(db.routes, "respawnMinutes", "Herb routes: minutes a herb takes to grow back (until learned)",
+		"Used until live herb detection has seen a few spots grow back in a zone; from then on that zone's own time is used (3-30 min).", 1, 30, 1, "%d min")
 	check(db.routes, "nearMe", "Herb routes: open on the loop near me", "Busy zones offer several loops (best, near you, other areas); with this on the window opens on the one that starts where you stand, not the best-paying one.")
 	slider(db.routes, "cheapPercent", "Herb routes: leave out herbs under this % of the best herb's pick",
 		"Cheap herbs are left out of the loop (click one in the list to take it anyway). 0 takes every herb that sells.", 0, 60, 5, "%d%%")
@@ -1592,6 +1618,7 @@ local function help()
 	print("  /mage routes - Herb routes: most profitable herbs in this zone and the best loop to farm them")
 	print("  /mage farm - Where to farm herbs: every zone's best loop for your level, best gold per hour first")
 	print("  /mage farm best - print the best zone to farm herbs now; /mage routes best - print this zone's best loop")
+	print("  /mage routes save | forget - keep this zone's loop as it is, or forget it; /mage routes leaveout | addspot - leave the next stop out, or add the spot nearest you; /mage routes skill - rate routes by skill points or gold")
 	print("  /mage overlay - the gathering overlay (live map of herbs round you); /mage overlay + and - zoom, auto (auto zoom back on), reset (back to the middle). Hold Alt over it to drag it or zoom with the wheel")
 	print("  /mage run - start / stop the herb route here; /mage skip - skip the stop; /mage focus - fade other panels on herb runs (toggle); /mage focus add - with the mouse over another add-on's panel, fade it too; /mage focus remove")
 	print("  /mage prices - scan herb prices at the open auction house")
@@ -1682,6 +1709,11 @@ local function slash(msg)
 		ME.Routes:AnnounceFarm()
 	elseif msg == "routes" or msg == "route" then
 		ME.Routes:Toggle()
+	elseif msg == "routes save" then ME.Routes:SaveLoop()
+	elseif msg == "routes forget" then ME.Routes:ForgetSaved()
+	elseif msg == "routes leaveout" or msg == "routes leave out" then ME.Routes:LeaveOut()
+	elseif msg == "routes addspot" or msg == "routes add" then ME.Routes:AddNearest()
+	elseif msg == "routes skill" then ME.Routes:ToggleSkillUp()
 	elseif msg == "routes best" or msg == "herbs best" then
 		if not (ME.Routes.plan and ME.Routes.plan.z) then ME.Routes:Plan() C_Timer.After(1.5, function() ME.Routes:Announce() end) else ME.Routes:Announce() end
 	elseif msg == "plates" or msg == "plates test" then

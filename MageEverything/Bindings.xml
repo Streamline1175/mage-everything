@@ -1,6 +1,7 @@
 <Bindings>
 	<Binding name="CLICK MageEverythingSheep:LeftButton" header="MAGEEVERYTHING" category="ADDONS"/>
 	<Binding name="CLICK MageEverythingSheepFocus:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK MageEverythingCounterspell:LeftButton" category="ADDONS"/>
 	<Binding name="MAGEEVERYTHING_MENU" category="ADDONS">
 		MageEverything_Bind("menu")
 	</Binding>
@@ -39,6 +40,9 @@
 	</Binding>
 	<Binding name="MAGEEVERYTHING_SKIP" category="ADDONS">
 		MageEverything_Bind("skip")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE_LEAVEOUT" category="ADDONS">
+		MageEverything_Bind("leaveout")
 	</Binding>
 	<Binding name="MAGEEVERYTHING_HIDE" category="ADDONS">
 		MageEverything_Bind("hide")
