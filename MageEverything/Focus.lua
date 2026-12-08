@@ -31,6 +31,9 @@ local function wrap(f)
 	if orig[f] ~= nil then return orig[f] end
 	local set = f.SetAlpha
 	if type(set) ~= "function" then orig[f] = false return false end
+	-- Never wrap a protected frame (one holding secure buttons): replacing
+	-- its method would taint them. Those are faded like other add-ons' frames.
+	if f.IsProtected and ME.Try(f.IsProtected, f) then orig[f] = false return false end
 	orig[f] = set
 	base[f] = tonumber(ME.Try(f.GetAlpha, f)) or 1
 	mul[f] = 1
@@ -111,22 +114,37 @@ function Focus:Update()
 		setExternal(f, m)
 	end
 	-- One taken off the list, or the tracker option turned off: back to normal.
+	local own = {}
+	for _, key in ipairs(Focus.FADE) do local f = ME.movableByKey[key] if f then own[f] = true end end
 	for f in pairs(ext) do
-		local listed = false
+		local listed = own[f] or false
 		for _, g in ipairs(externalFrames()) do if g == f then listed = true break end end
 		if not listed then setExternal(f, 1) end
 	end
+	local locked = G("InCombatLockdown") and InCombatLockdown()
 	for _, key in ipairs(Focus.FADE) do
 		local f = ME.movableByKey[key]
 		if f then
 			local m = 1
 			if active and not (hover and f.IsShown and f:IsShown() and ME.Try(MouseIsOver, f)) then m = a end
-			if active or mul[f] ~= nil then apply(f, m) end
+			if wrap(f) then
+				if active or mul[f] ~= nil then apply(f, m) end
+			elseif not locked and (m < 1 or ext[f]) then
+				-- Protected frames: alpha set directly, and only out of combat.
+				setExternal(f, m)
+			end
 		end
 	end
 end
 
 function Focus:ApplySettings() self:Update() end
+
+-- /mage focus and its key binding.
+function Focus:Toggle()
+	db().focus = not (db().focus ~= false)
+	ME:Print("Herb run focus mode " .. (db().focus and "on: other panels fade while you follow a herb route." or "off."))
+	self:Update()
+end
 
 -- /mage focus add: the named panel under the mouse (its outermost named
 -- parent below the screen) fades on herb runs too.

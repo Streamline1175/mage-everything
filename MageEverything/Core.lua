@@ -58,8 +58,13 @@ end
 -- The last few clicks are kept for /mage diag.
 ME.clickTrace = {}
 function ME.SecureClicks(b)
-	b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp", "RightButtonDown")
-	if not InCombatLockdown() then b:SetAttribute("useOnKeyDown", false) end
+	-- Registering clicks on a secure button is blocked in combat (a /reload
+	-- mid-fight): done once the fight ends.
+	local function register()
+		b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp", "RightButtonDown")
+		b:SetAttribute("useOnKeyDown", false)
+	end
+	if InCombatLockdown() then ME:AfterCombat(register) else register() end
 	b:HookScript("PostClick", function(self, which, down)
 		local t = ME.clickTrace
 		local kind = self:GetAttribute("type") or self:GetAttribute("type1")
@@ -112,7 +117,7 @@ ME.defaults = {
 	reminders = { enabled = true, intellect = true, armor = true, conjure = true, gem = true, drink = true, drinkAt = 0.45,
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true },
 	portals = { enabled = true },
-	qol = { sellJunk = true, autoRepair = true, nodeIcons = false, nodeRange = 20,
+	qol = { sellJunk = false, autoRepair = true, nodeIcons = false, nodeRange = 20,
 		nodeFX = true, nodeFXSize = 36, nodeFXObjectsOnly = true, nodeFXSound = false, nodeBadge = true },
 	reagents = { warn = true, warnBelow = 1, autoBuy = false, keepFree = 2,
 		stock = { teleport = 5, portal = 5, powder = 10, feather = 10 } },
@@ -127,6 +132,12 @@ ME.defaults = {
 	hub = { minimap = true, angle = 215 },
 	lowrank = { mode = 1, keep = {} },
 	pos = {},
+	-- Which add-on does a job both can do: feature -> "me" / "other" (Providers.lua).
+	providers = { prefer = {} },
+	-- Layout tools: one scale for every movable part, snap to a grid while dragging.
+	layout = { scale = 1.0, grid = false },
+	-- Hide everything (/mage hide): kept across a reload.
+	hideAll = false,
 }
 
 local function applyDefaults(dst, src)
@@ -253,8 +264,20 @@ local function dockedSpot(f, d)
 	return px, py
 end
 
+local placePending = setmetatable({}, { __mode = "k" })
 function ME:RestorePosition(f, key, point, x, y)
-	if InCombatLockdown() and f:IsProtected() then return end
+	if InCombatLockdown() and f:IsProtected() then
+		-- Secure frames (the sheep button) cannot be placed in a fight, for
+		-- example after a /reload in combat: place them once it ends.
+		if not placePending[f] then
+			placePending[f] = true
+			ME:AfterCombat(function()
+				placePending[f] = nil
+				ME:RestorePosition(f, key, point, x, y)
+			end)
+		end
+		return
+	end
 	local p = self.db.pos[key]
 	f:ClearAllPoints()
 	if p then
@@ -367,9 +390,14 @@ function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
 	h:SetScript("OnDragStart", function()
 		-- Secure buttons (the sheep button) cannot be moved during a fight.
 		if InCombatLockdown() and f:IsProtected() then return end
+		-- Snap to the grid (Tools.lua) moves the frame itself.
+		if ME.Tools and ME.Tools.DragStart and ME.Tools:DragStart(f) then return end
 		f:StartMoving()
 	end)
-	h:SetScript("OnDragStop", function() savePosition(f) end)
+	h:SetScript("OnDragStop", function()
+		if ME.Tools and ME.Tools.DragStop then ME.Tools:DragStop(f) end
+		savePosition(f)
+	end)
 	h:SetScript("OnMouseUp", function(_, which)
 		if which == "RightButton" then
 			-- Back to where this part started.
@@ -383,6 +411,8 @@ function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
 	end)
 	h:Hide()
 	f.meHandle = h
+	-- Arrow-key nudging and the global scale (Tools.lua).
+	if ME.Tools and ME.Tools.Attach then ME.Tools:Attach(f, h) end
 
 	if shiftDrag then
 		f:EnableMouse(true)
@@ -601,7 +631,7 @@ ME:On("PLAYER_LOGIN", function()
 	pcall(ME.HookEditMode, ME)
 	-- Secure docked parts (the sheep button) are placed once the HUD has its
 	-- final size and scale.
-	C_Timer.After(1, function() if not InCombatLockdown() then ME:Redock() end end)
+	C_Timer.After(1, function() ME:AfterCombat(function() ME:Redock() end) end)
 	ME:Fire("READY")
 	if ME.profileNotice then ME:Print(ME.profileNotice) ME.profileNotice = nil end
 	ME:Print(("v%s loaded. /mage for options."):format(ME.version))

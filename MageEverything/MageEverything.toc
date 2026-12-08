@@ -60,3 +60,5 @@ Demo.lua
 Options.lua
 Session.lua
 Focus.lua
+Profiles.lua
+Tools.lua

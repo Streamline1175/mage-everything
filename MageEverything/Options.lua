@@ -35,6 +35,10 @@ local function define()
 		add({ kind = "dropdown", tbl = tbl, key = key, label = label, tip = tip, values = values })
 	end
 	local function button(label, tip, fn) add({ kind = "button", label = label, tip = tip, fn = fn }) end
+	-- A full-width block drawn by build(parent, row) (profiles, add-on overlaps).
+	local function custom(label, build) add({ kind = "custom", wide = true, label = label, build = build }) end
+	-- Settings with no row of their own that "Reset this tab" also resets.
+	local function extra(tbl, key) cur.extra = cur.extra or {}; cur.extra[#cur.extra + 1] = { tbl = tbl, key = key } end
 
 	local db = ME.db
 
@@ -135,9 +139,11 @@ local function define()
 		"Reaction: your enemy / neutral colours. Gradient: green to red by health. Spec: your spec colour. Dark: grey bar, the missing health shows the colour.")
 	dropdown(db.plates, "font", "Nameplate font", ME.Plates.FONTS)
 	slider(db.plates, "scale", "Nameplate scale", nil, 0.6, 2, 0.05, "%.2f")
-	slider(db.plates, "width", "Nameplate width", nil, 70, 220, 2, "%d")
-	slider(db.plates, "height", "Nameplate height", nil, 5, 24, 1, "%d")
+	slider(db.plates, "width", "Nameplate width", nil, 60, 240, 2, "%d")
+	slider(db.plates, "height", "Nameplate height", nil, 2, 30, 1, "%d")
 	slider(db.plates, "fontScale", "Nameplate text size", nil, 0.6, 1.6, 0.05, "%.2f")
+	extra(db.plates, "hostileColor")
+	extra(db.plates, "neutralColor")
 
 	tab("XP")
 	check(db.xp, "enabled", "Mage experience bar", "Spec-themed XP bar.")
@@ -339,9 +345,12 @@ local function define()
 	tab("Chores")
 	head("Troubleshooting")
 	button("Copy the error log", "Lua errors and blocked actions caught from Mage Everything, with their stacks (/mage errors).", function() ME.Errors:Show() end)
-	button("Clear the error log", "Empties the error log (/mage errors clear).", function() ME.Errors:Clear() end)
+	button("Clear the error log", "Empties the error log (/mage errors clear). Asks first; Undo brings it back until you log out.", function()
+		ME.Confirm("Clear the error log? Every error caught so far is removed.", function() return ME.Errors:Clear() end,
+			{ yes = "Clear", what = "clearing the error log", done = "Error log cleared." })
+	end)
 	head("Vendors")
-	check(db.qol, "sellJunk", "Sell junk at vendors", nil)
+	check(db.qol, "sellJunk", "Sell junk automatically at vendors", "Off by default: the vendor window gets a Sell junk button instead, so nothing is sold without a click.")
 	check(db.qol, "autoRepair", "Repair at vendors", nil)
 	head("Looting and bags")
 	check(db.chores, "fastLoot", "Faster auto-loot", nil)
@@ -364,6 +373,8 @@ local function define()
 	head("Other addons")
 	check(db.chores, "stepAside", "Step aside when another addon does the same job",
 		"When OneForAll or Leatrix Plus has its own fast loot, quest automation, junk selling, repair, loot feed, node glow, error hiding, chatter skip, flight timer, durability or bags-full helper switched on, Mage Everything's leaves that job to it.")
+	head("When another add-on does the same thing")
+	custom("Add-ons doing the same job", function(parent, row) return Options.OverlapsWidget(parent, row) end)
 
 	-- Shortcuts on the tabs they belong to.
 	local function at(name) for _, t in ipairs(tabs) do if t.name == name then cur = t end end end
@@ -376,6 +387,11 @@ local function define()
 	check(db.hub, "minimap", "Minimap button", "Click it for a quick menu of every part of the addon; right-click for these options; Shift-click for loot and gold.")
 	button("Open the quick menu", "Every part of the addon, one click each (/mage menu). It can also be bound to a key under Key Bindings > AddOns.",
 		function() ME.Hub:Menu() end)
+	button("Hide everything / show it again", "Hides every Mage Everything frame at once, and brings them back (/mage hide, or a key binding). Secure buttons follow after a fight.",
+		function() ME.Tools:ToggleHidden() end)
+	slider(db.layout, "scale", "Scale of every part", "Multiplies each part's own size (the HUD, XP bar, gold bar and the rest).", 0.5, 2, 0.05, "%.2f")
+	check(db.layout, "grid", "Snap to an 8 px grid while dragging", "While the frames are unlocked. Arrow keys also nudge the part under the mouse by 1 px (Shift: 10 px).")
+	button("What's new: every version", "The full list of changes, newest first (/mage changes).", function() ME.Welcome:ShowChanges() end)
 	at("Nameplates")
 	button("Open the quick nameplate editor", "Sample plates with every style, texture and colour one click away (/mage plates).",
 		function()
@@ -391,6 +407,7 @@ end
 ---------------------------------------------------------------------------
 local FX = ME.FX
 local panel, scroll, menu
+local copyFrame -- the copy / paste window (ShowCopy)
 local tabs, tabButtons, current = nil, {}, nil
 local COLW, GAPX, PADX = 296, 16, 14
 
@@ -553,8 +570,20 @@ function make.slider(parent, row)
 	s:SetScript("OnValueChanged", function(_, v, byUser)
 		if byUser then set(v) else show(snap(v)) end
 	end)
+	-- The wheel changes the value only with Shift held, or once the slider
+	-- was clicked; otherwise it scrolls the list as over everything else.
 	s:EnableMouseWheel(true)
+	local focused = false
+	s:HookScript("OnMouseDown", function() focused = true end)
+	s:HookScript("OnLeave", function() focused = false end)
 	s:SetScript("OnMouseWheel", function(self, delta)
+		if not (focused or (IsShiftKeyDown and IsShiftKeyDown())) then
+			local p = self:GetParent()
+			while p and not (p.GetObjectType and p:GetObjectType() == "ScrollFrame") do p = p:GetParent() end
+			local fn = p and p:GetScript("OnMouseWheel")
+			if fn then fn(p, delta) end
+			return
+		end
 		set((row.tbl[row.key] or row.min) + delta * row.step)
 		self:SetValue(row.tbl[row.key])
 	end)
@@ -563,7 +592,7 @@ function make.slider(parent, row)
 		s:SetValue(row.tbl[row.key] or row.min)
 		show(row.tbl[row.key] or row.min)
 	end
-	tipFor(s, row.label, (row.tip and (row.tip .. "\n") or "") .. "Drag, or use the mouse wheel.")
+	tipFor(s, row.label, (row.tip and (row.tip .. "\n") or "") .. "Drag, or Shift + mouse wheel (or click it, then the wheel).")
 	return f
 end
 
@@ -613,18 +642,279 @@ function make.button(parent, row)
 	return b
 end
 
+function make.custom(parent, row)
+	local w = row.build(parent, row)
+	w.h = w.h or w:GetHeight() or 40
+	return w
+end
+
+-- A full-width block changed its height: make room for it in its tab.
+local function grow(w, h)
+	w.h = h
+	w:SetHeight(h)
+	local content = w:GetParent()
+	if content and w.layoutY then
+		local want = w.layoutY + h + 16
+		if (content:GetHeight() or 0) < want or w.last then content:SetHeight(want) end
+	end
+end
+
+local function smallText(parent, font)
+	local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+	FX.Font(fs, 11)
+	fs:SetJustifyH("LEFT")
+	fs:SetWordWrap(false)
+	return fs
+end
+
+-- "When another add-on does the same thing": each job another loaded
+-- add-on also does, and which of the two does it (Providers.lua).
+function Options.OverlapsWidget(parent)
+	local f = CreateFrame("Frame", nil, parent)
+	local width = COLW * 2 + GAPX
+	f:SetSize(width, 40)
+	f.h, f.last, f.rows = 40, true, {}
+	f.intro = smallText(f, "GameFontDisableSmall")
+	f.intro:SetPoint("TOPLEFT", 2, -2)
+	f.intro:SetWidth(width - 4)
+	f.intro:SetText("Mage Everything does these by default. Pick the other add-on to leave a job to it.")
+	local BW = 150
+	local function makeRow(i)
+		local r = CreateFrame("Frame", nil, f)
+		r:SetSize(width, 22)
+		r.label = smallText(r)
+		r.label:SetPoint("LEFT", 2, 0)
+		r.label:SetWidth(width - BW * 2 - 16)
+		r.me = plainButton(r, "Mage Everything", BW, 20)
+		r.other = plainButton(r, "", BW, 20)
+		r.other:SetPoint("RIGHT", r, "RIGHT", -2, 0)
+		r.me:SetPoint("RIGHT", r.other, "LEFT", -6, 0)
+		f.rows[i] = r
+		return r
+	end
+	function f:Refresh()
+		local P = ME.Providers
+		local list = P and P.Overlaps and ME.Try(P.Overlaps, P)
+		if type(list) ~= "table" then list = {} end
+		local y = 20
+		for i, o in ipairs(list) do
+			local r = self.rows[i] or makeRow(i)
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", 0, -y)
+			r.label:SetText(tostring(o.label or o.feature or "?"))
+			r.other.text:SetText(tostring(o.other or "Other add-on"))
+			local other = o.prefer == "other"
+			r.me:SetSelected(not other)
+			r.other:SetSelected(other)
+			local function pick(who)
+				if P and P.Prefer then ME.Call("prefer", P.Prefer, P, o.feature, who) end
+				apply()
+				f:Refresh()
+			end
+			r.me:SetScript("OnClick", function() pick("me") end)
+			r.other:SetScript("OnClick", function() pick("other") end)
+			tipFor(r.other, tostring(o.other or "Other add-on"), "Leave this job to it. Mage Everything stops doing it; nothing in the other add-on is changed.")
+			r:Show()
+			y = y + 24
+		end
+		for i = #list + 1, #self.rows do self.rows[i]:Hide() end
+		if #list == 0 then
+			self.intro:SetText("No overlaps found: none of your other add-ons does a job Mage Everything also does.")
+		else
+			self.intro:SetText("Mage Everything does these by default. Pick the other add-on to leave a job to it.")
+		end
+		grow(self, y + 4)
+	end
+	return f
+end
+
+-- The Profiles tab: switch, create, copy, delete, export and import.
+function Options.ProfilesWidget(parent)
+	local P = ME.Profiles
+	local f = CreateFrame("Frame", nil, parent)
+	local width = COLW * 2 + GAPX
+	f:SetSize(width, 300)
+	f.h, f.last, f.rows = 300, true, {}
+	local function say(msg) if msg then ME:Print(msg) end end
+	local function line(font)
+		local fs = f:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
+		FX.Font(fs, 12)
+		fs:SetJustifyH("LEFT")
+		fs:SetWidth(width - 4)
+		return fs
+	end
+	f.status = line()
+	f.status:SetPoint("TOPLEFT", 2, -4)
+	f.reload = plainButton(f, "Reload now", 110, 20)
+	f.reload:SetScript("OnClick", function() local reload = rawget(_G, "ReloadUI") if reload and not InCombatLockdown() then reload() end end)
+	tipFor(f.reload, "Reload now", "Reloads the interface so the profile change takes effect.")
+	f.note = line("GameFontDisableSmall")
+	FX.Font(f.note, 11)
+	f.note:SetText("Using, copying or resetting a profile takes effect after a /reload. Importing settings changes this profile at once.")
+	f.listHead = line("GameFontNormal")
+	f.listHead:SetText("Profiles")
+
+	local BW = 96
+	local function makeRow(i)
+		local r = CreateFrame("Frame", nil, f)
+		r:SetSize(width, 22)
+		r.name = smallText(r)
+		r.name:SetPoint("LEFT", 2, 0)
+		r.name:SetWidth(width - BW * 3 - 24)
+		r.del = plainButton(r, "Delete", BW, 20)
+		r.del:SetPoint("RIGHT", -2, 0)
+		r.copy = plainButton(r, "Copy into mine", BW, 20)
+		r.copy:SetPoint("RIGHT", r.del, "LEFT", -6, 0)
+		r.use = plainButton(r, "Use", BW, 20)
+		r.use:SetPoint("RIGHT", r.copy, "LEFT", -6, 0)
+		tipFor(r.use, "Use", "This character shares that profile from the next /reload: changes made on either character show on both.")
+		tipFor(r.copy, "Copy into mine", "Overwrites this character's profile with a copy of that one (after a /reload). Asks first.")
+		tipFor(r.del, "Delete", "Removes the profile. Only for profiles no character uses. Asks first.")
+		f.rows[i] = r
+		return r
+	end
+
+	-- New profile: a name box and two buttons.
+	f.newHead = line("GameFontNormal")
+	f.newHead:SetText("New profile")
+	f.newName = CreateFrame("EditBox", nil, f)
+	f.newName:SetSize(200, 20)
+	f.newName:SetAutoFocus(false)
+	f.newName:SetFontObject("GameFontHighlightSmall")
+	f.newName:SetTextInsets(6, 6, 0, 0)
+	f.newName:SetMaxLetters(40)
+	local nbg = f.newName:CreateTexture(nil, "BACKGROUND")
+	nbg:SetAllPoints()
+	nbg:SetColorTexture(1, 1, 1, 0.05)
+	FX.Border(f.newName, 1, 1, 1, 1, 0.12)
+	f.newName:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	f.newName:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	local function create(fromMine)
+		local ok, msg = P:Create(f.newName:GetText(), fromMine)
+		say(msg)
+		if ok then f.newName:SetText("") end
+		f:Refresh()
+	end
+	f.newDefault = plainButton(f, "New with default settings", 170, 20)
+	f.newDefault:SetScript("OnClick", function() create(false) end)
+	f.newCopy = plainButton(f, "New as a copy of mine", 170, 20)
+	f.newCopy:SetScript("OnClick", function() create(true) end)
+
+	-- Sharing settings as text.
+	f.shareHead = line("GameFontNormal")
+	f.shareHead:SetText("Share settings")
+	f.export = plainButton(f, "Export this profile", 170, 22)
+	f.export:SetScript("OnClick", function() Options:ExportProfile() end)
+	tipFor(f.export, "Export this profile", "Opens this profile's settings as text to copy (Ctrl+C) and keep or paste on another character (/mage profile export).")
+	f.import = plainButton(f, "Import settings...", 170, 22)
+	f.import:SetScript("OnClick", function() Options:ImportProfile() end)
+	tipFor(f.import, "Import settings", "Paste text made by Export. Only settings Mage Everything knows are taken; this profile changes at once, with an Undo (/mage profile import).")
+	f.reset = plainButton(f, "Reset this profile...", 170, 22)
+	f.reset:SetScript("OnClick", function() Options:Profile("reset") end)
+	tipFor(f.reset, "Reset this profile", "Every setting back to its default after a /reload. Asks first, with an Undo until then.")
+
+	function f:Refresh()
+		if not P then return end
+		local pending = ME.pendingProfile or ME.root.chars[ME.charKey]
+		local status = ("This character uses the profile |cff69ccf0%s|r."):format(tostring(ME.profileName))
+		local reload = P:NeedsReload()
+		if reload then
+			status = status .. ((pending and pending ~= ME.profileName) and ("  |cffffd100Switches to %s after a /reload.|r"):format(pending)
+				or "  |cffffd100Changes show after a /reload.|r")
+		end
+		self.status:SetText(status)
+		self.reload:ClearAllPoints()
+		self.reload:SetPoint("TOPRIGHT", self, "TOPRIGHT", -2, -2)
+		self.reload:SetShown(reload)
+		self.status:SetWidth(width - (reload and 120 or 4))
+		local y = 4 + math.max(20, self.status:GetStringHeight() or 14) + 6
+		self.note:ClearAllPoints()
+		self.note:SetPoint("TOPLEFT", 2, -y)
+		y = y + math.max(14, self.note:GetStringHeight() or 14) + 12
+		self.listHead:ClearAllPoints()
+		self.listHead:SetPoint("TOPLEFT", 2, -y)
+		y = y + 20
+		local list = P:List()
+		for i, p in ipairs(list) do
+			local r = self.rows[i] or makeRow(i)
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", 0, -y)
+			local who = #p.users > 0 and ("  |cff888888used by " .. table.concat(p.users, ", ") .. "|r") or "  |cff888888not used|r"
+			r.name:SetText((p.current and "|cff69ccf0" .. p.name .. "|r  (this character)" or p.name) .. who)
+			local mine = p.current
+			r.use:SetEnabled(not mine and p.name ~= pending)
+			r.copy:SetEnabled(not mine)
+			r.del:SetEnabled(not mine and #p.users == 0)
+			r.use:SetScript("OnClick", function() local _, msg = P:Use(p.name) say(msg) f:Refresh() end)
+			r.copy:SetScript("OnClick", function() Options:Profile("copy " .. p.name) end)
+			r.del:SetScript("OnClick", function() Options:Profile("delete " .. p.name) end)
+			r:Show()
+			y = y + 24
+		end
+		for i = #list + 1, #self.rows do self.rows[i]:Hide() end
+		y = y + 10
+		self.newHead:ClearAllPoints()
+		self.newHead:SetPoint("TOPLEFT", 2, -y)
+		y = y + 20
+		self.newName:ClearAllPoints()
+		self.newName:SetPoint("TOPLEFT", 2, -y)
+		self.newDefault:ClearAllPoints()
+		self.newDefault:SetPoint("LEFT", self.newName, "RIGHT", 8, 0)
+		self.newCopy:ClearAllPoints()
+		self.newCopy:SetPoint("LEFT", self.newDefault, "RIGHT", 6, 0)
+		y = y + 34
+		self.shareHead:ClearAllPoints()
+		self.shareHead:SetPoint("TOPLEFT", 2, -y)
+		y = y + 20
+		self.export:ClearAllPoints()
+		self.export:SetPoint("TOPLEFT", 2, -y)
+		self.import:ClearAllPoints()
+		self.import:SetPoint("LEFT", self.export, "RIGHT", 6, 0)
+		self.reset:ClearAllPoints()
+		self.reset:SetPoint("LEFT", self.import, "RIGHT", 6, 0)
+		grow(self, y + 30)
+	end
+	return f
+end
+
+-- Profile text to copy.
+function Options:ExportProfile()
+	Options:ShowCopy(ME.Profiles:Export())
+end
+
+-- A box to paste profile text into; imports it with an Undo.
+function Options:ImportProfile()
+	Options:ShowInput("Import settings - paste with Ctrl+V",
+		"Paste text made by Export (it starts with MageEverything1:), then press Import. Only known settings are taken.",
+		function(text)
+			local undo, info = ME.Profiles:Import(text)
+			if not undo then
+				ME:Print("|cffff5555Not imported:|r " .. tostring(info))
+				return
+			end
+			if copyFrame then copyFrame:Hide() end
+			ME.Tools:Remember("importing settings", undo)
+			ME:Print(("Settings imported into '%s'%s. /mage undo puts the old ones back."):format(tostring(ME.profileName),
+				(tonumber(info) or 0) > 0 and (" (%d unknown entries left out)"):format(info) or ""))
+			Options:RefreshPage()
+		end)
+end
+
 local TAB_ICON = {
 	["HUD"] = "Interface\\Icons\\Spell_Frost_FrostBolt02", ["Reactions"] = "Interface\\Icons\\Spell_Frost_IceShock",
 	["Nameplates"] = "Interface\\Icons\\Spell_Frost_FrostArmor02", ["XP"] = "Interface\\Icons\\Spell_Holy_MagicalSentry",
 	["Alerts"] = "Interface\\Icons\\Spell_Nature_WispSplode", ["Reminders"] = "Interface\\Icons\\INV_Drink_07",
 	["Loot & gear"] = "Interface\\Icons\\INV_Misc_Coin_01", ["Gathering"] = "Interface\\Icons\\INV_Misc_Flower_02",
 	["Group"] = "Interface\\Icons\\INV_Misc_GroupLooking", ["Chores"] = "Interface\\Icons\\INV_Misc_Bag_08",
+	["Profiles"] = "Interface\\Icons\\INV_Misc_Note_02",
 }
 
 -- Lays rows out in two columns inside `content`. kind "search" uses each
 -- row's own search widget, so the same setting can show in both places.
+-- heads: a pool of heading font strings and lines to reuse (search).
 local function layout(t, content, search, heads)
 	local y, col, rowH = 4, 0, 0
+	local used = 0
 	local function newline()
 		if col > 0 then y = y + rowH + 4 end
 		col, rowH = 0, 0
@@ -633,19 +923,36 @@ local function layout(t, content, search, heads)
 		if row.kind == "head" then
 			newline()
 			y = y + 8
-			local fs = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-			FX.Font(fs, 13)
+			local fs, line
+			if heads and heads[used + 1] then
+				fs, line = heads[used + 1][1], heads[used + 1][2]
+			else
+				fs = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+				FX.Font(fs, 13)
+				line = content:CreateTexture(nil, "ARTWORK")
+				line:SetHeight(1)
+				if heads then heads[used + 1] = { fs, line } end
+			end
+			used = used + 1
+			fs:ClearAllPoints()
 			fs:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
 			fs:SetText(row.label)
 			local ar, ag, ab = FX.Accent()
 			fs:SetTextColor(ar, ag, ab)
-			local line = content:CreateTexture(nil, "ARTWORK")
 			FX.Gradient(line, "HORIZONTAL", ar, ag, ab, 0.5, ar, ag, ab, 0)
-			line:SetHeight(1)
+			line:ClearAllPoints()
 			line:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(y + 16))
 			line:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -(y + 16))
-			if heads then heads[#heads + 1] = { fs, line } end
+			fs:Show()
+			line:Show()
 			y = y + 22
+		elseif row.wide then
+			newline()
+			local w = make[row.kind](content, row)
+			w:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+			w.layoutY = y
+			t.widgets[#t.widgets + 1] = w
+			y = y + w.h + 4
 		else
 			local w
 			if search then
@@ -664,6 +971,7 @@ local function layout(t, content, search, heads)
 	end
 	newline()
 	content:SetHeight(y + 12)
+	if heads then for i = used + 1, #heads do heads[i][1]:Hide(); heads[i][2]:Hide() end end
 end
 
 local function buildTab(t)
@@ -684,10 +992,11 @@ function Options:Search(text)
 	if text == "" then
 		if searchTab and searchTab.content then searchTab.content:Hide() end
 		Options.searching = nil
-		Options:SelectTab(current or 1)
+		if not Options.onProfiles then Options:SelectTab(current or 1) end
 		return
 	end
 	if menu then menu:Hide() end
+	Options:HideProfiles()
 	if not searchTab then
 		searchTab = { name = "Search", rows = {}, widgets = {} }
 		searchTab.content = CreateFrame("Frame", nil, scroll)
@@ -701,7 +1010,7 @@ function Options:Search(text)
 	for _, t in ipairs(tabs) do
 		local hits = {}
 		for _, row in ipairs(t.rows) do
-			if row.kind ~= "head" then
+			if row.kind ~= "head" and not row.wide then
 				local hay = ((row.label or "") .. " " .. (row.tip or "")):lower()
 				if hay:find(text, 1, true) then hits[#hits + 1] = row end
 			end
@@ -713,8 +1022,7 @@ function Options:Search(text)
 		end
 	end
 	if found == 0 then searchTab.rows[1] = { kind = "head", label = "Nothing matches \"" .. text .. "\"" } end
-	-- Headings are plain text: made fresh each time, old ones hidden above.
-	searchHeads = {}
+	-- Headings come from a pool: the same font strings are reused each search.
 	layout(searchTab, searchTab.content, true, searchHeads)
 	for k, other in ipairs(tabs) do
 		if other.content then other.content:Hide() end
@@ -741,22 +1049,95 @@ local function defaultsOf(tbl)
 	return walk(ME.db, ME.defaults)
 end
 
+-- Resets tab t now; returns a function that puts the old values back.
+local function resetTab(t)
+	local before = {}
+	local function reset(tbl, key)
+		local def = defaultsOf(tbl)
+		local d = def and def[key]
+		if d == nil then return end
+		local old = tbl[key]
+		before[#before + 1] = { tbl, key, type(old) == "table" and CopyTable(old) or old }
+		-- Table settings (colours) get a fresh copy of the default.
+		tbl[key] = type(d) == "table" and CopyTable(d) or d
+	end
+	for _, row in ipairs(t.rows) do
+		if row.tbl and row.key then reset(row.tbl, row.key) end
+	end
+	for _, e in ipairs(t.extra or {}) do reset(e.tbl, e.key) end
+	apply()
+	return function()
+		for _, b in ipairs(before) do b[1][b[2]] = b[3] end
+		apply()
+		if panel and panel:IsShown() then Options:SelectTab(current or 1) end
+	end
+end
+Options.ResetTabNow = resetTab
+
+-- Resets the current tab at once (returns an undo function); the button
+-- asks first (ConfirmResetTab).
 function Options:ResetTab()
 	local t = tabs and tabs[current or 1]
 	if not t then return end
-	for _, row in ipairs(t.rows) do
-		if row.tbl and row.key then
-			local def = defaultsOf(row.tbl)
-			if def and def[row.key] ~= nil and type(def[row.key]) ~= "table" then row.tbl[row.key] = def[row.key] end
-		end
-	end
-	apply()
+	local undo = resetTab(t)
 	Options:SelectTab(current or 1)
 	ME:Print(("\"%s\" settings are back to their defaults."):format(t.name))
+	return undo
+end
+
+function Options:ConfirmResetTab()
+	if Options.onProfiles then ME:Print("The Profiles page has its own Reset this profile button.") return end
+	local t = tabs and tabs[current or 1]
+	if not t then return end
+	local function run() return Options:ResetTab() end
+	ME.Confirm(("Put every setting on the \"%s\" tab back to its default?"):format(t.name), run,
+		{ yes = "Reset", what = ("resetting the \"%s\" tab"):format(t.name), done = ("\"%s\" is back to its defaults."):format(t.name) })
+end
+
+-- The Profiles page: opened by its button at the top, like a tab of its own.
+local profilesTab
+function Options:HideProfiles()
+	Options.onProfiles = nil
+	if profilesTab and profilesTab.content then profilesTab.content:Hide() end
+	if panel and panel.profilesBtn then panel.profilesBtn:SetSelected(false) end
+end
+
+function Options:ShowProfiles()
+	if not panel or not tabs then return end
+	if menu then menu:Hide() end
+	if searchTab and searchTab.content then searchTab.content:Hide() end
+	Options.onProfiles = true
+	if Options.searching and panel.search then
+		Options.searching = nil
+		panel.search:SetText("")
+	end
+	if not profilesTab then
+		profilesTab = { name = "Profiles", widgets = {},
+			rows = { { kind = "custom", wide = true, label = "Profiles", build = function(p, row) return Options.ProfilesWidget(p, row) end } } }
+		profilesTab.content = CreateFrame("Frame", nil, scroll)
+		profilesTab.content:SetSize(COLW * 2 + GAPX, 10)
+		layout(profilesTab, profilesTab.content)
+	end
+	for k, other in ipairs(tabs) do
+		if other.content then other.content:Hide() end
+		tabButtons[k]:SetSelected(false)
+	end
+	profilesTab.content:Show()
+	scroll:SetScrollChild(profilesTab.content)
+	scroll:SetVerticalScroll(0)
+	for _, w in ipairs(profilesTab.widgets) do w:Refresh() end
+	if panel.profilesBtn then panel.profilesBtn:SetSelected(true) end
+end
+
+-- Redraws whatever page is showing (after a profile change).
+function Options:RefreshPage()
+	if not (panel and panel:IsShown()) then return end
+	if Options.onProfiles then Options:ShowProfiles() elseif current then Options:SelectTab(current) end
 end
 
 function Options:SelectTab(i)
 	if not panel or not tabs[i] then return end
+	Options:HideProfiles()
 	if menu then menu:Hide() end
 	if searchTab and searchTab.content then searchTab.content:Hide() end
 	if Options.searching and panel.search then
@@ -799,8 +1180,8 @@ local function fill()
 	local reset = plainButton(panel, "Reset this tab", 100, 20)
 	reset:SetPoint("TOPRIGHT", -PADX, -6)
 	reset.text:SetJustifyH("CENTER")
-	reset:SetScript("OnClick", function() Options:ResetTab() end)
-	tipFor(reset, "Reset this tab", "Puts every setting on the tab you are looking at back to its default.")
+	reset:SetScript("OnClick", function() Options:ConfirmResetTab() end)
+	tipFor(reset, "Reset this tab", "Puts every setting on the tab you are looking at back to its default (colours too). Asks first; Undo puts them back.")
 	local search = CreateFrame("EditBox", "MageEverythingOptionsSearch", panel)
 	search:SetSize(170, 20)
 	search:SetPoint("RIGHT", reset, "LEFT", -8, 0)
@@ -834,6 +1215,12 @@ local function fill()
 	search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
 	search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 	panel.search = search
+	-- Profiles: a page of its own, left of the search box.
+	local prof = FX.Button(panel, "Profiles", 80, 20, { icon = "Interface\\Icons\\INV_Misc_Note_02" })
+	prof:SetPoint("RIGHT", search, "LEFT", -8, 0)
+	prof:SetScript("OnClick", function() if Options.onProfiles then Options:SelectTab(current or 1) else Options:ShowProfiles() end end)
+	tipFor(prof, "Profiles", "Switch, create, copy and delete profiles; export your settings as text or import them (/mage profiles).")
+	panel.profilesBtn = prof
 
 	-- Tabs in two rows.
 	local perRow = math.ceil(#tabs / 2)
@@ -1095,6 +1482,21 @@ function Options:Diagnose(quiet)
 	for k in pairs(ME.state.overlay) do overlays[#overlays + 1] = k end
 	p("  active proc glows:", #overlays > 0 and table.concat(overlays, ", ") or "none")
 	if ME.lastError then p("  last error:", ME.lastError) end
+	-- Jobs another loaded add-on also does, and which one does them.
+	do
+		local P = ME.Providers
+		local list = P and P.Overlaps and ME.Try(P.Overlaps, P)
+		if type(list) == "table" and #list > 0 then
+			for _, o in ipairs(list) do
+				p(("  overlap: %s - also %s; done by %s"):format(tostring(o.label or o.feature), tostring(o.other),
+					o.prefer == "other" and tostring(o.other) or "Mage Everything"))
+			end
+		else
+			p("  overlaps with other add-ons: none found")
+		end
+	end
+	p(("  hidden (/mage hide): %s, frames %s, global scale %.2f, grid snap %s"):format(yn(ME.hiddenAll and true or false), ME.db.locked and "locked" or "unlocked",
+		tonumber(ME.db.layout and ME.db.layout.scale) or 1, ME.db.layout and ME.db.layout.grid and "on" or "off"))
 	p("  profile:", tostring(ME.profileName), "version:", ME.version)
 
 	lines[1] = ("== %s, %s =="):format(ME.state.inCombat and "IN COMBAT" or "out of combat", date and date("%H:%M:%S") or "")
@@ -1111,7 +1513,6 @@ function Options:Diagnose(quiet)
 end
 
 -- Window with selectable text: Ctrl+A, Ctrl+C to copy.
-local copyFrame
 function Options:ShowCopy(str)
 	if not copyFrame then
 		local f = CreateFrame("Frame", "MageEverythingCopy", UIParent)
@@ -1136,12 +1537,39 @@ function Options:ShowCopy(str)
 		edit:SetScript("OnEscapePressed", function() f:Hide() end)
 		scroll:SetScrollChild(edit)
 		f.edit = edit
+		-- Import mode (ShowInput): a button under the box takes the pasted text.
+		f.accept = ME.FX.Button(f, "Import", 120, 22, { size = 12 })
+		f.accept:SetPoint("BOTTOMRIGHT", -34, 10)
+		f.accept:Hide()
+		f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		f.hint:SetPoint("BOTTOMLEFT", 14, 16)
+		f.hint:SetPoint("RIGHT", f.accept, "LEFT", -10, 0)
+		f.hint:SetJustifyH("LEFT")
+		f.hint:Hide()
+		f.scroll = scroll
 		copyFrame = f
 	end
+	copyFrame.scroll:SetPoint("BOTTOMRIGHT", -34, 14)
+	copyFrame.accept:Hide()
+	copyFrame.hint:Hide()
+	if copyFrame.meWindow then copyFrame.meWindow.title:SetText("Copy - press Ctrl+A then Ctrl+C") end
 	copyFrame.edit:SetText(str or "")
 	copyFrame:Show()
 	copyFrame.edit:SetFocus()
 	copyFrame.edit:HighlightText()
+end
+
+-- The same window, empty, for pasting text in; onAccept(text) runs on Import.
+function Options:ShowInput(title, hint, onAccept)
+	self:ShowCopy("")
+	local f = copyFrame
+	if f.meWindow then f.meWindow.title:SetText(title or "Paste - Ctrl+V") end
+	f.scroll:SetPoint("BOTTOMRIGHT", -34, 42)
+	f.hint:SetText(hint or "Paste with Ctrl+V, then press Import.")
+	f.hint:Show()
+	f.accept:Show()
+	f.accept:SetScript("OnClick", function() onAccept(f.edit:GetText() or "") end)
+	return f
 end
 
 
@@ -1151,15 +1579,19 @@ end
 local function help()
 	ME:Print("commands:")
 	print("  /mage - open options")
-	print("  /mage unlock | lock | reset - move frames")
+	print("  /mage unlock | lock | reset - move frames (unlocked: arrow keys nudge the part under the mouse, Shift for 10 px)")
+	print("  /mage hide - hide every Mage Everything frame, and again to bring them back (also a key binding)")
+	print("  /mage undo - undo the last reset (tab, profile, plate editor, error log), until you log out")
+	print("  /mage changes - what changed in every version")
 	print("  /mage portals - teleport and portal menu")
 	print("  /mage spec auto|arcane|fire|frost - override spec detection")
 	print("  /mage diag - show what the client lets the addon read (opens a window to copy from)")
-	print("  /mage profile - per-character settings: list, share, copy, reset")
+	print("  /mage profile - per-character settings: list, share, copy, new, delete, export, import, reset (/mage profiles opens the Profiles page)")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
 	print("  /mage routes - Herb routes: most profitable herbs in this zone and the best loop to farm them")
 	print("  /mage farm - Where to farm herbs: every zone's best loop for your level, best gold per hour first")
+	print("  /mage farm best - print the best zone to farm herbs now; /mage routes best - print this zone's best loop")
 	print("  /mage overlay - the gathering overlay (live map of herbs round you); /mage overlay + and - zoom, auto (auto zoom back on), reset (back to the middle). Hold Alt over it to drag it or zoom with the wheel")
 	print("  /mage run - start / stop the herb route here; /mage skip - skip the stop; /mage focus - fade other panels on herb runs (toggle); /mage focus add - with the mouse over another add-on's panel, fade it too; /mage focus remove")
 	print("  /mage prices - scan herb prices at the open auction house")
@@ -1171,6 +1603,7 @@ local function help()
 	print("  /mage loot report - send the dungeon run summary to your party")
 	print("  /mage loot goal 50 - set a gold goal (no number clears it); /mage loot reset - start the session over")
 	print("  /mage loot pause - pause / resume the session; /mage loot lap [name] - start a new lap")
+	print("  /mage loot print - print the session's loot and best drops in chat")
 	print("  /mage insights - luck, where the time goes, records and what to farm")
 	print("  /mage loot text <template> - your own gold bar line, e.g. {net}/h net  {luck} luck  {fight} fighting")
 	print("  /mage run new | undo - start a new dungeon run now / remove the last saved run")
@@ -1238,9 +1671,7 @@ local function slash(msg)
 	elseif msg == "focus remove" or msg == "focus clear" then
 		ME.Focus:RemoveAll()
 	elseif msg == "focus" then
-		ME.db.routes.focus = not (ME.db.routes.focus ~= false)
-		ME:Print("Herb run focus mode " .. (ME.db.routes.focus and "on: other panels fade while you follow a herb route." or "off."))
-		ME.Focus:Update()
+		ME.Focus:Toggle()
 	elseif msg == "overlay +" or msg == "overlay in" then
 		ME.Overlay:Zoom(-40)
 	elseif msg == "overlay -" or msg == "overlay out" then
@@ -1263,7 +1694,8 @@ local function slash(msg)
 	elseif msg == "errors" or msg == "error" or msg == "bugs" or msg == "lua" then
 		ME.Errors:Show()
 	elseif msg == "errors clear" or msg == "bugs clear" then
-		ME.Errors:Clear()
+		-- Typed on purpose, so no question; the old log stays for /mage undo.
+		ME.Tools:Remember("clearing the error log", ME.Errors:Clear())
 	elseif msg == "session" or msg == "log" then
 		ME.Session:Show()
 	elseif msg == "way herb" or msg == "way" then
@@ -1346,7 +1778,18 @@ local function slash(msg)
 	elseif msg == "restock" then
 		if MerchantFrame and MerchantFrame:IsShown() then ME.Reagents:Restock() else ME:Print("Open a vendor first.") end
 	elseif cmd == "profile" then
-		Options:Profile(arg)
+		-- The raw text: profile names keep their capitals.
+		Options:Profile(raw:match("^%S+%s*(.-)$"))
+	elseif msg == "profiles" then
+		if InCombatLockdown() then ME:Print("Options can't be opened in combat.") return end
+		if not (panel and panel:IsShown()) then Options:Open() end
+		Options:ShowProfiles()
+	elseif msg == "hide" or msg == "show" or msg == "hide all" then
+		if msg == "show" then ME.Tools:SetHidden(false) else ME.Tools:ToggleHidden() end
+	elseif msg == "undo" then
+		ME.Tools:Undo()
+	elseif msg == "changes" or msg == "changelog" or msg == "whatsnew" then
+		ME.Welcome:ShowChanges()
 	elseif cmd == "spec" then
 		local v = arg:upper()
 		if v == "AUTO" or v == "ARCANE" or v == "FIRE" or v == "FROST" then
@@ -1364,23 +1807,53 @@ end
 -- /mage profile [use|copy <name>] [reset]
 function Options:Profile(arg)
 	local sub, name = (arg or ""):match("^(%S*)%s*(.-)$")
+	sub = sub:lower()
 	local root = ME.root
-	if sub == "use" or sub == "copy" then
+	local P = ME.Profiles
+	local function refresh() Options:RefreshPage() end
+	if sub == "use" then
+		local _, msg = P:Use(name)
+		ME:Print(msg)
+		refresh()
+	elseif sub == "copy" then
 		local found = ME:FindProfile(name)
 		if not found then
 			ME:Print("No profile called '" .. name .. "'. Type /mage profile to list them.")
 		elseif found == ME.profileName then
 			ME:Print("That is already this character's profile.")
-		elseif sub == "use" then
-			root.chars[ME.charKey] = found
-			ME:Print("This character now shares the profile '" .. found .. "'. /reload to apply.")
 		else
-			root.profiles[ME.profileName] = CopyTable(root.profiles[found])
-			ME:Print("Copied '" .. found .. "' into this character's profile. /reload to apply.")
+			ME.Confirm(("Copy the profile '%s' over this character's settings? They change after a /reload."):format(found), function()
+				local undo, msg = P:CopyFrom(found)
+				if not undo then ME:Print(msg) return end
+				ME:Print("Copied '" .. found .. "' into this character's profile. /reload to apply.")
+				refresh()
+				return function() undo() refresh() end
+			end, { yes = "Copy", what = "copying the profile", done = "Copied. /reload to apply." })
 		end
+	elseif sub == "new" or sub == "create" then
+		local _, msg = P:Create(name, false)
+		ME:Print(msg)
+		refresh()
+	elseif sub == "delete" then
+		local found = ME:FindProfile(name)
+		ME.Confirm(("Delete the profile '%s'?"):format(found or name), function()
+			local undo, msg = P:Delete(name)
+			if not undo then ME:Print(msg) return end
+			ME:Print(("Profile '%s' deleted."):format(found or name))
+			refresh()
+			return function() undo() refresh() end
+		end, { yes = "Delete", what = "deleting the profile", done = "Profile deleted." })
+	elseif sub == "export" then
+		Options:ExportProfile()
+	elseif sub == "import" then
+		Options:ImportProfile()
 	elseif sub == "reset" then
-		root.profiles[ME.profileName] = {}
-		ME:Print("Profile reset to defaults. /reload to apply.")
+		ME.Confirm("Reset this character's profile? Every setting goes back to its default after a /reload.", function()
+			local undo = P:Reset()
+			ME:Print("Profile reset to defaults. /reload to apply.")
+			refresh()
+			return function() undo() refresh() end
+		end, { yes = "Reset", what = "resetting the profile", done = "Profile reset. /reload to apply." })
 	else
 		ME:Print("profiles (this character uses |cff69ccf0" .. tostring(ME.profileName) .. "|r):")
 		local names = {}
@@ -1389,7 +1862,10 @@ function Options:Profile(arg)
 		for _, n in ipairs(names) do print("  " .. n) end
 		print("  /mage profile use <name> - share that profile with this character")
 		print("  /mage profile copy <name> - copy its settings into this character's profile")
-		print("  /mage profile reset - back to defaults")
+		print("  /mage profile new <name> | delete <name> - create a profile with default settings / delete one")
+		print("  /mage profile export | import - settings as text to copy / paste text back in")
+		print("  /mage profile reset - back to defaults (asks first)")
+		print("  /mage profiles - the Profiles page in the options, with buttons for all of this")
 	end
 end
 
@@ -1398,9 +1874,13 @@ SLASH_MAGEEVERYTHING2 = "/mageeverything"
 SlashCmdList.MAGEEVERYTHING = slash
 
 -- Addon compartment (minimap dropdown): left-click options, right-click portals.
+-- Ctrl-click hides everything (or shows it again); while hidden, a plain
+-- click brings everything back.
 function MageEverything_OnCompartmentClick(_, button)
 	if not ME.active then return end
-	if button == "RightButton" then ME.Portals:Toggle()
+	local ctrl = rawget(_G, "IsControlKeyDown")
+	if (ctrl and ctrl()) or (ME.hiddenAll and button ~= "RightButton") then ME.Tools:ToggleHidden()
+	elseif button == "RightButton" then ME.Portals:Toggle()
 	elseif button == "MiddleButton" or (IsShiftKeyDown and IsShiftKeyDown()) then ME.LootWindow:Toggle()
 	else Options:Open() end
 end

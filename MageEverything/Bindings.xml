@@ -40,4 +40,25 @@
 	<Binding name="MAGEEVERYTHING_SKIP" category="ADDONS">
 		MageEverything_Bind("skip")
 	</Binding>
+	<Binding name="MAGEEVERYTHING_HIDE" category="ADDONS">
+		MageEverything_Bind("hide")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_DEMO" category="ADDONS">
+		MageEverything_Bind("demo")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_FOCUS" category="ADDONS">
+		MageEverything_Bind("focus")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTES" category="ADDONS">
+		MageEverything_Bind("routes")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_FARM" category="ADDONS">
+		MageEverything_Bind("farm")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ERRORS" category="ADDONS">
+		MageEverything_Bind("errors")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_DIAG" category="ADDONS">
+		MageEverything_Bind("diag")
+	</Binding>
 </Bindings>

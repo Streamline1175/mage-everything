@@ -403,6 +403,9 @@ local CHANGES = {
 	},
 }
 
+-- The notes, for the changelog window and tests.
+Welcome.CHANGES = CHANGES
+
 local W, H = 600, 440
 local frame, pages, pageIndex, firstRun = nil, {}, 1, false
 
@@ -443,6 +446,7 @@ local function checkbox(parent, label, tbl, key, onChange)
 	mark:SetPoint("CENTER", box, "CENTER", 0, 0)
 	local fs = text(b, "GameFontHighlight", label)
 	fs:SetPoint("LEFT", box, "RIGHT", 8, 0)
+	b.label = fs
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints()
 	hl:SetColorTexture(1, 1, 1, 0.06)
@@ -488,35 +492,187 @@ local function paragraph(p, str, anchor, gap, font, r, g, b)
 	return fs
 end
 
+---------------------------------------------------------------------------
+-- Fitting each page: every page measures its content and shrinks the text
+-- (down to 10 px) until it fits; only then does it shorten what it shows.
+---------------------------------------------------------------------------
+local FLOOR = 10
+local BOTTOM_ROW = 34 -- room kept at the foot of a page for its buttons
+
+local function pageHeight(p)
+	local h = p:GetHeight()
+	if not h or h < 50 then h = H - 184 end
+	return h
+end
+
+local normal = setmetatable({}, { __mode = "k" }) -- font string -> its size before any fitting
+local function normalSize(fs)
+	if not normal[fs] then normal[fs] = select(2, fs:GetFont()) or 12 end
+	return normal[fs]
+end
+
+local function fit(fs, maxH)
+	return FX.FitText(fs, maxH, normalSize(fs), FLOOR)
+end
+
+-- Version numbers compared as numbers: is a newer than b?
+local function parts(v)
+	local t = {}
+	for n in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end
+	return t
+end
+function Welcome.Newer(a, b)
+	local x, y = parts(a), parts(b)
+	for i = 1, math.max(#x, #y) do
+		local p, q = x[i] or 0, y[i] or 0
+		if p ~= q then return p > q end
+	end
+	return false
+end
+
+-- Every version with notes, newest first.
+function Welcome.Versions()
+	local list = {}
+	for v in pairs(CHANGES) do list[#list + 1] = v end
+	table.sort(list, function(a, b) return Welcome.Newer(a, b) end)
+	return list
+end
+
+-- Versions newer than the one last seen, up to this one, newest first.
+function Welcome.Since(seen)
+	local list = {}
+	for _, v in ipairs(Welcome.Versions()) do
+		if (not seen or Welcome.Newer(v, seen)) and not Welcome.Newer(v, ME.version) then list[#list + 1] = v end
+	end
+	if #list == 0 and CHANGES[ME.version] then list[1] = ME.version end
+	return list
+end
+
+-- The "what's new" text at a given level of detail:
+--   1: every version since you last looked, in full
+--   2: the newest in full, older ones one line each
+--   3: the newest's first `keep` changes, the rest counted
+local function whatsNew(versions, level, keep)
+	local lines = {}
+	local from = Welcome.lastSeen
+	lines[1] = ("Updated to version |cff69ccf0%s|r%s."):format(ME.version,
+		(from and from ~= ME.version and #versions > 1) and (" (from " .. from .. ")") or "")
+	lines[#lines + 1] = ""
+	lines[#lines + 1] = "|cff69ccf0What's new|r"
+	local function bullets(v, n)
+		local list = CHANGES[v] or { "Maintenance update." }
+		for i = 1, math.min(n or #list, #list) do lines[#lines + 1] = "  - " .. list[i] end
+		return #list
+	end
+	local function count(v) local n = #(CHANGES[v] or {}) return ("%d change%s"):format(n, n == 1 and "" or "s") end
+	local newest = versions[1] or ME.version
+	if level == 1 then
+		for _, v in ipairs(versions) do
+			if #versions > 1 then lines[#lines + 1] = "|cffffd100" .. v .. "|r" end
+			bullets(v)
+		end
+	elseif level == 2 then
+		if #versions > 1 then lines[#lines + 1] = "|cffffd100" .. newest .. "|r" end
+		bullets(newest)
+		for i = 2, #versions do lines[#lines + 1] = ("|cffffd100%s|r: %s (Full changelog)"):format(versions[i], count(versions[i])) end
+	else
+		if #versions > 1 then lines[#lines + 1] = "|cffffd100" .. newest .. "|r" end
+		local total = bullets(newest, keep)
+		if total > keep then lines[#lines + 1] = ("  ...and %d more (Full changelog)"):format(total - keep) end
+		if #versions > 1 then
+			local older = {}
+			for i = 2, #versions do older[#older + 1] = ("%s (%d)"):format(versions[i], #(CHANGES[versions[i]] or {})) end
+			lines[#lines + 1] = "|cffffd100Also new since you last looked:|r " .. table.concat(older, ", ")
+		end
+	end
+	lines[#lines + 1] = ""
+	lines[#lines + 1] = "Your settings and frame positions were kept. Page through for a refresher, or close this window."
+	return table.concat(lines, "\n")
+end
+
+-- A body that will not fit even when shortened: shown in a scroll box.
+local scrollOf = setmetatable({}, { __mode = "k" }) -- page -> { scroll, child }
+local function scrolled(p, on)
+	local body = p.body
+	local sc = scrollOf[p]
+	if on and not sc then
+		local s = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
+		s:SetPoint("TOPLEFT", 0, 0)
+		s:SetPoint("BOTTOMRIGHT", -24, BOTTOM_ROW)
+		local child = CreateFrame("Frame", nil, s)
+		child:SetSize(W - 56 - 26, 10)
+		s:SetScrollChild(child)
+		sc = { scroll = s, child = child }
+		scrollOf[p] = sc
+	end
+	if on then
+		body:SetParent(sc.child)
+		body:ClearAllPoints()
+		body:SetPoint("TOPLEFT", sc.child, "TOPLEFT", 0, 0)
+		body:SetWidth(W - 56 - 26)
+		sc.child:SetHeight(math.max(10, body:GetStringHeight() + 6))
+		sc.scroll:SetVerticalScroll(0)
+		sc.scroll:Show()
+	else
+		if sc then sc.scroll:Hide() end
+		body:SetParent(p)
+		body:ClearAllPoints()
+		body:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
+		body:SetWidth(W - 56)
+	end
+end
+
 local function buildPages()
 	-- 1. Welcome / what's new -----------------------------------------------
 	local p = newPage("Welcome")
 	p.body = paragraph(p, "")
+	p.full = button(p, "Full changelog", 140, function() Welcome:ShowChanges() end)
+	p.full:SetPoint("BOTTOMLEFT", 0, 4)
 	p.OnShow = function(self)
-		local lines = {}
+		scrolled(self, false)
+		self.full:SetShown(not firstRun)
 		if firstRun then
-			lines[#lines + 1] = "Your mage companion for WoW Forever is installed."
-			lines[#lines + 1] = ""
-			lines[#lines + 1] = "|cff69ccf0What it does|r"
-			lines[#lines + 1] = "  - Shows the best spell to press next, with its keybind and the reason"
-			lines[#lines + 1] = "  - Warns you to interrupt, root, shield or recover mana"
-			lines[#lines + 1] = "  - Pops a banner when a proc is ready"
-			lines[#lines + 1] = "  - Tracks your cooldowns and flashes them when they return"
-			lines[#lines + 1] = "  - Replaces the XP bar with one themed to your talent tree"
-			lines[#lines + 1] = "  - Reminds you about buffs, water and mana gems out of combat"
-			lines[#lines + 1] = ""
-			lines[#lines + 1] = "The next few pages take about a minute."
-		else
-			lines[#lines + 1] = ("Updated to version |cff69ccf0%s|r."):format(ME.version)
-			lines[#lines + 1] = ""
-			lines[#lines + 1] = "|cff69ccf0What's new|r"
-			for _, line in ipairs(CHANGES[ME.version] or { "Maintenance update." }) do
-				lines[#lines + 1] = "  - " .. line
-			end
-			lines[#lines + 1] = ""
-			lines[#lines + 1] = "Your settings and frame positions were kept. Page through for a refresher, or close this window."
+			local lines = {
+				"Your mage companion for WoW Forever is installed.",
+				"",
+				"|cff69ccf0What it does|r",
+				"  - Shows the best spell to press next, with its keybind and the reason",
+				"  - Warns you to interrupt, root, shield or recover mana",
+				"  - Pops a banner when a proc is ready",
+				"  - Tracks your cooldowns and flashes them when they return",
+				"  - Replaces the XP bar with one themed to your talent tree",
+				"  - Reminds you about buffs, water and mana gems out of combat",
+				"",
+				"The next few pages take about a minute.",
+			}
+			self.body:SetText(table.concat(lines, "\n"))
+			fit(self.body, pageHeight(self))
+			return
 		end
-		self.body:SetText(table.concat(lines, "\n"))
+		-- The most that fits: everything since you last looked, then shorter.
+		local versions = Welcome.Since(Welcome.lastSeen)
+		local maxH = pageHeight(self) - BOTTOM_ROW
+		local tries = { { 1 }, { 2 } }
+		local n = #(CHANGES[versions[1] or ME.version] or {})
+		for k = n - 1, 1, -1 do tries[#tries + 1] = { 3, k } end
+		local level
+		for _, t in ipairs(tries) do
+			if not (t[1] == 2 and #versions < 2) then
+				self.body:SetText(whatsNew(versions, t[1], t[2]))
+				local _, fits = fit(self.body, maxH)
+				if fits then level = t[1] break end
+			end
+		end
+		if not level then
+			-- Last resort: the full text in a scroll box.
+			level = 4
+			self.body:SetText(whatsNew(versions, 1))
+			local face, _, fl = self.body:GetFont()
+			if face then self.body:SetFont(face, normalSize(self.body), fl or "") end
+			scrolled(self, true)
+		end
+		-- How much was shown (1 all, 2 newest + one line each, 3 shortened, 4 scroll box).
+		Welcome.whatsNewLevel = level
 	end
 
 	-- 2. Your mage ------------------------------------------------------------
@@ -565,6 +721,8 @@ local function buildPages()
 			lines[#lines + 1] = "|cffffaa33Talent points could not be read on this client - pick a tree below.|r"
 		end
 		self.body:SetText(table.concat(lines, "\n"))
+		-- Room for the "Rotation used" line and the buttons under the text.
+		fit(self.body, pageHeight(self) - (16 + (label:GetStringHeight() or 14) + 8 + 26 + 4))
 		refreshSpec()
 	end
 
@@ -589,7 +747,7 @@ local function buildPages()
 	demoIcon(32, "FireBlast", 250, "Next")
 	demoIcon(32, "FrostNova", 292, "Then")
 	demoIcon(38, "IceBlock", 400, "Low health", 1, 0.2, 0.2)
-	paragraph(p, table.concat({
+	p.body = paragraph(p, table.concat({
 		"|cff73d9ffCast now|r - the big icon. The corner shows your keybind; the line under it says why. "
 			.. "It glows for a proc and turns red when the target is out of range.",
 		"|cffffffffNext / Then|r - what is likely to follow, so you can plan a step ahead.",
@@ -597,10 +755,9 @@ local function buildPages()
 		"|cffff4040Low health|r - a pulsing icon with your best defensive when health drops under the threshold.",
 		"Below the display sit thin health and mana bars and the cooldown row. Proc banners appear above your character.",
 	}, "\n"), demo, 12)
+	p.OnShow = function(self) fit(self.body, pageHeight(self) - 78 - 12) end
 
-	-- 4. Quick setup ---------------------------------------------------------------
-	p = newPage("Quick setup")
-	local intro = paragraph(p, "Choose what to show. Everything here can be changed later with |cff69ccf0/mage|r.")
+	-- 4. Quick setup: as many pages as the tick boxes need ---------------------
 	local db = ME.db
 	local items = {
 		{ "Next-spell display", db.hud, "enabled" },
@@ -611,39 +768,85 @@ local function buildPages()
 		{ "Hide the default XP bar (needs /reload)", db.xp, "hideBlizzard" },
 		{ "Clickable reminders", db.reminders, "enabled" },
 		{ "Low health / mana alerts", db.panic, "enabled" },
-		{ "Sell junk at vendors", db.qol, "sellJunk" },
+		{ "Sell junk automatically at vendors (off: a Sell junk button)", db.qol, "sellJunk" },
 		{ "Repair at vendors", db.qol, "autoRepair" },
 	}
-	p.checks = {}
-	for i, it in ipairs(items) do
-		local c = checkbox(p, it[1], it[2], it[3], applyAll)
-		local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-		c:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", col * 275, -12 - row * 26)
-		p.checks[i] = c
+	local COLX, ROWMIN, ROWMAX = 275, 22, 26
+	local function setupPage(title, list, withButtons)
+		local sp = newPage(title)
+		sp.intro = paragraph(sp, "Choose what to show. Everything here can be changed later with |cff69ccf0/mage|r.")
+		sp.checks = {}
+		for i, it in ipairs(list) do sp.checks[i] = checkbox(sp, it[1], it[2], it[3], applyAll) end
+		if withButtons then
+			local move = button(sp, "Move the frames", 150, function()
+				Welcome:Close()
+				ME:SetLocked(false)
+			end)
+			move:SetPoint("BOTTOMLEFT", 0, 4)
+			local demoBtn = button(sp, "Demo mode", 110, function()
+				Welcome:Close()
+				ME.Demo:Start()
+			end)
+			demoBtn:SetPoint("LEFT", move, "RIGHT", 8, 0)
+			sp.hint = text(sp, "GameFontDisableSmall", "Demo mode plays sample content in every section while you drag things into place.")
+			sp.hint:SetPoint("LEFT", demoBtn, "RIGHT", 10, 0)
+			sp.hint:SetWidth(W - 56 - 150 - 8 - 110 - 10)
+		end
+		sp.OnShow = function(self)
+			fit(self.intro, 60)
+			if self.hint then fit(self.hint, 30) end
+			-- Rows: two per line, a long label takes a line of its own; row
+			-- height shrinks to fit, never below the tick box itself.
+			local lines, col = {}, 0
+			for _, c in ipairs(self.checks) do
+				c:Refresh()
+				local wide = (c.label:GetStringWidth() or 0) + 30 > COLX - 8
+				if wide or col == 0 then
+					lines[#lines + 1] = { c }
+					col = wide and 0 or 1
+				else
+					table.insert(lines[#lines], c)
+					col = 0
+				end
+				c.wide = wide
+			end
+			local top = (self.intro:GetStringHeight() or 14) + 12
+			local avail = pageHeight(self) - top - BOTTOM_ROW
+			local rowH = math.max(ROWMIN, math.min(ROWMAX, math.floor(avail / math.max(1, #lines))))
+			for r, line in ipairs(lines) do
+				for k, c in ipairs(line) do
+					c:ClearAllPoints()
+					c:SetPoint("TOPLEFT", self, "TOPLEFT", (k - 1) * COLX, -(top + (r - 1) * rowH))
+					c:SetWidth(c.wide and (W - 56) or (COLX - 10))
+				end
+			end
+		end
+		return sp
 	end
-	local move = button(p, "Move the frames", 150, function()
-		Welcome:Close()
-		ME:SetLocked(false)
-	end)
-	move:SetPoint("BOTTOMLEFT", 0, 4)
-	local demoBtn = button(p, "Demo mode", 110, function()
-		Welcome:Close()
-		ME.Demo:Start()
-	end)
-	demoBtn:SetPoint("LEFT", move, "RIGHT", 8, 0)
-	local moveHint = text(p, "GameFontDisableSmall", "Demo mode plays sample content in every section while you drag things into place.")
-	moveHint:SetPoint("LEFT", demoBtn, "RIGHT", 10, 0)
-	moveHint:SetWidth(250)
-	p.OnShow = function(self)
-		for _, c in ipairs(self.checks) do c:Refresh() end
+	-- Split the tick boxes over pages by measured room (a long list makes more).
+	do
+		local probe = paragraph(frame, "Choose what to show. Everything here can be changed later with |cff69ccf0/mage|r.")
+		local top = (probe:GetStringHeight() or 14) + 12
+		probe:Hide()
+		local perPage = math.max(2, 2 * math.floor((H - 184 - top - BOTTOM_ROW) / ROWMIN))
+		local chunk, n = {}, 0
+		for i, it in ipairs(items) do
+			chunk[#chunk + 1] = it
+			if #chunk >= perPage or i == #items then
+				n = n + 1
+				setupPage(n == 1 and "Quick setup" or ("Quick setup (%d)"):format(n), chunk, n == 1)
+				chunk = {}
+			end
+		end
 	end
 
-	-- 5. Good to know ---------------------------------------------------------------
-	p = newPage("Good to know")
-	paragraph(p, table.concat({
+	-- 5. Commands ----------------------------------------------------------------
+	p = newPage("Commands")
+	p.body = paragraph(p, table.concat({
 		"|cff69ccf0Commands|r",
 		"  /mage                   options",
 		"  /mage unlock  |  lock   move the frames (or open Edit Mode; Shift-drag the XP bar)",
+		"  /mage hide              hide every Mage Everything frame (again to bring them back)",
 		"  /mage demo              sample content everywhere, for arranging the layout",
 		"  /mage portals           teleport and portal menu",
 		"  /mage herbs             Herbalism tracker",
@@ -652,9 +855,15 @@ local function buildPages()
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",
 		"  /mage diag              show what the game lets the addon read (copyable)",
-		"  /mage profile           per-character settings",
+		"  /mage profile           per-character settings (also the Profiles tab)",
+		"  /mage changes           what changed in every version",
 		"  /mage welcome           this guide",
-		"",
+	}, "\n"))
+	p.OnShow = function(self) fit(self.body, pageHeight(self)) end
+
+	-- 6. Good to know ---------------------------------------------------------------
+	p = newPage("Good to know")
+	p.body = paragraph(p, table.concat({
 		"|cff69ccf0What the game allows|r",
 		"  - No addon may press buttons for you: the display shows the key, you press it.",
 		"  - In combat the game hides exact health, mana and buffs from addons. Suggestions use what "
@@ -663,6 +872,7 @@ local function buildPages()
 		"",
 		"If a suggestion looks wrong, run |cff69ccf0/mage diag|r in and out of combat and compare.",
 	}, "\n"))
+	p.OnShow = function(self) fit(self.body, pageHeight(self)) end
 end
 
 ---------------------------------------------------------------------------
@@ -684,6 +894,8 @@ local function showPage(i)
 		if n == pageIndex then dot:SetColorTexture(t.r, t.g, t.b, 1) else dot:SetColorTexture(1, 1, 1, 0.2) end
 	end
 end
+Welcome.ShowPage = function(_, i) if frame then showPage(i) end end
+Welcome.PageCount = function() return #pages end
 
 local function build()
 	frame = CreateFrame("Frame", "MageEverythingWelcome", UIParent)
@@ -764,14 +976,16 @@ local function build()
 
 	-- Closing by any route (button, Escape) records that this version was seen.
 	frame:SetScript("OnHide", function() ME.db.seenVersion = ME.version end)
+	-- A new size means a new fit.
+	frame:HookScript("OnSizeChanged", function() if frame:IsShown() then showPage(pageIndex) end end)
 end
 
 function Welcome:Open(asFirstRun)
 	if not frame then build() end
 	if asFirstRun ~= nil then firstRun = asFirstRun end
 	frame.subtitle:SetText(firstRun and "Welcome - let's get you set up" or ("Version " .. ME.version))
-	showPage(1)
 	frame:Show()
+	showPage(1)
 	frame.logoPop:Stop()
 	frame.logoPop:Play()
 end
@@ -786,6 +1000,8 @@ end
 
 function Welcome:OnLogin()
 	local seen = ME.db.seenVersion
+	-- Kept for "what's new": every version after this one is listed.
+	Welcome.lastSeen = seen
 	if seen == ME.version then return end
 	firstRun = (seen == nil)
 	-- Wait for the world (and talent / spellbook data) before opening, and
@@ -797,4 +1013,63 @@ function Welcome:OnLogin()
 			Welcome:Open(firstRun)
 		end
 	end)
+end
+
+---------------------------------------------------------------------------
+-- Changelog: every version's notes, newest first (/mage changes)
+---------------------------------------------------------------------------
+local changes
+function Welcome:ShowChanges()
+	if changes and changes:IsShown() then changes:Hide() return end
+	if not changes then
+		changes = CreateFrame("Frame", "MageEverythingChanges", UIParent)
+		changes:SetSize(620, 460)
+		changes:SetPoint("CENTER", 0, 20)
+		changes:SetFrameStrata("DIALOG")
+		changes:SetClampedToScreen(true)
+		changes:EnableMouse(true)
+		changes:SetMovable(true)
+		changes:RegisterForDrag("LeftButton")
+		changes:SetScript("OnDragStart", changes.StartMoving)
+		changes:SetScript("OnDragStop", changes.StopMovingOrSizing)
+		FX.Window(changes, { title = "What's new in every version", icon = ME.ICON, header = 30, accent = { 0.41, 0.8, 0.94 } })
+		if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingChanges") end
+		local scroll = CreateFrame("ScrollFrame", "MageEverythingChangesScroll", changes, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 16, -40)
+		scroll:SetPoint("BOTTOMRIGHT", -34, 14)
+		local child = CreateFrame("Frame", nil, scroll)
+		child:SetSize(560, 10)
+		scroll:SetScrollChild(child)
+		changes.scroll, changes.child, changes.blocks = scroll, child, {}
+	end
+	-- One heading and one paragraph per version, placed by measured height.
+	local y = 0
+	local width = 560
+	for i, v in ipairs(Welcome.Versions()) do
+		local b = changes.blocks[i]
+		if not b then
+			b = { head = text(changes.child, "GameFontNormal", ""), body = text(changes.child, "GameFontHighlight", "") }
+			b.head:SetWidth(width)
+			b.body:SetWidth(width - 10)
+			b.body:SetSpacing(2)
+			changes.blocks[i] = b
+		end
+		b.head:SetText(("|cff69ccf0%s|r%s"):format(v, v == ME.version and "  |cff888888(this version)|r" or ""))
+		local lines = {}
+		for _, line in ipairs(CHANGES[v]) do lines[#lines + 1] = "- " .. line end
+		b.body:SetText(table.concat(lines, "\n"))
+		b.head:ClearAllPoints()
+		b.head:SetPoint("TOPLEFT", changes.child, "TOPLEFT", 0, -y)
+		y = y + (b.head:GetStringHeight() or 14) + 4
+		b.body:ClearAllPoints()
+		b.body:SetPoint("TOPLEFT", changes.child, "TOPLEFT", 10, -y)
+		local _, n = b.body:GetText():gsub("\n", "")
+		y = y + (b.body:GetStringHeight() or 14) + n * 2 + 14
+		b.head:Show()
+		b.body:Show()
+	end
+	for i = #Welcome.Versions() + 1, #changes.blocks do changes.blocks[i].head:Hide() changes.blocks[i].body:Hide() end
+	changes.child:SetHeight(math.max(10, y))
+	changes.scroll:SetVerticalScroll(0)
+	changes:Show()
 end

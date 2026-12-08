@@ -40,6 +40,7 @@ local BANNERS = {
 
 local started = 0
 local panel, ticker, bannerIndex
+local wasLocked = true
 
 -- The HUD asks for this instead of the real rotation while the demo runs.
 function Demo:HUDResult()
@@ -84,10 +85,13 @@ function Demo:Start()
 		return
 	end
 	if not panel then buildPanel() end
+	if ME.hiddenAll and ME.Tools then ME.Tools:SetHidden(false) end
 	ME.demo = true
 	started = GetTime()
 	bannerIndex = 0
 	panel:Show()
+	-- Remember whether the frames were unlocked, to leave them that way after.
+	wasLocked = ME.db.locked ~= false
 	ME:SetLocked(false, true)
 	ME:Fire("DEMO", true)
 
@@ -108,9 +112,9 @@ function Demo:Stop(fromCombat)
 	ME.demo = false
 	if ticker then ticker:Cancel() ticker = nil end
 	if panel then panel:Hide() end
-	ME:SetLocked(true, true)
+	ME:SetLocked(wasLocked, true)
 	ME:Fire("DEMO", false, fromCombat)
-	ME:Print("Demo mode off. Positions saved.")
+	ME:Print("Demo mode off. Positions saved." .. (wasLocked and "" or " The frames stay unlocked (/mage lock)."))
 end
 
 function Demo:Toggle()

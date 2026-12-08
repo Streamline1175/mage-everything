@@ -189,12 +189,22 @@ function Errors:Show()
 	if ME.Options and ME.Options.ShowCopy then ME.Options:ShowCopy(self:Text()) end
 end
 
+-- Empties the log; returns a function that puts it back (for Undo).
 function Errors:Clear()
 	local s = store()
+	local list, total, seen = s.list, s.total, session.seen
 	s.list, s.total = {}, 0
 	session.seen = 0
 	told = false
 	ME:Print("Error log cleared.")
+	return function()
+		local now = store()
+		-- Anything caught since the clear stays, ahead of the old entries.
+		for _, e in ipairs(list or {}) do now.list[#now.list + 1] = e end
+		while #now.list > MAX do table.remove(now.list) end
+		now.total = (now.total or 0) + (total or 0)
+		session.seen = (session.seen or 0) + (seen or 0)
+	end
 end
 
 function Errors:Count()
