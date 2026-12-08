@@ -18,6 +18,7 @@ local ADDON, ME = ...
 local P = ME:NewModule("Providers")
 
 local function G(name) return rawget(_G, name) end
+local told = {} -- jobs already explained this session
 local function try(fn, ...)
 	if type(fn) ~= "function" then return nil end
 	local r = { pcall(fn, ...) }
@@ -65,16 +66,22 @@ function P:Describe()
 end
 
 ---------------------------------------------------------------------------
--- Stepping aside: conveniences other addons also offer
+-- When another addon does the same job
 ---------------------------------------------------------------------------
--- When OneForAll or Leatrix Plus has its own version of one of these
--- switched on, Mage Everything's leaves the job to it, so nothing happens
--- twice (two loot passes, two junk sales, two loot feeds, doubled sparkles,
--- messages shown again after the other addon hid them...).
+-- OneForAll, Leatrix Plus, Postal and others offer some of the same
+-- conveniences. Mage Everything's own version is used by default; for each
+-- such job you can choose the other addon instead (Options), and then
+-- Mage Everything's leaves it alone. Their settings, saved data and frames
+-- are never touched.
+--   ofa      OneForAll QoL settings that mean it does this job
+--   leatrix  Leatrix Plus settings ("On") that mean it does this job
+--   addons   addons that do this job whenever they are loaded
+--   globals  a global (frame) that shows the addon's version is there
 P.FEATURES = {
 	fastLoot   = { "faster auto-loot", ofa = { "quickLoot" }, leatrix = { "FasterLooting" } },
 	autoQuest  = { "quest accept / hand-in", ofa = { "autoAccept", "autoTurnIn" }, leatrix = { "AutomateQuests" } },
-	sellJunk   = { "selling junk", ofa = { "sellJunk" }, leatrix = { "SellJunk" } },
+	-- Leatrix Plus names it AutoSellJunk; older copies SellJunk.
+	sellJunk   = { "selling junk", ofa = { "sellJunk" }, leatrix = { "AutoSellJunk", "SellJunk" }, addons = { "Scrap" } },
 	autoRepair = { "repairing", ofa = { "autoRepair" }, leatrix = { "AutoRepairGear" } },
 	lootFeed   = { "the loot feed", ofa = { "lootFeed" } },
 	nodeIcons  = { "herb / ore sparkles", ofa = { "nodeGlow" } },
@@ -83,9 +90,12 @@ P.FEATURES = {
 	flight     = { "the flight timer", ofa = { "flightTimes" }, leatrix = { "ShowFlightTimes" } },
 	durability = { "the durability warning", ofa = { "durability" } },
 	bagsFull   = { "the bags-full helper", ofa = { "bagsFull" } },
+	openMail   = { "opening all mail", addons = { "Postal" }, globals = { "PostalOpenAllButton" } },
 }
+-- Display order for Options and /mage diag.
+P.ORDER = { "fastLoot", "autoQuest", "sellJunk", "autoRepair", "openMail", "lootFeed", "nodeIcons", "hideErrors", "gossip", "flight", "durability", "bagsFull" }
 
--- The addon doing this job already, or nil.
+-- The addon doing this job as well, or nil.
 function P:Other(feature)
 	local f = P.FEATURES[feature]
 	if not f then return nil end
@@ -103,22 +113,88 @@ function P:Other(feature)
 			if lp[key] == "On" then return "Leatrix Plus" end
 		end
 	end
+	for _, name in ipairs(f.addons or {}) do
+		if loaded(name) then return name end
+	end
+	for _, name in ipairs(f.globals or {}) do
+		if G(name) ~= nil then return (f.addons and f.addons[1]) or name end
+	end
 	return nil
 end
 
--- True when Mage Everything's version should leave the job to another addon.
-function P:Yield(feature)
-	if ME.db and ME.db.chores and ME.db.chores.stepAside == false then return false end
-	return self:Other(feature) ~= nil
+-- Your choice per job. Saved settings from before the per-job choice have
+-- no providers table: the old single "step aside" switch then decides
+-- (on: every overlapping job goes to the other addon), until the default
+-- table exists.
+local LEGACY = setmetatable({}, { __index = function() return "other" end })
+local function prefs()
+	local p = ME.db and ME.db.providers
+	if type(p) == "table" and type(p.prefer) == "table" then return p.prefer end
+	if p == nil and ME.db and type(ME.db.chores) == "table" and ME.db.chores.stepAside ~= false then return LEGACY end
+	return {}
 end
 
+-- The other addon's name when you chose it for this job (Mage Everything
+-- then leaves the job to it); nil when Mage Everything does it, which is
+-- the default even while the other addon has it switched on.
+function P:Yield(feature)
+	if prefs()[feature] ~= "other" then return nil end
+	return self:Other(feature)
+end
+
+-- Jobs another loaded addon also does:
+--   { { feature, label, other, prefer = "me" | "other" } }.
+function P:Overlaps()
+	local out = {}
+	for _, key in ipairs(P.ORDER) do
+		local f = P.FEATURES[key]
+		local other = f and self:Other(key)
+		if other then
+			out[#out + 1] = { feature = key, label = f[1], other = other, prefer = prefs()[key] == "other" and "other" or "me" }
+		end
+	end
+	return out
+end
+
+-- Who does a job: "me" (Mage Everything, the default) or "other".
+function P:Prefer(feature, who)
+	if not (ME.db and P.FEATURES[feature]) then return end
+	ME.db.providers = type(ME.db.providers) == "table" and ME.db.providers or {}
+	ME.db.providers.prefer = type(ME.db.providers.prefer) == "table" and ME.db.providers.prefer or {}
+	ME.db.providers.prefer[feature] = who == "other" and "other" or nil
+	told[feature] = nil
+	ME:Fire("PROVIDERS_CHANGED", feature)
+end
+
+-- Jobs left to other addons, as text ("selling junk (Leatrix Plus)").
 function P:Yielded()
 	local out = {}
 	for key, f in pairs(P.FEATURES) do
-		local other = self:Other(key)
+		local other = self:Yield(key)
 		if other then out[#out + 1] = ("%s (%s)"):format(f[1], other) end
 	end
 	table.sort(out)
+	return out
+end
+
+-- Once per session, when Mage Everything does a job another addon also
+-- does: says so, and where to change it.
+function P:Note(feature)
+	local f = P.FEATURES[feature]
+	local other = f and self:Other(feature)
+	if not other or told[feature] or prefs()[feature] == "other" then return end
+	told[feature] = true
+	ME:Print(("%s also does %s; Mage Everything does it. To leave it to %s, choose %s in Options (When another add-on does the same thing), or turn it off in %s."):format(
+		other, f[1], other, other, other))
+end
+
+-- One line per overlap for /mage diag: "selling junk: Mage Everything (Leatrix Plus also)".
+function P:OverlapText()
+	local out = {}
+	for _, o in ipairs(self:Overlaps()) do
+		out[#out + 1] = ("%s: %s does it (%s %s)"):format(o.label, o.prefer == "other" and o.other or "Mage Everything",
+			o.prefer == "other" and "Mage Everything" or o.other, o.prefer == "other" and "stands down" or "also has it")
+	end
 	return out
 end
 

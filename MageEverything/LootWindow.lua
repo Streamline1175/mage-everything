@@ -346,17 +346,32 @@ build[6] = function(out)
 		out[#out + 1] = { "  From the mailbox (auction sales)", money(mail), icon = ICON.coin }
 		out[#out + 1] = { "  Against loot valued at", money(wv), 0.7, 0.7, 0.7 }
 	end
-	local zones = ME.Ledger:Zones()
-	if #zones > 0 then
+	-- Gold sent by the auction house, from the mailbox.
+	local ah = ME.Mailbox and ME.Mailbox.Sales and ME.Mailbox:Sales(7)
+	if ah and ah.count > 0 then
 		out[#out + 1] = { " " }
-		out[#out + 1] = { "Zones (this character)", "per hour      XP / h      kills", 1, 0.82, 0 }
+		out[#out + 1] = { ("Auction sales from the mailbox, last 7 days (%d)"):format(ah.count), money(ah.total), 1, 0.82, 0 }
+		for i, e in ipairs(ah.items) do
+			if i > 6 then break end
+			out[#out + 1] = { ("  %s%s"):format(e.n > 1 and (e.n .. "x ") or "", e.name), money(e.total), icon = ICON.coin }
+		end
+	end
+	-- Zones at your level first (in bands of five levels), so old low-level
+	-- zones do not top the list; then all your time.
+	local function zoneRows(title, zones)
+		out[#out + 1] = { " " }
+		out[#out + 1] = { title, "per hour      XP / h      kills", 1, 0.82, 0 }
 		for i, z in ipairs(zones) do
 			out[#out + 1] = { ("  %d. %s  |cff888888%s|r"):format(i, z.name, ME.Dungeon.Clock(z.seconds)),
 				("%s      %.1fk      %d"):format(money(z.perHour), z.xpPerHour / 1000, z.kills), i == 1 and 0.6 or 1, 1, i == 1 and 0.6 or 1 }
 		end
 	end
+	local level = ME.Plain(UnitLevel("player")) or 1
+	local near = ME.Ledger:Zones(level)
+	if #near > 0 then zoneRows(("Zones at your level (%s)"):format(ME.Ledger.BandKey(level)), near) end
+	local zones = ME.Ledger:Zones()
+	if #zones > 0 then zoneRows("Zones, all levels (this character)", zones) end
 end
-
 build[7] = function(out)
 	local B = ME.Bags
 	local groups, total = B:Groups()

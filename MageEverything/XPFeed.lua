@@ -4,7 +4,15 @@
 -- came from (the mob, the quest, the place discovered, gathering, other),
 -- the rested part and its share of the level. The latest 18 (adjustable)
 -- are shown; the mouse wheel scrolls back through older ones. The log is
--- saved per character, so it survives logging out.
+-- saved per character, so it survives logging out. The newest 1000 gains
+-- are kept line by line; older ones are folded into a summary per level
+-- (count, XP and XP by kind), which keeps the saved data small.
+--
+-- Level history: for every level, when it started and ended, the time
+-- played on it, XP per hour, kills, quests and deaths ("Level 33 took
+-- 1h 42m, 14.2k XP/h"). Time played is counted while you are online; when
+-- the game reports /played (yours or another addon's request), its time on
+-- this level is used instead.
 --
 -- The game's XP total is the source of truth: every change in it becomes a
 -- line. The label comes from the message that explains it (kill, quest hand
@@ -14,7 +22,7 @@ local _, ME = ...
 local Feed = ME:NewModule("XPFeed")
 local FX = ME.FX
 
-local MAX_KEPT = 5000
+local MAX_KEPT = 1000
 local ROW_H = 16
 local ICONS = {
 	kill    = "Interface\\Icons\\Ability_Warrior_Rampage",
@@ -50,6 +58,131 @@ local EXPLORE = toPattern(_G.ERR_ZONE_EXPLORED_XP, "Discovered (.-): (%d+) exper
 local function restedPart(text)
 	local r = text:match("%+(%d+) exp Rested") or text:match("%((%d+)[^%d]*[Rr]ested")
 	return tonumber(r) or 0
+end
+-- Shared with the XP bar, so both read kill lines the same way.
+Feed.KILL, Feed.RestedPart = KILL, restedPart
+-- mob, total XP, rested part from a kill line; nil for any other XP line
+-- (quests, discoveries, group bonus alone).
+function Feed.ParseKill(text)
+	if type(text) ~= "string" or ME.issecret(text) then return nil end
+	local mob, amount = text:match(KILL)
+	amount = tonumber(amount)
+	if not (mob and amount) then return nil end
+	return mob, amount, restedPart(text)
+end
+
+---------------------------------------------------------------------------
+-- Older gains: a summary per level
+---------------------------------------------------------------------------
+local summary = {} -- [level] = { n, xp, rested, kill, quest, explore, gather, other }
+local function fold(e)
+	local lv = tonumber(e.level) or 0
+	local t = summary[lv]
+	if not t then t = { n = 0, xp = 0, rested = 0 } summary[lv] = t end
+	t.n, t.xp, t.rested = t.n + 1, t.xp + (e.amount or 0), t.rested + (e.rested or 0)
+	local k = e.kind or "other"
+	t[k] = (t[k] or 0) + (e.amount or 0)
+end
+-- Keeps the newest MAX_KEPT entries, folding the rest into the summary.
+local function trim()
+	local extra = #entries - MAX_KEPT
+	if extra <= 0 then return end
+	for i = 1, extra do fold(entries[i]) end
+	local keep = {}
+	for i = extra + 1, #entries do keep[#keep + 1] = entries[i] end
+	wipe(entries)
+	for i, e in ipairs(keep) do entries[i] = e end
+end
+function Feed:Summary() return summary end
+
+---------------------------------------------------------------------------
+-- Level history
+---------------------------------------------------------------------------
+local levels = {}   -- this character's [level] = { start, ended, played, xp, max, kills, quests, deaths, partial }
+local tickAt        -- GetTime() of the last time added to the current level
+local function curLevel() return ME.Plain(UnitLevel("player")) or 1 end
+local function levelEntry(lv)
+	local e = levels[lv]
+	if not e then
+		e = { start = time(), played = 0, xp = 0, kills = 0, quests = 0, deaths = 0 }
+		levels[lv] = e
+	end
+	return e
+end
+-- Online time since the last call goes to the current level.
+local function tickLevel()
+	local now = GetTime()
+	if tickAt then
+		local d = now - tickAt
+		if d > 0 and d < 600 then
+			local e = levelEntry(curLevel())
+			e.played = e.played + d
+		end
+	end
+	tickAt = now
+	-- The XP this level takes, for the XP per hour once it is done.
+	local max = ME.Plain(UnitXPMax("player"))
+	if type(max) == "number" and max > 0 then levelEntry(curLevel()).max = max end
+end
+Feed.TickLevel = tickLevel
+
+local function levelUp(newLevel)
+	tickLevel()
+	newLevel = tonumber(ME.Plain(newLevel)) or curLevel()
+	local done = levels[newLevel - 1]
+	if done and not done.ended then done.ended = time() end
+	local e = levelEntry(newLevel)
+	e.start, e.played, e.partial = time(), 0, nil
+end
+
+-- One level's record for display: { level, seconds, perHour, kills,
+-- quests, deaths, finished, partial, started, ended }.
+function Feed:Level(lv)
+	local e = levels[lv]
+	if not e then return nil end
+	local now = lv == curLevel() and not e.ended
+	if now then tickLevel() end
+	-- Seen from the start (or the game said how long it took): the whole
+	-- level's XP; otherwise only the part seen, over the time seen.
+	local whole = not e.partial or e.fullTime
+	local xp = e.xp
+	if whole then xp = now and (ME.Plain(UnitXP("player")) or e.xp) or (e.max or e.xp) end
+	local secs = e.played or 0
+	return { level = lv, seconds = secs, perHour = secs >= 60 and xp > 0 and xp / secs * 3600 or nil, kills = e.kills or 0,
+		quests = e.quests or 0, deaths = e.deaths or 0, finished = e.ended ~= nil, partial = not whole, started = e.start, ended = e.ended }
+end
+
+-- "Level 33 took 1h 42m, 14.2k XP/h" style line (nil when unknown).
+function Feed:LevelLine(lv)
+	local r = self:Level(lv)
+	if not r or r.seconds < 60 then return nil end
+	local text = r.finished and ("Level %d took %s"):format(lv, ME.Duration(r.seconds))
+		or ("Level %d so far: %s"):format(lv, ME.Duration(r.seconds))
+	if r.perHour then text = text .. (", %s XP/h"):format(ME.Short(r.perHour)) end
+	if r.partial then text = text .. " (part of it)" end
+	return text, r
+end
+
+-- Every level with a record, newest first.
+function Feed:Levels()
+	local out = {}
+	for lv in pairs(levels) do
+		local r = self:Level(lv)
+		if r then out[#out + 1] = r end
+	end
+	table.sort(out, function(a, b) return a.level > b.level end)
+	return out
+end
+
+function Feed:PrintLevels()
+	local list = self:Levels()
+	if #list == 0 then ME:Print("No level history yet: it is recorded from now on.") return end
+	ME:Print("Your levels (time played on each, XP per hour, kills, quests, deaths):")
+	for i, r in ipairs(list) do
+		if i > 20 then break end
+		print(("  Level %d: %s%s, %s XP/h, %d kills, %d quests, %d deaths%s"):format(r.level, ME.Duration(r.seconds),
+			r.finished and "" or " so far", r.perHour and ME.Short(r.perHour) or "-", r.kills, r.quests, r.deaths, r.partial and " (part of it seen)" or ""))
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -194,8 +327,12 @@ local function add(amount, kind, label, rested)
 	entries[#entries + 1] = { amount = amount, kind = kind, label = label, rested = rested or 0,
 		when = time and time() or nil, level = UnitLevel("player"),
 		pct = max > 0 and math.floor(amount / max * 1000 + 0.5) / 10 or nil }
-	while #entries > MAX_KEPT do table.remove(entries, 1) end
+	if #entries > MAX_KEPT then trim() end
 	totals[kind] = (totals[kind] or 0) + amount
+	-- This level's record.
+	local lv = levelEntry(curLevel())
+	lv.xp = lv.xp + amount
+	if kind == "kill" then lv.kills = lv.kills + 1 elseif kind == "quest" then lv.quests = lv.quests + 1 end
 	-- If you are reading older lines, keep them in place.
 	if offset > 0 then offset = offset + 1 end
 	if ME.db.xpfeed.enabled then Feed:Render(true) end
@@ -218,6 +355,11 @@ function Feed:Tooltip()
 	local all = 0
 	for _, e in ipairs(entries) do all = all + e.amount end
 	GameTooltip:AddDoubleLine("Saved log", ("%d gains, %s XP"):format(#entries, ME.Comma(all)), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+	local n, xp = 0, 0
+	for _, t in pairs(summary) do n, xp = n + t.n, xp + t.xp end
+	if n > 0 then GameTooltip:AddDoubleLine("Older (summed by level)", ("%d gains, %s XP"):format(n, ME.Comma(xp)), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7) end
+	local line = self:LevelLine(curLevel())
+	if line then GameTooltip:AddLine(line, 0.8, 0.9, 1) end
 	GameTooltip:AddLine("Mouse wheel to scroll. Drag to move. /mage xplog clear empties it.", 0.6, 0.6, 0.6)
 	GameTooltip:Show()
 end
@@ -284,16 +426,41 @@ function Feed:OnLogin()
 	root2.xplog = root2.xplog or {}
 	root2.xplog[ME.charKey or "?"] = root2.xplog[ME.charKey or "?"] or {}
 	entries = root2.xplog[ME.charKey or "?"]
+	root2.xplogSummary = root2.xplogSummary or {}
+	root2.xplogSummary[ME.charKey or "?"] = root2.xplogSummary[ME.charKey or "?"] or {}
+	summary = root2.xplogSummary[ME.charKey or "?"]
+	trim() -- logs saved by older versions kept up to 5000 lines
+	root2.levels = root2.levels or {}
+	root2.levels[ME.charKey or "?"] = root2.levels[ME.charKey or "?"] or {}
+	levels = root2.levels[ME.charKey or "?"]
+	if not levels[curLevel()] then levelEntry(curLevel()).partial = true end -- joined part way through
+	tickAt = GetTime()
+	tickLevel()
 	build()
 	self:ApplySettings()
 	lastXP, lastMax = UnitXP("player"), UnitXPMax("player")
 
 	ME:On("PLAYER_XP_UPDATE", onXPUpdate)
+	-- Level history.
+	ME:On("PLAYER_LEVEL_UP", levelUp)
+	ME:On("PLAYER_DEAD", function() local e = levelEntry(curLevel()) e.deaths = e.deaths + 1 end)
+	ME:On("PLAYER_LOGOUT", tickLevel)
+	ME:On("TIME_PLAYED_MSG", function(_, levelTime)
+		levelTime = tonumber(ME.Plain(levelTime))
+		if not levelTime then return end
+		tickLevel()
+		local e = levelEntry(curLevel())
+		-- The game's own count of time on this level, including any before
+		-- this addon was there.
+		e.played = levelTime
+		if e.partial and levelTime > 0 then e.fullTime = true end
+	end)
+	C_Timer.NewTicker(30, function() ME.Call("XPFeed level time", tickLevel) end)
 	ME:On("CHAT_MSG_COMBAT_XP_GAIN", function(text)
 		if type(text) ~= "string" or ME.issecret(text) then return end
-		local mob, amount = text:match(KILL)
-		if mob and amount then
-			explain(tonumber(amount), "kill", mob, restedPart(text))
+		local mob, amount, rested = Feed.ParseKill(text)
+		if mob then
+			explain(amount, "kill", mob, rested)
 			return
 		end
 		local n = tonumber((text:gsub("[,%.]", "")):match("(%d+)"))

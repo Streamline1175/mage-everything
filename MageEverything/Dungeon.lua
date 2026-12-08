@@ -472,6 +472,11 @@ local function readDrop(encounterID, info)
 	ME:Fire("FARM_UPDATED")
 end
 
+-- Roll tracking needs the loot history (C_LootHistory and its
+-- LOOT_HISTORY_UPDATE_DROP event), which a classic client may not have:
+-- the event is registered through a pcall (ME:On), and every entry point
+-- here returns early without it, so runs, loot and bosses still work and
+-- only the roll list stays empty (/mage diag says "loot history API missing").
 local function onDrop(encounterID, key)
 	local LH = G("C_LootHistory")
 	if not Dungeon.run or not (LH and LH.GetSortedInfoForDrop) then return end
@@ -707,6 +712,15 @@ function Dungeon:Report()
 	end
 end
 
+-- The repair cost on arriving at a vendor, noted before anything (our
+-- auto-repair, another addon) can repair: registered as the file loads, so
+-- it runs ahead of the handlers modules add at login.
+local repairCost
+ME:On("MERCHANT_SHOW", function()
+	local cost = repairCost and repairCost()
+	Dungeon.visit = cost and { cost = cost, money = GetMoney() or 0, out = 0, booked = 0 } or nil
+end)
+
 function Dungeon:OnLogin()
 	-- A run in progress survives a reload.
 	local active = saved().active
@@ -828,21 +842,48 @@ function Dungeon:OnLogin()
 		end
 	end)
 
-	-- The repair bill after a run, for a net figure.
-	local function repair(cost)
-		local run = Dungeon.lastRun
-		if not run or run.repair or not cost or cost <= 0 or time() - (run.ended or 0) > 3600 then return end
-		run.repair = cost
-		local r = saved().runs[1]
-		if r and r.when == run.start then r.repair = cost end
-		local _, mine = Dungeon:Totals(run)
-		ME:Print(("Repair bill after %s: %s. Net for the run: %s."):format(run.name, Value.Money(cost), Value.Money(mine - cost)))
+	-- The repair bill after a run, for a net figure. Only what you really
+	-- paid counts: opening a repair vendor without repairing records
+	-- nothing. At a vendor the repair cost is noted on arrival; each time
+	-- your durability changes there, the drop in that cost (and in your
+	-- gold) is what was paid, whoever pressed the button (you, auto-repair
+	-- or another addon).
+	repairCost = function()
+		if not (G("GetRepairAllCost") and ME.Bool(G("CanMerchantRepair") and CanMerchantRepair())) then return nil end
+		return tonumber(ME.Plain((GetRepairAllCost())))
 	end
-	ME:Listen("REPAIRED", repair)
-	ME:On("MERCHANT_SHOW", function()
-		C_Timer.After(0.2, function()
-			if G("GetRepairAllCost") and ME.Bool(G("CanMerchantRepair") and CanMerchantRepair()) then repair(ME.Plain((GetRepairAllCost()))) end
-		end)
+	local function repair(spent)
+		local run = Dungeon.lastRun
+		if not run or not spent or spent <= 0 or time() - (run.ended or 0) > 3600 then return end
+		run.repair = (run.repair or 0) + spent
+		local r = saved().runs[1]
+		if r and r.when == run.start then r.repair = run.repair end
+		local _, mine = Dungeon:Totals(run)
+		ME:Print(("Repair bill after %s: %s. Net for the run: %s."):format(run.name, Value.Money(run.repair), Value.Money(mine - run.repair)))
+	end
+	local function checkRepaired()
+		local v = Dungeon.visit
+		if not v then return end
+		local cost = repairCost()
+		if not cost then return end
+		-- The repair cost went down and gold went out (sales do not count
+		-- against it): the smaller of the two is what the repair took.
+		local spent = math.min(math.max(0, v.cost - cost), v.out)
+		if spent > v.booked then
+			repair(spent - v.booked)
+			v.booked = spent
+		end
+	end
+	Dungeon.CheckRepaired = checkRepaired
+	ME:On("MERCHANT_CLOSED", function() checkRepaired() Dungeon.visit = nil end)
+	ME:On("UPDATE_INVENTORY_DURABILITY", function() C_Timer.After(0.3, function() ME.Call("Dungeon repair", checkRepaired) end) end)
+	ME:On("PLAYER_MONEY", function()
+		local v = Dungeon.visit
+		if not v then return end
+		local now = GetMoney() or 0
+		if now < v.money then v.out = v.out + (v.money - now) end
+		v.money = now
+		C_Timer.After(0.3, function() ME.Call("Dungeon repair", checkRepaired) end)
 	end)
 	C_Timer.After(2, check)
 end

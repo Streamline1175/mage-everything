@@ -135,20 +135,47 @@ end
 ---------------------------------------------------------------------------
 -- Zones
 ---------------------------------------------------------------------------
+-- Kept twice: all time, and split by your level in bands of five levels
+-- ("31-35"), so the zones you farmed long ago at a low level do not crowd
+-- the ranking for the level you are now.
+local BAND = 5
+function Ledger.Band(level)
+	local b = math.floor(((tonumber(level) or 1) - 1) / BAND)
+	return b * BAND + 1, b * BAND + BAND
+end
+local function bandKey(level)
+	local lo, hi = Ledger.Band(level)
+	return lo .. "-" .. hi
+end
+
+-- The current zone's all-time record and its record for your level band.
 local function zone()
 	local name = G("GetZoneText") and GetZoneText()
 	if not name or name == "" then return nil end
 	local d = ME.Farm.Data()
 	d.zones = d.zones or {}
 	d.zones[name] = d.zones[name] or { v = 0, x = 0, k = 0, s = 0 }
-	return d.zones[name]
+	d.zoneBands = d.zoneBands or {}
+	local key = bandKey(ME.Plain(UnitLevel("player")) or 1)
+	d.zoneBands[key] = d.zoneBands[key] or {}
+	d.zoneBands[key][name] = d.zoneBands[key][name] or { v = 0, x = 0, k = 0, s = 0 }
+	return d.zones[name], d.zoneBands[key][name]
+end
+local function addZone(field, amount)
+	local all, band = zone()
+	if all then all[field] = all[field] + amount end
+	if band then band[field] = band[field] + amount end
 end
 
 -- Zones with at least five minutes in them, best gold per hour first:
---   { name, value, xp, kills, seconds, perHour, xpPerHour }
-function Ledger:Zones()
+--   { name, value, xp, kills, seconds, perHour, xpPerHour }.
+-- With a level, only the time spent at that level band counts.
+function Ledger:Zones(level)
 	local out = {}
-	for name, z in pairs(ME.Farm.Data().zones or {}) do
+	local d = ME.Farm.Data()
+	local src = d.zones or {}
+	if level then src = (d.zoneBands or {})[bandKey(level)] or {} end
+	for name, z in pairs(src) do
 		if z.s >= 300 then
 			out[#out + 1] = { name = name, value = z.v, xp = z.x, kills = z.k, seconds = z.s, perHour = z.v / z.s * 3600, xpPerHour = z.x / z.s * 3600 }
 		end
@@ -157,11 +184,28 @@ function Ledger:Zones()
 	return out
 end
 
+-- "31-35" for a level.
+Ledger.BandKey = bandKey
+
 ---------------------------------------------------------------------------
 -- Net worth per character
 ---------------------------------------------------------------------------
-local BANK = { 6, 7, 8, 9, 10, 11, 12, 13, 14 }
 local bagsAt = 0
+
+-- The bank's containers: the main bank (-1) and the bank bags after your
+-- own bags. Read from the game's numbers, as classic (bank bags 5-10) and
+-- later clients (a reagent bag at 5, bank bags from 6) count differently.
+function Ledger.BankContainers()
+	local main = tonumber(G("BANK_CONTAINER")) or -1
+	local bags = tonumber(G("NUM_BAG_SLOTS")) or 4
+	local reagent = tonumber(G("NUM_REAGENTBAG_SLOTS")) or 0
+	local bank = tonumber(G("NUM_BANKBAGSLOTS")) or 6
+	local idx = G("Enum") and Enum.BagIndex
+	local first = idx and tonumber(idx.BankBag_1) or (bags + reagent + 1)
+	local list = { main }
+	for i = first, first + bank - 1 do list[#list + 1] = i end
+	return list
+end
 
 function Ledger:Snapshot(withBags, withBank)
 	ME.root.worth = ME.root.worth or {}
@@ -173,7 +217,7 @@ function Ledger:Snapshot(withBags, withBank)
 	w.gold = GetMoney() or 0
 	w.when = time()
 	if withBags and ME.Bags then w.bags = ME.Bags:Worth() end
-	if withBank and ME.Bags then w.bank = ME.Bags:Worth(BANK) end
+	if withBank and ME.Bags then w.bank = ME.Bags:Worth(Ledger.BankContainers()) end
 	return w
 end
 
@@ -253,18 +297,15 @@ function Ledger:OnLogin()
 	end)
 
 	-- Zones: value, XP, kills and time.
-	ME:Listen("LOOT_VALUE", function(value) local z = zone(); if z then z.v = z.v + value end end)
-	ME:Listen("FARM_KILL", function() local z = zone(); if z then z.k = z.k + 1 end end)
-	ME:Listen("XP_FEED", function(amount) local z = zone(); if z then z.x = z.x + (tonumber(amount) or 0) end end)
+	ME:Listen("LOOT_VALUE", function(value) addZone("v", tonumber(value) or 0) end)
+	ME:Listen("FARM_KILL", function() addZone("k", 1) end)
+	ME:Listen("XP_FEED", function(amount) addZone("x", tonumber(amount) or 0) end)
 	local lastElapsed
 	C_Timer.NewTicker(20, function()
 		local e = ME.Loot:Elapsed()
 		local delta = e - (lastElapsed or e)
 		lastElapsed = e
-		if delta > 0 and delta < 60 then
-			local z = zone()
-			if z then z.s = z.s + delta end
-		end
+		if delta > 0 and delta < 60 then addZone("s", delta) end
 	end)
 
 	-- Net worth: bags now and then, the bank when it is open.

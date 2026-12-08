@@ -460,6 +460,8 @@ local function credit(slot)
 	local p = pending[slot]
 	if not p then return end
 	pending[slot] = nil
+	-- For the loot totals when the game hides the loot message's text.
+	ME:Fire("LOOT_SLOT_TAKEN", p.link, p.qty, p.coin)
 	local guids = p.guids
 	if next(guids) == nil then guids = { ["?"] = p.qty or 1 } end
 	local info = p.link and Value:Info(p.link)
