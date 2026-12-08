@@ -1,0 +1,422 @@
+-- Mage Everything simulator: fight scenarios (HUD reactions, sheep tracking,
+-- interrupts, wards, mana). Each one proves a fix or a feature of the
+-- combat helpers in State.lua / Rotation.lua / Range.lua / SheepButton.lua.
+local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
+local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
+
+local function ME() return SIMAPI.ns end
+local function build() return ME().Rotation:Build() end
+local function reactKey() local r = build().reaction return r and r.key end
+local function reactReason() local r = build().reaction return r and r.reason or "" end
+local function queueHas(key, reasonPat)
+	for _, e in ipairs(build().queue) do
+		if e.key == key and (not reasonPat or (e.reason or ""):find(reasonPat)) then return true end
+	end
+	return false
+end
+local function strict() return W.mode.secrets == "strict" end
+
+-- An enemy starts a cast (or channel) that lasts `dur` seconds, as the
+-- client reports it: start event (a channel also reports "succeeded").
+local castSeq = 0
+local function startCast(u, id, channel, dur)
+	castSeq = castSeq + 1
+	local sp = W.spell(id) or { name = "Mind Flay", cast = 3000, icon = 136208 }
+	local guid = ("Cast-3-4455-0-10-%d-%010X"):format(id, 900000 + castSeq)
+	u.cast = { id = id, s = sp, guid = guid, start = W.now, endAt = W.now + (dur or 8), channel = channel }
+	if channel then
+		W.fireUnit("UNIT_SPELLCAST_CHANNEL_START", u, guid, id)
+		W.fireUnit("UNIT_SPELLCAST_SUCCEEDED", u, guid, id)
+	else
+		W.fireUnit("UNIT_SPELLCAST_START", u, guid, id)
+		if u.interruptible == false then W.fireUnit("UNIT_SPELLCAST_NOT_INTERRUPTIBLE", u) end
+	end
+end
+local function stopCast(u)
+	local c = u.cast
+	if not c then return end
+	u.cast = nil
+	if c.channel then W.fireUnit("UNIT_SPELLCAST_CHANNEL_STOP", u, c.guid, c.id)
+	else W.fireUnit("UNIT_SPELLCAST_STOP", u, c.guid, c.id) end
+end
+local function noGems()
+	for bag = 0, 4 do
+		for slot, it in pairs(P.bags[bag]) do
+			if it.id == 5514 or it.id == 5513 or it.id == 8007 or it.id == 8008 then P.bags[bag][slot] = nil end
+		end
+	end
+end
+-- Counts an add-on message from the start of the scenario.
+local function counter(msg)
+	local n = { v = 0 }
+	ME():Listen(msg, function() n.v = n.v + 1 end)
+	return n
+end
+
+add({ key = "fsheepend", name = "Sheep runs out, then you hit that mob", group = "Fight",
+	desc = "Polymorph rank 1 (20 s) on the add and let it run out. The timer follows the rank cast, ends with it, and a Frostbolt on that mob later is not a 'sheep broke'.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.a = SC.spawn("farmer", { dist = 20, angle = -0.15 })
+		e.SC.b = SC.spawn("footman", { dist = 24, angle = 0.2 })
+		e.SC.broke = counter("SHEEP_BROKE")
+	end,
+	script = function(e)
+		local a, b = e.SC.a, e.SC.b
+		W.aggro(a); W.aggro(b)
+		a.rooted = true
+		e.target(b)
+		e.castWait(118) -- Polymorph, rank 1
+		local left = ME().SheepRemaining()
+		e.expect(b.sheeped and left > 17 and left <= 20, ("Rank 1 sheep timer lasts 20 s, not the top rank's 30 (%.1f s)"):format(left))
+		e.target(a)
+		e.wait(20.5)
+		e.expect(ME().state.sheepDur == 0 and ME().SheepRemaining() == 0, "Sheep timer ended when it ran out")
+		e.expect(ME().state.sheepUnit == nil, "Sheep no longer followed after it ran out")
+		e.target(b)
+		e.castWait("Frostbolt")
+		e.wait(0.5)
+		e.expect(e.SC.broke.v == 0, "Frostbolt on the old sheep: no 'sheep broke' alert")
+		e.expect(ME().state.sheepBrokeAt == 0, "Sheep button not turned red")
+	end })
+
+add({ key = "fchannel", name = "Interrupts: channels, new targets, heals, range", group = "Fight",
+	desc = "A channelled cast keeps the Counterspell prompt; a target already casting when you click it gets one; an uninterruptible cast and one out of range get none; a heal on your focus comes before a plain bolt.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.a = SC.spawn("defias", { dist = 24, angle = -0.1, casts = false })
+		e.SC.b = SC.spawn("oracle", { dist = 26, angle = 0.2, casts = false })
+		e.SC.c = SC.spawn("apprentice", { dist = 22, angle = 0.35, casts = false, interruptible = false })
+	end,
+	script = function(e)
+		local a, b, c = e.SC.a, e.SC.b, e.SC.c
+		for _, u in ipairs({ a, b, c }) do W.aggro(u) u.rooted = true end
+		e.target(a)
+		e.wait(0.5)
+		startCast(a, 689, true, 8) -- a channel
+		e.wait(0.4)
+		e.expect(reactKey() == "Counterspell", "Channelled cast: Counterspell suggested after its 'succeeded' event")
+		e.wait(2)
+		e.expect(reactKey() == "Counterspell", "...and still suggested while the channel runs")
+		stopCast(a)
+		e.wait(0.4)
+		e.expect(reactKey() ~= "Counterspell", "Channel over: prompt gone")
+
+		e.target(b)
+		e.wait(0.3)
+		startCast(a, 686, false, 6) -- Shadow Bolt on the mob you are not targeting
+		e.wait(0.3)
+		e.target(a)
+		e.wait(0.3)
+		e.expect(reactKey() == "Counterspell", "New target already casting: Counterspell suggested")
+		stopCast(a)
+
+		e.target(c)
+		e.wait(0.3)
+		startCast(c, 133, false, 6)
+		e.wait(0.4)
+		e.expect(reactKey() ~= "Counterspell", "Cast that cannot be interrupted: no Counterspell")
+		stopCast(c)
+
+		a.dist = 38
+		e.target(a)
+		e.wait(0.3)
+		startCast(a, 686, false, 6)
+		e.wait(0.4)
+		e.expect(reactKey() ~= "Counterspell", "Caster out of Counterspell range: no prompt")
+		a.dist = 24
+		e.wait(0.4)
+		e.expect(reactKey() == "Counterspell", "Back in range: Counterspell suggested")
+
+		W.setFocus(b)
+		startCast(b, 2052, false, 6) -- Lesser Heal on the focus
+		e.wait(0.4)
+		local why = reactReason()
+		e.expect(reactKey() == "Counterspell" and why:find("heal") and why:find("FOCUS"), "A heal on the focus comes before your target's bolt (" .. why .. ")")
+		stopCast(a); stopCast(b)
+		e.killAll()
+	end })
+
+add({ key = "fkick", name = "Counterspell button", group = "Fight",
+	desc = "The clickable Counterspell button lights up when your focus casts and interrupts it on a click, without changing your target.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.a = SC.spawn("farmer", { dist = 20, angle = -0.15 })
+		e.SC.b = SC.spawn("defias", { dist = 25, angle = 0.2, casts = false })
+	end,
+	script = function(e)
+		local a, b = e.SC.a, e.SC.b
+		e.wait(1)
+		local f = e.frame("MageEverythingCounterspell")
+		e.expect(f ~= nil and not f:IsShown(), "Counterspell button exists, hidden out of combat")
+		W.setFocus(b)
+		e.target(a)
+		W.aggro(a); W.aggro(b)
+		a.rooted, b.rooted = true, true
+		e.wait(0.5)
+		e.expect(f and f:IsShown() and f:GetAlpha() < 0.5, "In combat: shown, faint while nothing is cast")
+		startCast(b, 686, false, 6)
+		e.wait(0.5)
+		e.expect(f and f:GetAlpha() == 1, "Focus casting: the button lights up")
+		e.click("MageEverythingCounterspell")
+		e.wait(0.3)
+		e.expect(b.cast == nil, "Clicking it interrupts the focus")
+		e.expect(W.unit("target") == a, "Your target stays the same")
+		e.killAll()
+	end })
+
+add({ key = "fmana", name = "Mana: gem early, Evocation only when the filler is unaffordable", group = "Fight",
+	desc = "Fire mage: Pyroblast too dear but Fireball fine is not 'out of mana'. Low on mana with a gem: the gem is suggested while you can still cast.",
+	zone = TARREN,
+	player = { talents = { 0, 20, 0 } },
+	settings = { hud = { fireballFiller = true } },
+	setup = function(e)
+		noGems()
+		e.SC.a = SC.spawn("farmer", { dist = 22, angle = 0 })
+	end,
+	script = function(e)
+		local a = e.SC.a
+		e.target(a)
+		W.aggro(a)
+		a.rooted = true
+		e.wait(0.5)
+		local pyro = W.spellCost(W.spell(W.highest("Pyroblast")))
+		local ffb = W.spellCost(W.spell(W.highest("Fireball")))
+		P.mana = math.floor((pyro + ffb) / 2)
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+		e.wait(0.5)
+		e.expect(pyro > ffb and reactKey() ~= "Evocation" and not build().oom,
+			("Pyroblast (%d) unaffordable, filler (%d) fine: no Evocation"):format(pyro, ffb))
+		P.mana = math.max(0, ffb - 5)
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+		e.wait(0.5)
+		e.expect(reactKey() == "Evocation", "Filler unaffordable: Evocation suggested")
+
+		-- Proactive gem: plenty missing, filler still affordable.
+		P.mana = ffb * 2
+		W.addItem(5514, 1, true)
+		W.fire("BAG_UPDATE", 0)
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+		e.wait(0.5)
+		local r = build()
+		e.expect(r.reaction and r.reaction.key == "item:5514" and r.queue[1] and r.queue[1].key ~= "Shoot",
+			"Mana gem suggested while you can still cast (" .. tostring(r.reaction and r.reaction.key) .. ")")
+		P.mana = P.manaMax
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+		e.wait(0.5)
+		e.expect(reactKey() ~= "item:5514", "Full mana: no gem")
+		e.killAll()
+	end })
+
+add({ key = "frange", name = "No cone at range when the range checks are blocked", group = "Fight",
+	desc = "In combat the item and interact range checks on enemies are blocked: they are not called, and an enemy whose distance is unknown is not 'close' (no Cone of Cold at 25 yards).",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.pack = {}
+		for i = 1, 4 do e.SC.pack[i] = SC.spawn("farmer", { dist = 24 + i, angle = -0.3 + i * 0.15 }) end
+	end,
+	script = function(e)
+		local pack = e.SC.pack
+		e.target(pack[1])
+		for _, u in ipairs(pack) do W.aggro(u) u.rooted = true end
+		e.wait(0.5)
+		local ud, up = rawget(_G, "UnitDistanceSquared"), rawget(_G, "UnitPosition")
+		rawset(_G, "UnitDistanceSquared", function() return nil, false end)
+		rawset(_G, "UnitPosition", function() return nil end)
+		local calls = UI.apiCalls
+		local i0, c0 = calls["C_Item.IsItemInRange"] or 0, calls["CheckInteractDistance"] or 0
+		e.wait(1.5)
+		e.expect((calls["C_Item.IsItemInRange"] or 0) == i0 and (calls["CheckInteractDistance"] or 0) == c0,
+			"Blocked range checks not called on enemies in combat")
+		e.expect(not queueHas("ConeOfCold") and not queueHas("ArcaneExplosion"), "Unknown distance: no Cone of Cold / Arcane Explosion")
+		rawset(_G, "UnitDistanceSquared", ud)
+		rawset(_G, "UnitPosition", up)
+		for _, u in ipairs(pack) do u.dist = 6 end
+		e.wait(0.6)
+		e.expect(queueHas("ConeOfCold") or queueHas("ArcaneExplosion"), "Enemies close (exact distance): AoE suggested")
+		e.killAll()
+	end })
+
+add({ key = "fstate", name = "Fingers of Frost guess, caster check, stacks after a spell update", group = "Fight",
+	desc = "Mage Armor does not count as a chill armor for the Fingers of Frost guess; a hidden power type still reads the 'MANA' token; a spellbook update mid-fight keeps the Heating Up reading.",
+	zone = TARREN,
+	player = { talents = { 0, 15, 0 } },
+	setup = function(e)
+		e.SC.a = SC.spawn("farmer", { dist = 20, angle = 0 })
+	end,
+	script = function(e)
+		local ns = ME()
+		local a = e.SC.a
+		e.target(a)
+		W.aggro(a)
+		e.until_(function() return a.dist < 6 end, 6)
+		local orig = ns.TalentRank
+		ns.TalentRank = function(id, fb) if id == 400647 then return 1 end return orig(id, fb) end
+		ns.Forget("ChillArmor")
+		ns.Remember("Armor", 1800) -- as after Mage Armor
+		e.wait(1.5)
+		W.fire("COMBAT_TEXT_UPDATE", "SPELL_AURA_START")
+		e.expect(ns.FingersEstimate() == 0, "Mage Armor only: a buff starting is not taken for Fingers of Frost")
+		e.castWait("Frost Armor")
+		e.wait(1.3)
+		W.fire("COMBAT_TEXT_UPDATE", "SPELL_AURA_START")
+		e.expect(ns.FingersEstimate() == 2, "Frost Armor up and hit in melee: Fingers of Frost guessed")
+		ns.TalentRank = orig
+
+		local upt = rawget(_G, "UnitPowerType")
+		rawset(_G, "UnitPowerType", function() return UI.Secret(0), "MANA" end)
+		e.expect(ns.TargetIsCaster(), "Hidden power type, readable 'MANA' token: counts as a caster")
+		rawset(_G, "UnitPowerType", upt)
+
+		W.addAura(P, 400625, { stacks = 2, duration = 20 })
+		e.wait(0.5)
+		local before = ns.HeatingUpStacks()
+		ns:Fire("SPELLS_UPDATED")
+		e.wait(0.5)
+		local after = ns.HeatingUpStacks()
+		e.expect(before == 2 and after == 2, ("Heating Up read the same after a spellbook update (%s, %s)"):format(tostring(before), tostring(after)))
+		e.killAll()
+	end })
+
+add({ key = "fflee", name = "Humanoid runs away", group = "Fight",
+	desc = "The farmer 'attempts to run away in fear': the HUD says to slow or root it.",
+	zone = TARREN,
+	setup = function(e) e.SC.a = SC.spawn("farmer", { dist = 20, angle = 0, hpNow = 90 }) end,
+	script = function(e)
+		local a = e.SC.a
+		e.target(a)
+		W.aggro(a)
+		a.rooted = true
+		e.wait(0.5)
+		e.expect(not reactReason():find("running away"), "No flee prompt before it runs")
+		W.chatEvent("CHAT_MSG_MONSTER_EMOTE", "%s attempts to run away in fear!", a.name)
+		e.wait(0.3)
+		local k = reactKey()
+		e.expect((k == "Frostbolt" or k == "FrostNova" or k == "ConeOfCold" or k == "Shoot") and reactReason():find("running away"),
+			"Fleeing: " .. tostring(k) .. " - " .. reactReason())
+		e.killAll()
+	end })
+
+add({ key = "fsheeptype", name = "Only sheep what Polymorph can hit", group = "Fight",
+	desc = "An elemental add is not offered for Polymorph; a beast add is.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.a = SC.spawn("farmer", { dist = 22, angle = -0.2 })
+		e.SC.b = SC.spawn("farmer", { name = "Dust Stormer", creature = "Elemental", creatureID = 4, dist = 26, angle = 0.25 })
+	end,
+	script = function(e)
+		local a, b = e.SC.a, e.SC.b
+		e.wait(1) -- plates seen out of combat
+		e.target(a)
+		W.aggro(a)
+		a.rooted = true
+		e.wait(1)
+		W.aggro(b)
+		b.rooted = true
+		e.wait(0.6)
+		local r = reactReason()
+		if strict() then
+			e.expect(true, "Creature type hidden all the time (strict): unknown counts as allowed")
+		else
+			e.expect(not r:find("Sheep the add"), "Elemental add: no 'sheep the add' (" .. r .. ")")
+		end
+		e.killAll()
+		e.wait(2)
+		local c = SC.spawn("farmer", { dist = 22, angle = -0.2 })
+		local d = SC.spawn("lion", { creatureID = 1, dist = 26, angle = 0.25 })
+		e.wait(1)
+		e.target(c)
+		W.aggro(c)
+		c.rooted = true
+		e.wait(1)
+		W.aggro(d)
+		d.rooted = true
+		e.wait(0.6)
+		e.expect(reactReason():find("Sheep the add") ~= nil, "Beast add: 'sheep the add' (" .. reactReason() .. ")")
+		e.killAll()
+	end })
+
+add({ key = "fward", name = "Fire Ward against a Fireball", group = "Fight",
+	desc = "Counterspell is on cooldown and the caster starts a Fireball at you: Fire Ward is suggested. A Frostbolt brings Frost Ward.",
+	zone = TARREN,
+	setup = function(e) e.SC.a = SC.spawn("apprentice", { dist = 24, angle = 0, casts = false }) end,
+	script = function(e)
+		local a = e.SC.a
+		e.target(a)
+		W.aggro(a)
+		a.rooted = true
+		e.wait(0.5)
+		P.cds[W.highest("Counterspell")] = { start = W.now, dur = 30 }
+		startCast(a, 133, false, 4) -- Fireball
+		e.wait(0.4)
+		e.expect(reactKey() == "FireWard", "Fireball coming, Counterspell on cooldown: Fire Ward (" .. tostring(reactKey()) .. ")")
+		stopCast(a)
+		e.wait(0.4)
+		startCast(a, 116, false, 4) -- Frostbolt
+		e.wait(0.4)
+		e.expect(reactKey() == "FrostWard", "Frostbolt coming: Frost Ward (" .. tostring(reactKey()) .. ")")
+		stopCast(a)
+		e.killAll()
+	end })
+
+add({ key = "fclear", name = "Clearcasting in a Frost build", group = "Fight",
+	desc = "Clearcasting (from Arcane Concentration) makes the next spell free: spend it on Frostbolt, or on Blizzard with a pack.",
+	zone = TARREN,
+	player = { talents = { 10, 0, 18 } },
+	setup = function(e)
+		e.SC.pack = {}
+		for i = 1, 3 do e.SC.pack[i] = SC.spawn("farmer", { dist = 24 + i, angle = -0.3 + i * 0.2 }) end
+	end,
+	script = function(e)
+		local pack = e.SC.pack
+		e.target(pack[1])
+		W.aggro(pack[1])
+		pack[1].rooted = true
+		e.wait(0.5)
+		W.addAura(P, 12536, { duration = 15 })
+		e.wait(0.4)
+		e.expect(queueHas("Frostbolt", "Clearcasting"), "Clearcasting, one enemy: free Frostbolt")
+		for _, u in ipairs(pack) do W.aggro(u) u.rooted = true end
+		e.wait(0.6)
+		local q = build().queue
+		e.expect(q[1] and q[1].key == "Blizzard" and (q[1].reason or ""):find("Clearcasting"), "Clearcasting with a pack: free Blizzard first")
+		e.killAll()
+	end })
+
+add({ key = "fopts", name = "Options: suggestions without a target, sheep banners off", group = "Fight",
+	desc = "With 'Only with an enemy targeted' off, the HUD suggests buffs out of combat. With the Polymorph timer off, no sheep banners.",
+	zone = TARREN,
+	settings = { hud = { onlyWithTarget = false, sheepTimer = false } },
+	setup = function(e)
+		e.SC.a = SC.spawn("farmer", { dist = 20, angle = -0.15 })
+		e.SC.b = SC.spawn("footman", { dist = 24, angle = 0.2 })
+		e.SC.broke = counter("SHEEP_BROKE")
+		local A = ME().Alerts
+		local orig = A.Show
+		e.SC.banners = 0
+		A.Show = function(self, id, ...)
+			if id == "sheep" then e.SC.banners = e.SC.banners + 1 end
+			return orig(self, id, ...)
+		end
+	end,
+	script = function(e)
+		local a, b = e.SC.a, e.SC.b
+		e.wait(1)
+		local q = build().queue
+		if strict() then
+			-- Buffs hidden all the time: "unknown" is never taken for "missing".
+			e.expect(q[1] == nil, "No target, buffs hidden (strict): nothing guessed")
+		else
+			e.expect(q[1] ~= nil and (q[1].key == "ArcaneIntellect" or q[1].key == "FrostArmor" or q[1].key == "IceArmor"),
+				"No target, out of combat: buffs suggested (" .. tostring(q[1] and q[1].key) .. ")")
+		end
+		W.aggro(a); W.aggro(b)
+		a.rooted = true
+		e.target(b)
+		e.castWait("Polymorph")
+		e.target(b)
+		e.castWait("Fire Blast")
+		e.wait(0.5)
+		e.expect(e.SC.broke.v >= 1 and e.SC.banners == 0, "Sheep broke with the timer off: no banner")
+		e.killAll()
+	end })

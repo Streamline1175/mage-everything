@@ -13,7 +13,8 @@ local Plain, Bool, Try, issecret = ME.Plain, ME.Bool, ME.Try, ME.issecret
 local S = {
 	inCombat = false, enemies = 0, close = 0, closeKnown = false, hasTarget = false, targetElite = false,
 	aggro = false, moving = false, casting = nil, channeling = nil,
-	targetCasting = false, overlay = {}, lastCast = nil, lastCastTime = 0,
+	targetCasting = false, targetChanneling = false, focusChanneling = false,
+	overlay = {}, lastCast = nil, lastCastTime = 0,
 	abStacks = 0, abExpire = 0, huStacks = 0, huExpire = 0,
 	scorchStacks = 0, scorchExpire = 0, frozenExpire = 0, frozenHits = 0,
 	wcStacks = 0, wcExpire = 0, sheepStart = 0, sheepDur = 0, sheepBrokeAt = 0, focusCasting = false, addsAt = 0,
@@ -38,7 +39,7 @@ local function now() return GetTime() end
 
 -- Long buffs you cast are also saved (real clock time), so they survive a
 -- /reload or logging out and back in.
-local PERSIST = { Dampen = true, Amplify = true, Armor = true, Intellect = true }
+local PERSIST = { Dampen = true, Amplify = true, Armor = true, ChillArmor = true, Intellect = true }
 local function saved()
 	local db = ME.db
 	if not db then return nil end
@@ -337,7 +338,9 @@ end
 ---------------------------------------------------------------------------
 -- Polymorph, wand, mana gem
 ---------------------------------------------------------------------------
-local SHEEP_SECONDS = { [118] = 20, [12824] = 30, [12825] = 40, [12826] = 50 }
+-- Polymorph ranks 1-4, then Pig, Turtle and Cow (each its own spell ID).
+local SHEEP_SECONDS = { [118] = 20, [12824] = 30, [12825] = 40, [12826] = 50,
+	[28272] = 50, [28271] = 50, [28270] = 50 }
 
 -- Seconds left on the player's last Polymorph. The debuff itself is hidden,
 -- so this is a timer from the cast, ended early when a break is detected
@@ -356,6 +359,8 @@ end
 --     sheep, so a plate that returns within a moment is followed again).
 local function endSheep(broke, why)
 	if S.sheepDur == 0 then return end
+	-- A sheep whose timer has run out cannot "break": it simply ended.
+	if broke and ME.SheepRemaining() <= 0 then broke = false end
 	S.sheepStart, S.sheepDur, S.sheepUnit, S.sheepSignal = 0, 0, nil, nil
 	S.sheepGUID, S.sheepLostAt = nil, nil
 	if broke then
@@ -410,18 +415,30 @@ local SHEEP_GRACE = 2
 
 local function watchSheep()
 	if S.sheepDur == 0 then return end
+	-- Timer run out: the sheep is over. Clearing it here keeps a stale
+	-- nameplate token from "breaking" it later (a recycled plate starting
+	-- a cast, or a Frostbolt on that mob in the next fight).
+	if now() >= S.sheepStart + S.sheepDur then
+		endSheep(false)
+		return
+	end
 	if S.sheepLostAt and now() - S.sheepLostAt >= SHEEP_GRACE then
 		endSheep(false)
 		return
 	end
 	local unit = S.sheepUnit
 	if not unit then return end
-	if now() >= S.sheepStart + S.sheepDur then return end
 	if Bool(UnitIsDead(unit)) then
 		endSheep(false)
 		return
 	end
 	if not Bool(UnitExists(unit)) then
+		S.sheepUnit, S.sheepLostAt = nil, now()
+		return
+	end
+	-- The plate token now shows another enemy: the game re-used it.
+	local guid = S.sheepGUID and Plain(Try(UnitGUID, unit))
+	if guid and guid ~= S.sheepGUID then
 		S.sheepUnit, S.sheepLostAt = nil, now()
 		return
 	end
@@ -452,8 +469,11 @@ end
 function ME.TargetIsCaster()
 	if not S.hasTarget then return false end
 	if S.targetIsCaster then return true end
-	local pType = Plain(Try(UnitPowerType, "target"))
-	return pType == 0
+	-- Read both returns: passing the call straight into Plain would make
+	-- the token its fallback.
+	local pType, token = Try(UnitPowerType, "target")
+	pType, token = Plain(pType), Plain(token)
+	return pType == 0 or token == "MANA"
 end
 
 local HEALERS = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
@@ -484,13 +504,35 @@ function ME.CannibalizeCorpse()
 	-- Range: the spell's own check if it answers, otherwise the ~10 yard check.
 	local id = ME.Spell("Cannibalize")
 	local r = id and Plain(Try(C_Spell.IsSpellInRange, id, "target"))
-	if r == nil then r = Plain(Try(CheckInteractDistance, "target", 3)) end
+	-- The interact-distance check is blocked on enemies in combat.
+	local blocked = ME.Range and ME.Range.Blocked and ME.Range.Blocked()
+	if r == nil and not blocked then r = Plain(Try(CheckInteractDistance, "target", 3)) end
 	if r == false then return false end
 	if hidden then return nil end
 	return true
 end
 
 local GEMS = { 8008, 8007, 5513, 5514 } -- Mana Ruby, Citrine, Jade, Agate
+-- Most mana each gem gives back (classic values), so it is used only once
+-- that much is missing and none of it is wasted.
+local GEM_MANA = { [8008] = 1200, [8007] = 925, [5513] = 650, [5514] = 425 }
+function ME.GemMana(key)
+	local id = ME.ItemID(key)
+	return id and GEM_MANA[id] or nil
+end
+
+-- Is at least `amount` mana missing? Reads mana directly where the game
+-- allows it; otherwise "mana below max - amount" from unaffordable spells.
+-- true / false / nil (cannot tell).
+function ME.ManaMissingAtLeast(amount)
+	local max = Plain(UnitPowerMax("player", 0))
+	if not max or max <= 0 then return nil end
+	local cur = Plain(UnitPower("player", 0))
+	if type(cur) == "number" then return max - cur >= amount end
+	if amount >= max then return false end
+	local below = ME.ManaBelow((max - amount) / max)
+	return below
+end
 -- Best mana gem in the bags that is off cooldown, as an "item:<id>" key.
 -- Loss of control that Will of the Forsaken breaks (fear, charm, sleep).
 -- Returns true when one of those is on you, "unknown" when you have lost
@@ -537,6 +579,156 @@ local function hostile(unit)
 	return Bool(UnitExists(unit)) and Bool(UnitCanAttack("player", unit)) and not Bool(UnitIsDead(unit))
 end
 
+---------------------------------------------------------------------------
+-- Enemy casts: what the target, the focus and nearby enemies are casting.
+-- The spell's name comes from the cast event's spell ID or from
+-- UnitCastingInfo, whichever the game shows; hidden values count as
+-- "unknown" and are never compared.
+---------------------------------------------------------------------------
+-- Casts worth an interrupt above all others: heals, and fears / other
+-- crowd control on you.
+local HEALS = {}
+for _, n in ipairs({ "Heal", "Lesser Heal", "Greater Heal", "Flash Heal", "Renew", "Prayer of Healing",
+	"Healing Wave", "Lesser Healing Wave", "Chain Heal", "Healing Touch", "Regrowth", "Rejuvenation",
+	"Holy Light", "Flash of Light", "Dark Mending", "Healing Ward", "Mend", "Heal Brethren" }) do HEALS[n] = true end
+local CONTROL = {}
+for _, n in ipairs({ "Fear", "Howl of Terror", "Psychic Scream", "Intimidating Shout", "Terrify", "Terrifying Screech",
+	"Bellowing Roar", "Death Coil", "Sleep", "Hibernate", "Hex", "Polymorph", "Mind Control", "Seduction",
+	"Entangling Roots", "Banish", "Domination" }) do CONTROL[n] = true end
+-- Fire and Frost spells (for Fire Ward / Frost Ward), by name.
+local function schoolOf(name)
+	local n = name:lower()
+	if n:find("ward") then return nil end
+	if n:find("fire") or n:find("flame") or n:find("scorch") or n:find("pyro") or n:find("immolat")
+		or n:find("incinerat") or n:find("lava") or n:find("searing") or n:find("hellfire") then
+		return "FIRE"
+	end
+	if n:find("frost") or n:find("^ice ") or n:find(" ice ") or n:find("blizzard") or n:find("cone of cold")
+		or n:find("chill") or n:find("freez") or n:find("icicle") then
+		return "FROST"
+	end
+	return nil
+end
+ME.CastSchool = schoolOf
+
+local function has(v) return issecret(v) or v ~= nil end
+local casts = {} -- unit token -> { channel, name, kind, school, noKick, at }
+
+-- What `unit` is casting now (nil when nothing is seen). spellID is the
+-- cast event's, when there is one.
+local function readCast(unit, spellID, channel)
+	local name, noKick, sid
+	local ok, n, _, _, _, _, _, _, ni, id = pcall(UnitCastingInfo, unit)
+	if ok and has(n) then
+		name, noKick, sid, channel = n, ni, id, false
+	elseif rawget(_G, "UnitChannelInfo") then
+		local ok2, cn, _, _, _, _, _, cni, cid = pcall(UnitChannelInfo, unit)
+		if ok2 and has(cn) then name, noKick, sid, channel = cn, cni, cid, true end
+	end
+	if has(name) then S.castInfoSeen = true end
+	if name == nil and spellID == nil then return nil end
+	local info = { channel = channel and true or false, at = now() }
+	if issecret(name) or type(name) ~= "string" then name = nil end
+	if not name then
+		local idv = (spellID ~= nil and not issecret(spellID)) and spellID or ((sid ~= nil and not issecret(sid)) and sid or nil)
+		name = idv and ME.Spells.SpellName(idv) or nil
+	end
+	info.name = name
+	if name then
+		info.kind = (HEALS[name] and "heal") or (CONTROL[name] and "control") or nil
+		info.school = schoolOf(name)
+	end
+	if noKick ~= nil and not issecret(noKick) then info.noKick = noKick and true or false end
+	return info
+end
+
+-- The cast seen on `unit` ("target", "focus", "nameplateN"), or nil.
+function ME.CastInfo(unit) return casts[unit] end
+
+-- Is the unit casting something Counterspell can stop? false when it is
+-- not casting or the cast cannot be interrupted.
+function ME.Kickable(unit)
+	local busy = (unit == "target" and S.targetCasting) or (unit == "focus" and S.focusCasting)
+	if not busy then return false end
+	local c = casts[unit]
+	return not (c and c.noKick == true)
+end
+
+-- A Fire or Frost spell coming at you: from your target, or from an enemy
+-- that has you targeted. Returns "FIRE", "FROST" or nil.
+function ME.IncomingSchool()
+	for unit, c in pairs(casts) do
+		if c.school and now() - c.at < 10 then
+			local onMe
+			if unit == "target" or unit == "focus" then
+				onMe = true
+			else
+				local v = Try(UnitIsUnit, unit .. "target", "player")
+				onMe = issecret(v) or v == true
+			end
+			if onMe then return c.school end
+		end
+	end
+	return nil
+end
+
+---------------------------------------------------------------------------
+-- Creature types (Polymorph works on Beasts, Humanoids and Critters).
+-- Remembered per enemy while readable, since the game may hide it later.
+---------------------------------------------------------------------------
+local TYPE_NAMES = { Beast = true, Humanoid = true, Critter = true, Dragonkin = false, Demon = false,
+	Elemental = false, Giant = false, Undead = false, Mechanical = false, Totem = false,
+	["Not specified"] = false, ["Non-combat Pet"] = true, ["Gas Cloud"] = false }
+local TYPE_IDS = { [1] = true, [7] = true, [8] = true, [12] = true }
+-- Remembered by GUID, and by nameplate token while that plate stays up
+-- (in combat the GUID can be hidden too).
+local sheepableByGUID, sheepableByPlate = {}, {}
+-- true / false, or nil when the game does not say (counts as "allowed").
+function ME.CanSheep(unit)
+	if not Bool(UnitExists(unit)) then return nil end
+	if Bool(UnitIsPlayer(unit)) then return true end
+	local guid = Plain(Try(UnitGUID, unit))
+	local name, id = Try(UnitCreatureType, unit)
+	name, id = Plain(name), Plain(id)
+	local ok
+	if type(name) == "string" and TYPE_NAMES[name] ~= nil then ok = TYPE_NAMES[name]
+	elseif type(id) == "number" and id > 0 then ok = TYPE_IDS[id] or false end
+	local plate = unit:find("^nameplate") and unit or nil
+	if ok ~= nil then
+		if guid then sheepableByGUID[guid] = ok end
+		if plate then sheepableByPlate[plate] = ok end
+	else
+		ok = (guid and sheepableByGUID[guid])
+		if ok == nil and plate then ok = sheepableByPlate[plate] end
+	end
+	return ok
+end
+
+-- Can any enemy in the fight other than your target be polymorphed?
+function ME.SheepableAdd()
+	for i = 1, 40 do
+		local unit = "nameplate" .. i
+		if Bool(UnitExists(unit)) and not Bool(UnitIsUnit(unit, "target")) and Bool(UnitCanAttack("player", unit))
+			and not Bool(UnitIsDead(unit)) and Bool(UnitAffectingCombat(unit)) and ME.CanSheep(unit) ~= false then
+			return true
+		end
+	end
+	return false
+end
+
+---------------------------------------------------------------------------
+-- A humanoid running away at low health ("attempts to run away in fear").
+---------------------------------------------------------------------------
+S.fleeAt = 0
+function ME.TargetFleeing()
+	if not S.hasTarget or now() - S.fleeAt > 10 then return false end
+	if S.fleeGUID then
+		local g = Plain(Try(UnitGUID, "target"))
+		if g and g ~= S.fleeGUID then return false end
+	end
+	return true
+end
+
 local WATCHED = { "MissileBarrage", "Clearcasting", "FingersOfFrost", "HeatingUp" }
 local procState = {}
 
@@ -549,6 +741,18 @@ function State:Refresh(force)
 	S.inCombat = Bool(UnitAffectingCombat("player"))
 	S.hasTarget = hostile("target")
 	S.moving = (Plain(GetUnitSpeed("player"), 0) or 0) > 0
+
+	-- A missed stop event must not leave "casting" on: once the game has
+	-- shown cast info at all, a target that plainly casts nothing is idle.
+	if S.targetCasting and S.castInfoSeen and t - (S.targetCastAt or 0) > 0.5 then
+		local ok1, a = pcall(UnitCastingInfo, "target")
+		local ch = rawget(_G, "UnitChannelInfo")
+		local ok2, b = true, nil
+		if ch then ok2, b = pcall(ch, "target") end
+		if ok1 and ok2 and not has(a) and not has(b) then
+			S.targetCasting, S.targetChanneling, casts.target = false, false, nil
+		end
+	end
 
 	if S.hasTarget then
 		local c = Plain(UnitClassification("target"), "normal")
@@ -617,7 +821,11 @@ local BUFF_MEMORY = {
 	-- Presence of Mind has no duration: it lasts until the next cast-time spell.
 	PresenceOfMind = { "PoM", 600 }, Evocation = { "Evocation", 8 },
 	DampenMagic = { "Dampen", 600 }, AmplifyMagic = { "Amplify", 600 },
+	FireWard = { "FireWard", 30 }, FrostWard = { "FrostWard", 30 },
 }
+-- Frost Armor and Ice Armor chill melee attackers; Mage Armor does not.
+-- They share the "Armor" memory (for the reminder), so this one is apart.
+local CHILL_ARMOR = { FrostArmor = true, IceArmor = true }
 
 ---------------------------------------------------------------------------
 -- Fingers of Frost estimate. In combat the buff is hidden, and the game's
@@ -641,14 +849,16 @@ local function onAuraStart()
 	local t = now()
 	local chilled = (t - S.lastChillAt < 2.5) or S.channeling == "Blizzard"
 	-- Frost Armor chills melee attackers, so being hit counts too.
-	if S.aggro and (ME.Remembered("Armor") or ME.HasBuff("FrostArmor") ~= false) then chilled = true end
+	if S.aggro and (ME.Remembered("ChillArmor") or ME.HasBuff("FrostArmor") == true or ME.HasBuff("IceArmor") == true) then
+		chilled = true
+	end
 	if chilled and t - S.lastOwnBuffAt > 1.0 then
 		S.fofCharges, S.fofExpire = 2, t + 15
 		seen.fofGuesses = seen.fofGuesses + 1
 	end
 end
 
-local function onPlayerCast(key)
+local function onPlayerCast(key, spellID)
 	local t = now()
 	S.lastCast, S.lastCastTime = key, t
 	if CHILL[key] then S.lastChillAt = t end
@@ -665,13 +875,16 @@ local function onPlayerCast(key)
 
 	local b = BUFF_MEMORY[key]
 	if b then ME.Remember(b[1], b[2]) end
+	if CHILL_ARMOR[key] then ME.Remember("ChillArmor", 1800) elseif key == "MageArmor" then ME.Forget("ChillArmor") end
 	-- Dampen and Amplify Magic replace each other.
 	if key == "DampenMagic" then ME.Forget("Amplify") elseif key == "AmplifyMagic" then ME.Forget("Dampen") end
 
 	if key:find("^Polymorph") then
-		local id = ME.Spell(key)
+		-- The rank actually cast decides the duration (a low rank from the
+		-- action bar lasts less than the top one).
+		local id = (type(spellID) == "number" and SHEEP_SECONDS[spellID]) and spellID or ME.Spell(key)
 		startSheep((id and SHEEP_SECONDS[id]) or 50)
-	elseif SINGLE_TARGET[key] and S.sheepUnit and S.sheepDur > 0 then
+	elseif SINGLE_TARGET[key] and S.sheepUnit and ME.SheepRemaining() > 0 then
 		-- Any damage breaks Polymorph. What counts is the target when the cast
 		-- began (you may have tabbed away mid-cast); instants use the target now.
 		local onSheep
@@ -686,8 +899,10 @@ local function onPlayerCast(key)
 	if key == "FrostNova" then
 		-- Frost Nova reaches about 10 yards; a target further away is not frozen.
 		-- Arctic Reach widens it (~12 yd): use the 11 yd check instead of 10 yd.
-		local reach = ME.TalentRank(16757, 0) > 0 and 2 or 3
-		local near = S.hasTarget and Plain(Try(CheckInteractDistance, "target", reach))
+		-- (Range checks that are blocked on enemies in combat are skipped.)
+		local reach = ME.TalentRank(16757, 0) > 0 and 12 or 10
+		local near
+		if S.hasTarget and ME.Range and ME.Range.Close then near = ME.Range:Close("target", reach) end
 		if near == nil and S.hasTarget then near = S.aggro end
 		if near then
 			-- Damage can break the root, so allow a single shatter spell.
@@ -739,15 +954,42 @@ function State:OnLogin()
 	end)
 	ME:On("PLAYER_REGEN_ENABLED", function()
 		S.inCombat = false
-		S.targetCasting, S.focusCasting = false, false
+		S.targetCasting, S.focusCasting, S.targetChanneling, S.focusChanneling = false, false, false, false
+		wipe(casts)
+		-- Nothing of this fight's sheep tracking may leak into the next one.
+		-- A sheep still followed on a live plate keeps its timer (it can
+		-- outlast the fight); anything else is ended.
+		if S.sheepDur > 0 and (ME.SheepRemaining() <= 0 or not sheepAlive(S.sheepUnit)) then endSheep(false) end
+		S.sheepBrokeAt, S.castOnSheep, S.castStartKey = 0, false, nil
 		ME:Fire("COMBAT", false)
 	end)
 
+	-- Starts (or restarts) tracking `unit`'s cast from what the game shows now.
+	local function noteCast(unit, spellID, channel)
+		local info = readCast(unit, spellID, channel)
+		if not info then
+			casts[unit] = nil
+			return false, false
+		end
+		casts[unit] = info
+		return true, info.channel
+	end
+
 	ME:On("PLAYER_TARGET_CHANGED", function()
-		S.targetCasting, S.targetIsCaster = false, false
+		S.targetIsCaster = false
 		S.scorchStacks, S.wcStacks, S.frozenHits = 0, 0, 0
+		-- The new target may already be casting or channelling.
+		local busy, chan = noteCast("target")
+		S.targetCasting, S.targetChanneling = busy, chan
+		S.targetCastAt = now()
+		if busy then S.targetIsCaster = true end
+		if Bool(UnitExists("target")) then ME.CanSheep("target") end
 		State:Refresh(true)
 		ME:Fire("TARGET")
+	end)
+	ME:On("PLAYER_FOCUS_CHANGED", function()
+		local busy, chan = noteCast("focus")
+		S.focusCasting, S.focusChanneling = busy, chan
 	end)
 
 	ME:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
@@ -755,7 +997,7 @@ function State:OnLogin()
 			local key = ME.KeyForSpell(spellID)
 			seen.casts = seen.casts + 1
 			if key then
-				onPlayerCast(key)
+				onPlayerCast(key, (not issecret(spellID)) and spellID or nil)
 			elseif not issecret(spellID) then
 				-- Casts the addon has no entry for (shown by /mage diag).
 				local name = ME.Spells.SpellName(spellID) or "?"
@@ -763,14 +1005,20 @@ function State:OnLogin()
 				S.lastOwnBuffAt = now() -- a potion or racial may have given a buff
 			end
 			if not S.channeling then S.casting = nil end
-		elseif unit == "target" then
-			S.targetCasting = false
+			return
+		end
+		-- A channel also reports "succeeded" as it starts: it keeps going
+		-- until its channel-stop event.
+		if unit == "target" then
+			if not S.targetChanneling then S.targetCasting = false casts.target = nil end
 		elseif unit == "focus" then
-			S.focusCasting = false
+			if not S.focusChanneling then S.focusCasting = false casts.focus = nil end
+		elseif unit and casts[unit] and not casts[unit].channel then
+			casts[unit] = nil
 		end
 	end)
 	ME:On("UNIT_SPELLCAST_START", function(unit, _, spellID)
-		if unit == S.sheepUnit and unit ~= nil then
+		if unit == S.sheepUnit and unit ~= nil and ME.SheepRemaining() > 0 then
 			endSheep(true, "it started casting")
 		end
 		if unit == "player" then
@@ -779,13 +1027,45 @@ function State:OnLogin()
 			S.castStartKey, S.castStartAt = S.casting, now()
 			S.castOnSheep = S.sheepUnit ~= nil and Bool(UnitIsUnit("target", S.sheepUnit))
 			S.castTargetPlate = (S.casting:find("^Polymorph")) and nameplateFor("target") or nil
-		elseif unit == "target" then
-			S.targetCasting = true
+			return
+		end
+		if type(unit) ~= "string" then return end
+		casts[unit] = readCast(unit, spellID, false) or { channel = false, at = now() }
+		if unit == "target" then
+			S.targetCasting, S.targetChanneling, S.targetCastAt = true, false, now()
 			S.targetIsCaster = true
 			seen.targetCasts = seen.targetCasts + 1
 		elseif unit == "focus" then
-			S.focusCasting = true
+			S.focusCasting, S.focusChanneling = true, false
 			seen.focusCasts = seen.focusCasts + 1
+		end
+	end)
+	-- Some casts become (un)interruptible part way through.
+	ME:On("UNIT_SPELLCAST_NOT_INTERRUPTIBLE", function(unit)
+		if unit and casts[unit] then casts[unit].noKick = true end
+	end)
+	ME:On("UNIT_SPELLCAST_INTERRUPTIBLE", function(unit)
+		if unit and casts[unit] then casts[unit].noKick = false end
+	end)
+	-- "<Name> attempts to run away in fear!": a humanoid fleeing at low
+	-- health. Matched to your target by GUID or name where readable.
+	ME:On("CHAT_MSG_MONSTER_EMOTE", function(text, sender, ...)
+		text = Plain(text)
+		if type(text) ~= "string" or not (text:find("run away in fear") or text:find("flee")) then return end
+		if not S.hasTarget then return end
+		local guid = Plain((select(10, ...)))
+		sender = Plain(sender)
+		local tg = Plain(Try(UnitGUID, "target"))
+		local tn = Plain((Try(UnitName, "target")))
+		local match = true
+		if type(guid) == "string" and guid ~= "" and tg then
+			match = guid == tg
+		elseif type(sender) == "string" and sender ~= "" and type(tn) == "string" then
+			match = sender == tn
+		end
+		if match then
+			S.fleeAt, S.fleeGUID = now(), tg
+			ME:Fire("TARGET_FLEEING")
 		end
 	end)
 	-- Out of combat buffs are readable: carry them into the next fight (where
@@ -802,6 +1082,18 @@ function State:OnLogin()
 			elseif has == false then
 				ME.Forget(mem)
 			end
+		end
+		-- Frost / Ice Armor (they chill attackers, which feeds the Fingers of
+		-- Frost estimate in combat).
+		local fa, faAura = ME.HasBuff("FrostArmor")
+		local ia, iaAura = ME.HasBuff("IceArmor")
+		if fa == true or ia == true then
+			local aura = (fa == true) and faAura or iaAura
+			local left = aura and Plain(aura.expirationTime)
+			left = (left and left > 0) and (left - now()) or 1800
+			ME.Remember("ChillArmor", math.max(1, left))
+		elseif fa == false and ia == false then
+			ME.Forget("ChillArmor")
 		end
 	end
 	C_Timer.NewTicker(2, syncBuffs)
@@ -820,7 +1112,6 @@ function State:OnLogin()
 			end
 		end
 	end)
-	ME:On("PLAYER_FOCUS_CHANGED", function() S.focusCasting = false end)
 	-- "A buff started on you" (floating combat text; the name is hidden).
 	ME:On("COMBAT_TEXT_UPDATE", function(kind)
 		if kind == "SPELL_AURA_START" then onAuraStart() end
@@ -828,12 +1119,15 @@ function State:OnLogin()
 	-- The sheep's nameplate went away: it died, is out of sight, or the game
 	-- is re-creating the plate for the sheep model. Wait a moment for it.
 	ME:On("NAME_PLATE_UNIT_REMOVED", function(unit)
+		if unit ~= nil then casts[unit], sheepableByPlate[unit] = nil, nil end
 		if unit ~= nil and unit == S.sheepUnit and S.sheepDur > 0 then
 			S.sheepUnit, S.sheepLostAt = nil, now()
 			S.sheepSignal, S.sheepCalibrateAt, S.sheepTargetSince = nil, now() + 1, nil
 		end
 	end)
 	ME:On("NAME_PLATE_UNIT_ADDED", function(unit)
+		-- Note its creature type while the game still shows it.
+		if unit then sheepableByPlate[unit] = nil ME.CanSheep(unit) end
 		if not (S.sheepLostAt and unit) or S.sheepDur == 0 then return end
 		local guid = Plain(ME.Try(UnitGUID, unit))
 		local same
@@ -854,25 +1148,48 @@ function State:OnLogin()
 			S.casting = S.channeling
 			S.castStartKey, S.castStartAt = S.channeling, now()
 			S.castOnSheep = S.sheepUnit ~= nil and Bool(UnitIsUnit("target", S.sheepUnit))
-		elseif unit == "target" then
-			S.targetCasting = true
+			return
+		end
+		if type(unit) ~= "string" then return end
+		casts[unit] = readCast(unit, spellID, true) or { channel = true, at = now() }
+		casts[unit].channel = true
+		if unit == "target" then
+			S.targetCasting, S.targetChanneling, S.targetCastAt = true, true, now()
+			S.targetIsCaster = true
+			seen.targetCasts = seen.targetCasts + 1
 		elseif unit == "focus" then
-			S.focusCasting = true
+			S.focusCasting, S.focusChanneling = true, true
+			seen.focusCasts = seen.focusCasts + 1
 		end
 	end)
+	-- A cast ended. Stop / failed / interrupted belong to a normal cast, so a
+	-- channel running on that unit is left alone; the channel's own stop
+	-- event ends it.
 	local function stop(unit)
 		if unit == "player" then
 			S.casting, S.channeling = nil, nil
 		elseif unit == "target" then
-			S.targetCasting = false
+			if not S.targetChanneling then S.targetCasting = false casts.target = nil end
 		elseif unit == "focus" then
-			S.focusCasting = false
+			if not S.focusChanneling then S.focusCasting = false casts.focus = nil end
+		elseif unit and casts[unit] and not casts[unit].channel then
+			casts[unit] = nil
 		end
 	end
-	for _, e in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
-		"UNIT_SPELLCAST_CHANNEL_STOP" }) do
+	for _, e in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
 		ME:On(e, stop)
 	end
+	ME:On("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
+		if unit == "player" then
+			S.casting, S.channeling = nil, nil
+		elseif unit == "target" then
+			S.targetCasting, S.targetChanneling, casts.target = false, false, nil
+		elseif unit == "focus" then
+			S.focusCasting, S.focusChanneling, casts.focus = false, false, nil
+		elseif unit then
+			casts[unit] = nil
+		end
+	end)
 
 	-- Proc glows: Blizzard tells the UI which button to light up; that event
 	-- carries a plain spell ID and is the most reliable proc signal in combat.
@@ -898,7 +1215,14 @@ function State:OnLogin()
 	end)
 
 	-- Baselines for the cost / cast-time readings change with level and rank.
-	ME:Listen("SPELLS_UPDATED", function() abBase, pyroBase = nil, 0 end)
+	-- Reset only when the resolved spell (its rank) changes: SPELLS_UPDATED
+	-- also fires mid-fight, and a reset then would misread the stacks.
+	local abID, pyroID = ME.Spell("ArcaneBlast"), ME.Spell("Pyroblast")
+	ME:Listen("SPELLS_UPDATED", function()
+		local a, p = ME.Spell("ArcaneBlast"), ME.Spell("Pyroblast")
+		if a ~= abID then abBase, abID = nil, a end
+		if p ~= pyroID then pyroBase, pyroID = 0, p end
+	end)
 
 	self:Refresh(true)
 	-- Keep state (and proc banners) current even when the HUD is hidden.

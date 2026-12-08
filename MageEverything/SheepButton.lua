@@ -265,3 +265,143 @@ function Sheep:ApplySettings()
 	writeMacros()
 	routeKeys()
 end
+
+---------------------------------------------------------------------------
+-- Clickable Counterspell: interrupts your focus if it is a live enemy,
+-- otherwise your target, without changing targets. Built like the sheep
+-- button: a secure button whose attributes, position and shown state only
+-- change out of combat; in a fight only its alpha and children change.
+-- It lights up when your target or focus casts something Counterspell can
+-- stop. Off with "Counterspell button" (hud.csButton).
+---------------------------------------------------------------------------
+local Kick = ME:NewModule("CounterspellButton")
+_G["BINDING_NAME_CLICK MageEverythingCounterspell:LeftButton"] = "Counterspell (focus, or target)"
+
+local kick
+
+local function kickOn()
+	return ME.db.hud.csButton ~= false and ME.Known("Counterspell")
+end
+
+local function writeKickMacro()
+	if InCombatLockdown() or not kick then return end
+	local cs = ME.SpellLabel("Counterspell")
+	kick:SetAttribute("useOnKeyDown", false)
+	kick:SetAttribute("type", "macro")
+	kick:SetAttribute("macrotext", table.concat({
+		"/cast [@focus,harm,nodead] " .. cs,
+		"/stopmacro [@focus,harm,nodead]",
+		"/cast [harm,nodead] " .. cs,
+	}, "\n"))
+end
+
+local function buildKick()
+	kick = CreateFrame("Button", "MageEverythingCounterspell", UIParent, "SecureActionButtonTemplate")
+	kick:SetSize(SIZE, SIZE)
+	ME.SecureClicks(kick)
+	ME:MakeMovable(kick, "counterspell", "Counterspell", "CENTER", -276, -150)
+	-- Left of the sheep button, level with the main icon, until dragged.
+	ME:Dock(kick, "RIGHT", function() return rawget(_G, "MageEverythingHUD") end, "TOPLEFT", -50, -110)
+	local bg = kick:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", -1, 1)
+	bg:SetPoint("BOTTOMRIGHT", 1, -1)
+	bg:SetColorTexture(0, 0, 0, 0.9)
+	kick.tex = kick:CreateTexture(nil, "ARTWORK")
+	kick.tex:SetAllPoints()
+	kick.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	kick.border = FX.Border(kick, 1, 0.4, 0.6, 1, 1)
+	kick.cd = CreateFrame("Cooldown", nil, kick, "CooldownFrameTemplate")
+	kick.cd:SetAllPoints()
+	kick.cd:SetDrawEdge(false)
+	local top = CreateFrame("Frame", nil, kick)
+	top:SetAllPoints()
+	top:SetFrameLevel(kick.cd:GetFrameLevel() + 2)
+	kick.key = top:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray")
+	kick.key:SetPoint("TOPRIGHT", -1, -2)
+	kick.label = top:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	kick.label:SetPoint("BOTTOM", kick, "TOP", 0, 3)
+	kick.pulse = FX.Pulse(kick, 0.4, 0.7, 1)
+	local hl = kick:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetColorTexture(1, 1, 1, 0.15)
+	kick:SetScript("OnEnter", function(self)
+		if self:GetAlpha() < 0.05 then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(ME.SpellLabel("Counterspell"))
+		GameTooltip:AddLine("Click: interrupt your focus if it is an enemy, otherwise your target. Your target stays the same.", 1, 1, 1, true)
+		GameTooltip:AddLine("Lights up when your target or focus casts something you can interrupt.", 0.7, 0.7, 0.7, true)
+		GameTooltip:Show()
+	end)
+	kick:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	kick:SetAlpha(0)
+	kick:Hide()
+end
+
+-- Who a click would interrupt, and is that unit casting something stoppable?
+local function kickWanted()
+	local focusOK = ME.Bool(UnitExists("focus")) and ME.Bool(UnitCanAttack("player", "focus"))
+		and not ME.Bool(UnitIsDead("focus"))
+	if focusOK then return ME.Kickable("focus"), "focus" end
+	return S.hasTarget and ME.Kickable("target"), "target"
+end
+
+local function renderKick()
+	if not kick then return end
+	if not kickOn() then kick:SetAlpha(0) return end
+	if ME.demo or not S.inCombat then
+		-- Shown out of combat only while frames are unlocked or in the demo.
+		kick:SetAlpha(kick:IsShown() and 1 or 0)
+		kick.label:SetText("Kick")
+		kick.pulse:Stop()
+	else
+		local want, who = kickWanted()
+		if want then
+			kick:SetAlpha(1)
+			kick.label:SetText("|cff66ccffKick " .. who .. "|r")
+			kick.border:SetColor(0.4, 0.8, 1, 1)
+			if not kick.pulse:IsPlaying() then kick.pulse:Play() end
+		else
+			-- Faint while idle: still visible, so no clickable spot is hidden.
+			kick:SetAlpha(0.3)
+			kick.label:SetText("")
+			kick.border:SetColor(0.3, 0.3, 0.3, 1)
+			kick.pulse:Stop()
+		end
+	end
+	FX.SetSpellCooldown(kick, ME.Spell("Counterspell"), true)
+	kick.key:SetText(bindingText("CLICK MageEverythingCounterspell:LeftButton") or "")
+end
+
+local function syncKickShown()
+	if InCombatLockdown() or not kick then return end
+	local want = kickOn() and (ME.demo or not ME.db.locked)
+	kick:SetShown(want and true or false)
+end
+
+function Kick:OnLogin()
+	buildKick()
+	kick.tex:SetTexture(ME.SpellIcon("Counterspell"))
+	writeKickMacro()
+	ME:On("PLAYER_REGEN_DISABLED", function()
+		-- The last moment a secure button may be shown before the fight.
+		if kickOn() then kick:Show() end
+	end)
+	ME:On("PLAYER_REGEN_ENABLED", function()
+		writeKickMacro()
+		syncKickShown()
+	end)
+	ME:Listen("SPELLS_UPDATED", function()
+		kick.tex:SetTexture(ME.SpellIcon("Counterspell"))
+		writeKickMacro()
+		syncKickShown()
+	end)
+	ME:Listen("LOCK_CHANGED", syncKickShown)
+	ME:Listen("DEMO", syncKickShown)
+	C_Timer.NewTicker(0.2, function() ME.Call("counterspell button", renderKick) end)
+	syncKickShown()
+end
+
+function Kick:ApplySettings()
+	writeKickMacro()
+	syncKickShown()
+end
