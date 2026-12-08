@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.37.0"] = {
+		"New Add-ons tab in Options (/mage addons): the add-ons that power parts of Mage Everything, grouped by what they help with, with a green tick for each one you have, yellow when it is installed but turned off, and grey when it is missing. Copy missing list gives you their names to look up.",
+	},
 	["1.36.0"] = {
 		"A big review release: about 50 fixes and new features across the whole add-on. Mage Everything now goes first wherever another add-on does the same job; pick the other add-on per job in Options > Chores > When another add-on does the same thing.",
 		"Fights: no more false 'sheep broke' alerts, Counterspell works on channelled spells (and skips ones it can't stop or can't reach; heals and fears first), Evocation and the mana gem only when your main spell is out of reach, and no Cone of Cold suggestions from range. New: a Counterspell button for your focus, mana gem as soon as its mana is missing, Fire / Frost Ward against incoming spells, a cue when a humanoid flees, Polymorph only on what it can hit, and Clearcasting spent in Fire and Frost builds.",

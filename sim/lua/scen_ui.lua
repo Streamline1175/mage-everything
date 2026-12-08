@@ -418,3 +418,65 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 		e.wait(0.3)
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "uiaddons", name = "Add-ons tab: recommended add-ons and which you have", group = "Setup",
+	desc = "The Add-ons tab lists the add-ons that power parts of Mage Everything, grouped by what they help with, with a green tick for each one installed and on, yellow for installed but turned off, and grey for not installed. /mage addons opens it; Copy missing list names the ones you lack.",
+	zone = TARREN,
+	script = function(e)
+		local ME = SIMAPI.ns
+		local P = ME.Providers
+		-- Installed: Auctionator (a coloured title), Questie, GatherMate2 on;
+		-- its data loads when needed; Pawn turned off; DBM by its folder name.
+		W.addons.Auctionator = true
+		W.addonTitles.Auctionator = "|cff00ccffAuctionator|r"
+		W.addons.Questie = true
+		W.addons.GatherMate2 = true
+		W.addons["DBM-Core"] = true
+		W.addonTitles["DBM-Core"] = "|cffffe00a<|r|cffff7d0aDBM|r|cffffe00a>|r |cff69ccf0Core|r"
+		W.addonsInstalled.GatherMate2_Data = "demand"
+		W.addonsInstalled.Pawn = "off"
+		local groups, found, total = P:Recommended()
+		local by = {}
+		for _, g in ipairs(groups) do
+			by[g.group] = g
+			for _, x in ipairs(g.list) do by[x.name] = x.state end
+		end
+		e.expect(by.Auctionator == "on", "Auctionator found by its coloured title: " .. tostring(by.Auctionator))
+		e.expect(by.Questie == "on" and by.GatherMate2 == "on", "Questie and GatherMate2 are on")
+		e.expect(by.GatherMate2_Data == "demand", "GatherMate2_Data loads when needed: " .. tostring(by.GatherMate2_Data))
+		e.expect(by.Pawn == "off", "Pawn is installed but turned off: " .. tostring(by.Pawn))
+		e.expect(by["Deadly Boss Mods"] == "on", "Deadly Boss Mods found by its folder DBM-Core")
+		e.expect(by.TomTom == "missing" and by.Syndicator == "missing", "TomTom and Syndicator are not installed")
+		e.expect(by["Auction prices"].have == 2, "Auctionator and the TradeSkillMaster the sim has cover the auction prices group")
+		e.expect(found == 5 and total >= 12, ("You have 5 of the recommended ones (%s of %s)"):format(tostring(found), tostring(total)))
+		local miss = P:MissingText()
+		e.expect(miss:find("TomTom", 1, true) and miss:find("Syndicator", 1, true), "The missing list names TomTom and Syndicator")
+		e.expect(not miss:find("Auctionator", 1, true) and not miss:find("TradeSkillMaster", 1, true), "...and leaves out the covered auction prices group")
+		e.expect(not miss:find("Pawn", 1, true), "...and Pawn, which is installed (only turned off)")
+		-- /mage addons opens the tab.
+		SlashCmdList.MAGEEVERYTHING("addons")
+		e.wait(0.5)
+		local O = ME.Options
+		local i, t = findTab(O, "Add-ons")
+		e.expect(i ~= nil, "There is an Add-ons tab")
+		local w
+		for _, x in ipairs(t and t.widgets or {}) do if x.summary then w = x end end
+		e.expect(w and w:IsVisible(), "/mage addons opens the options on the Add-ons tab")
+		e.expect(w and w.summary:GetText():find("5", 1, true) ~= nil, "The tab says how many you have: " .. tostring(w and w.summary:GetText()))
+		local shown = {}
+		for _, r in ipairs(w and w.lines or {}) do if r:IsShown() then shown[r.name:GetText()] = r end end
+		local a, tt = shown.Auctionator, shown.TomTom
+		e.expect(a and a.icon:GetTexture():find("Ready", 1, true) and a.state:GetText():find("Installed", 1, true), "Auctionator has a green tick")
+		e.expect(tt and tt.icon:GetTexture():find("NotReady", 1, true) and tt.state:GetText():find("Not installed", 1, true), "TomTom is marked not installed")
+		local pw = shown.Pawn
+		e.expect(pw and pw.icon:GetTexture():find("Waiting", 1, true) and pw.state:GetText():find("turned off", 1, true), "Pawn is marked installed but turned off")
+		-- Nothing on the tab sits on top of anything else.
+		local probs = {}
+		for _, p in ipairs((layoutProblems(w))) do if not p:find("^outside") then probs[#probs + 1] = p end end
+		e.expect(#probs == 0, "No text sits on other text or a button: " .. table.concat(probs, "; "))
+		-- The tab has no settings, so Reset this tab only says so.
+		O:ConfirmResetTab()
+		e.wait(0.2)
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })

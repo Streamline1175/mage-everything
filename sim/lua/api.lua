@@ -1002,11 +1002,39 @@ A["C_NamePlate.GetNamePlateEnemySize"] = function() return 110, 45 end
 
 -- Add-on management.
 W.addons = { MageEverything = true, Blizzard_Settings = true }
-A["C_AddOns.IsAddOnLoaded"] = function(n) return W.addons[n] or false, W.addons[n] or false end
+-- Installed but not loaded: { [folder] = "off" (turned off) | "demand" (loads when needed) }.
+W.addonsInstalled = {}
+-- Titles for the add-on list (folder name otherwise).
+W.addonTitles = { MageEverything = "Mage Everything" }
+-- The AddOns list in a fixed order: Mage Everything first, then by folder.
+local function addonRows()
+	local rows, seen = { "MageEverything" }, { MageEverything = true, Blizzard_Settings = true }
+	local rest = {}
+	for n, v in pairs(W.addons) do if v and not seen[n] then seen[n] = true rest[#rest + 1] = n end end
+	for n in pairs(W.addonsInstalled or {}) do if not seen[n] then seen[n] = true rest[#rest + 1] = n end end
+	table.sort(rest)
+	for _, n in ipairs(rest) do rows[#rows + 1] = n end
+	return rows
+end
+local function addonName(i)
+	if type(i) == "number" then return addonRows()[i] end
+	return i
+end
+A["C_AddOns.IsAddOnLoaded"] = function(i) local n = addonName(i) local v = n and W.addons[n] or false return v, v end
 A["C_AddOns.GetAddOnMetadata"] = function(n, k) if n == "MageEverything" then return ({ Version = SIMADDON_VERSION or "dev", Title = "Mage Everything" })[k] end end
 A["C_AddOns.LoadAddOn"] = function(n) return W.addons[n] or false, W.addons[n] and nil or "MISSING" end
-A["C_AddOns.GetNumAddOns"] = function() return 1 end
-A["C_AddOns.GetAddOnInfo"] = function(i) if i == 1 or i == "MageEverything" then return "MageEverything", "Mage Everything", "", true, "INSECURE", false end end
+A["C_AddOns.GetNumAddOns"] = function() return #addonRows() end
+A["C_AddOns.GetAddOnInfo"] = function(i)
+	local n = addonName(i)
+	if not n then return nil end
+	local title = W.addonTitles[n] or n
+	if W.addons[n] then return n, title, "", true, "INSECURE", false end
+	local st = (W.addonsInstalled or {})[n]
+	if st == "demand" then return n, title, "", true, "DEMAND_LOADED", false end
+	if st == "off" then return n, title, "", false, "DISABLED", false end
+	return n, nil, nil, false, "MISSING", false
+end
+A["C_AddOns.IsAddOnLoadOnDemand"] = function(i) local n = addonName(i) return n ~= nil and (W.addonsInstalled or {})[n] == "demand" end
 A["C_AddOns.DoesAddOnExist"] = function(n) return W.addons[n] ~= nil end
 A["C_AddOns.EnableAddOn"] = function() end
 A.IsAddOnLoaded = A["C_AddOns.IsAddOnLoaded"]

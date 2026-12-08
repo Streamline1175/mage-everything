@@ -406,6 +406,11 @@ local function define()
 	head("When another add-on does the same thing")
 	custom("Add-ons doing the same job", function(parent, row) return Options.OverlapsWidget(parent, row) end)
 
+	tab("Add-ons")
+	cur.noReset = true
+	head("Recommended add-ons")
+	custom("Recommended add-ons installed", function(parent, row) return Options.AddonsWidget(parent, row) end)
+
 	-- Shortcuts on the tabs they belong to.
 	local function at(name) for _, t in ipairs(tabs) do if t.name == name then cur = t end end end
 	at("HUD")
@@ -758,6 +763,151 @@ function Options.OverlapsWidget(parent)
 	return f
 end
 
+-- The Add-ons tab: recommended add-ons by what they help with, each with a
+-- mark for whether you have it (green tick: on; yellow: installed but
+-- turned off; grey: not installed).
+local MARK = {
+	on = { "Interface\\RaidFrame\\ReadyCheck-Ready", "|cff55ff55Installed|r", 1 },
+	demand = { "Interface\\RaidFrame\\ReadyCheck-Ready", "|cff55ff55Installed|r |cff888888(loads when needed)|r", 1 },
+	off = { "Interface\\RaidFrame\\ReadyCheck-Waiting", "|cffffcc33Installed, turned off|r", 1 },
+	missing = { "Interface\\RaidFrame\\ReadyCheck-NotReady", "|cff888888Not installed|r", 0.35 },
+}
+function Options.AddonsWidget(parent)
+	local f = CreateFrame("Frame", nil, parent)
+	local width = COLW * 2 + GAPX
+	f:SetSize(width, 60)
+	f.h, f.last, f.lines, f.heads = 60, true, {}, {}
+	f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	FX.Font(f.summary, 13)
+	f.summary:SetJustifyH("LEFT")
+	f.summary:SetPoint("TOPLEFT", 2, -2)
+	f.summary:SetWidth(width - 130)
+	f.copy = plainButton(f, "Copy missing list", 120, 20)
+	f.copy:SetPoint("TOPRIGHT", -2, 0)
+	f.copy:SetScript("OnClick", function()
+		local P = ME.Providers
+		Options:ShowCopy(P and ME.Try(P.MissingText, P) or "")
+	end)
+	tipFor(f.copy, "Copy missing list", "The names of the recommended add-ons you do not have, in a box to copy, to look up on your add-on site or manager.")
+	f.key = smallText(f, "GameFontDisableSmall")
+	f.key:SetPoint("TOPLEFT", 2, -20)
+	f.key:SetWidth(width - 4)
+	f.key:SetWordWrap(true)
+	f.foot = smallText(f, "GameFontDisableSmall")
+	f.foot:SetWidth(width - 4)
+	f.foot:SetWordWrap(true)
+	f.key:SetText("Green: installed and on. Yellow: installed but turned off (turn it on in the AddOns list at character select). Grey: not installed. None of these is needed; each adds data to the parts named.")
+	local function head(i)
+		local h = f.heads[i]
+		if h then return h end
+		h = CreateFrame("Frame", nil, f)
+		h:SetSize(width, 34)
+		h.title = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		FX.Font(h.title, 12)
+		h.title:SetPoint("TOPLEFT", 2, 0)
+		h.title:SetJustifyH("LEFT")
+		h.title:SetWidth(width - 4)
+		h.title:SetWordWrap(false)
+		h.why = smallText(h, "GameFontDisableSmall")
+		h.why:SetPoint("TOPLEFT", h.title, "BOTTOMLEFT", 0, -2)
+		h.why:SetWidth(width - 4)
+		h.why:SetWordWrap(true)
+		h.line = h:CreateTexture(nil, "ARTWORK")
+		h.line:SetColorTexture(1, 1, 1, 0.08)
+		h.line:SetHeight(1)
+		h.line:SetPoint("TOPLEFT", 0, 4)
+		h.line:SetPoint("TOPRIGHT", 0, 4)
+		f.heads[i] = h
+		return h
+	end
+	-- One add-on: tick, name and status on the first line, what it adds under it.
+	local SW = 190 -- status column
+	local function line(i)
+		local r = f.lines[i]
+		if r then return r end
+		r = CreateFrame("Frame", nil, f)
+		r:SetSize(width, 32)
+		r.icon = r:CreateTexture(nil, "ARTWORK")
+		r.icon:SetSize(16, 16)
+		r.icon:SetPoint("TOPLEFT", 6, -1)
+		r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		FX.Font(r.name, 12)
+		r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 6, -1)
+		r.name:SetWidth(width - 28 - SW - 8)
+		r.name:SetJustifyH("LEFT")
+		r.name:SetWordWrap(false)
+		r.state = smallText(r)
+		r.state:SetPoint("TOPRIGHT", -4, -3)
+		r.state:SetWidth(SW)
+		r.state:SetJustifyH("RIGHT")
+		r.powers = smallText(r, "GameFontDisableSmall")
+		r.powers:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+		r.powers:SetWidth(width - 28 - 8)
+		r.powers:SetWordWrap(true)
+		r:EnableMouse(true)
+		f.lines[i] = r
+		return r
+	end
+	function f:Refresh()
+		local P = ME.Providers
+		local groups, found, total = nil, 0, 0
+		if P and P.Recommended then groups, found, total = ME.Try(P.Recommended, P) end
+		if type(groups) ~= "table" then groups, found, total = {}, 0, 0 end
+		self.summary:SetText(("You have |cff55ff55%d|r of the %d recommended add-ons."):format(found or 0, total or 0))
+		local y, li = 20 + math.max(12, self.key:GetStringHeight() or 12) + 12, 0
+		for gi, g in ipairs(groups) do
+			local h = head(gi)
+			h:ClearAllPoints()
+			h:SetPoint("TOPLEFT", 0, -y)
+			local tag = g.any and (g.have > 0 and "  |TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t |cff55ff55covered|r" or "  |cff888888(any one)|r") or ""
+			if g.top then tag = tag .. "  |cff69ccf0recommended|r" end
+			h.title:SetText(tostring(g.group) .. tag)
+			h.why:SetText(tostring(g.why or ""))
+			local hh = 16 + math.max(11, h.why:GetStringHeight() or 11) + 4
+			h:SetHeight(hh)
+			h:Show()
+			y = y + hh
+			for _, e in ipairs(g.list) do
+				li = li + 1
+				local r = line(li)
+				r:ClearAllPoints()
+				r:SetPoint("TOPLEFT", 0, -y)
+				local m = MARK[e.state] or MARK.missing
+				r.icon:SetTexture(m[1])
+				r.icon:SetAlpha(m[3])
+				r.icon:SetDesaturated(e.state == "missing")
+				r.name:SetText(tostring(e.name))
+				r.name:SetAlpha(e.state == "missing" and 0.6 or 1)
+				r.powers:SetText("Adds " .. tostring(e.powers or ""))
+				r.state:SetText(m[2])
+				tipFor(r, tostring(e.name), ("Adds: %s.\n\n%s"):format(tostring(e.powers or ""),
+					e.state == "missing" and "Not installed. Mage Everything works without it." or
+					e.state == "off" and "Installed but turned off: tick it in the AddOns list at character select." or
+					"Installed; Mage Everything reads it."))
+				local rh = 18 + math.max(11, r.powers:GetStringHeight() or 11) + 5
+				r:SetHeight(rh)
+				r:Show()
+				y = y + rh
+			end
+			y = y + 10
+		end
+		for i = #groups + 1, #self.heads do self.heads[i]:Hide() end
+		for i = li + 1, #self.lines do self.lines[i]:Hide() end
+		-- Jobs another add-on also does are chosen on the Chores tab.
+		local n = 0
+		local P2 = ME.Providers
+		local ov = P2 and P2.Overlaps and ME.Try(P2.Overlaps, P2)
+		if type(ov) == "table" then n = #ov end
+		self.foot:ClearAllPoints()
+		self.foot:SetPoint("TOPLEFT", 2, -y)
+		self.foot:SetText(n > 0 and ("%d job%s %s also done by another add-on you have; Mage Everything does them unless you pick the other one on the Chores tab (When another add-on does the same thing)."):format(n, n == 1 and "" or "s", n == 1 and "is" or "are")
+			or "None of your other add-ons does a job Mage Everything also does, so there is nothing to choose (Chores tab).")
+		y = y + math.max(12, self.foot:GetStringHeight() or 12) + 6
+		grow(self, y)
+	end
+	return f
+end
+
 -- The Profiles tab: switch, create, copy, delete, export and import.
 function Options.ProfilesWidget(parent)
 	local P = ME.Profiles
@@ -937,6 +1087,7 @@ local TAB_ICON = {
 	["Loot & gear"] = "Interface\\Icons\\INV_Misc_Coin_01", ["Gathering"] = "Interface\\Icons\\INV_Misc_Flower_02",
 	["Group"] = "Interface\\Icons\\INV_Misc_GroupLooking", ["Chores"] = "Interface\\Icons\\INV_Misc_Bag_08",
 	["Profiles"] = "Interface\\Icons\\INV_Misc_Note_02",
+	["Add-ons"] = "Interface\\Icons\\INV_Misc_Gear_01",
 }
 
 -- Lays rows out in two columns inside `content`. kind "search" uses each
@@ -1119,6 +1270,7 @@ function Options:ConfirmResetTab()
 	if Options.onProfiles then ME:Print("The Profiles page has its own Reset this profile button.") return end
 	local t = tabs and tabs[current or 1]
 	if not t then return end
+	if t.noReset then ME:Print(("The \"%s\" tab has no settings to reset."):format(t.name)) return end
 	local function run() return Options:ResetTab() end
 	ME.Confirm(("Put every setting on the \"%s\" tab back to its default?"):format(t.name), run,
 		{ yes = "Reset", what = ("resetting the \"%s\" tab"):format(t.name), done = ("\"%s\" is back to its defaults."):format(t.name) })
@@ -1163,6 +1315,16 @@ end
 function Options:RefreshPage()
 	if not (panel and panel:IsShown()) then return end
 	if Options.onProfiles then Options:ShowProfiles() elseif current then Options:SelectTab(current) end
+end
+
+-- Opens the options on the tab with this name (/mage addons).
+function Options:OpenTab(name)
+	if InCombatLockdown() then ME:Print("Options can't be opened in combat.") return end
+	if not (panel and panel:IsShown()) then Options:Open() end
+	if not tabs then return end
+	for i, t in ipairs(tabs) do
+		if t.name == name then Options:SelectTab(i) return i end
+	end
 end
 
 function Options:SelectTab(i)
@@ -1828,6 +1990,8 @@ local function slash(msg)
 		if InCombatLockdown() then ME:Print("Options can't be opened in combat.") return end
 		if not (panel and panel:IsShown()) then Options:Open() end
 		Options:ShowProfiles()
+	elseif msg == "addons" or msg == "add-ons" then
+		Options:OpenTab("Add-ons")
 	elseif msg == "hide" or msg == "show" or msg == "hide all" then
 		if msg == "show" then ME.Tools:SetHidden(false) else ME.Tools:ToggleHidden() end
 	elseif msg == "undo" then
@@ -1910,6 +2074,7 @@ function Options:Profile(arg)
 		print("  /mage profile export | import - settings as text to copy / paste text back in")
 		print("  /mage profile reset - back to defaults (asks first)")
 		print("  /mage profiles - the Profiles page in the options, with buttons for all of this")
+		print("  /mage addons - recommended add-ons and which ones you have")
 	end
 end
 

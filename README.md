@@ -78,7 +78,7 @@ when you respec or swap dual spec. `/mage spec fire` forces one.
 
 ### Other addons it reads
 
-Mage Everything keeps no databases of its own; when these are installed it reads them (`/mage diag` lists what it found):
+Mage Everything keeps no databases of its own; when these are installed it reads them. The **Add-ons** tab in Options (`/mage addons`) lists them with a green tick for each one you have (yellow: installed but turned off), and Copy missing list gives the names of the rest:
 
 | Addon | What it adds |
 |---|---|

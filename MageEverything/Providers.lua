@@ -66,6 +66,133 @@ function P:Describe()
 end
 
 ---------------------------------------------------------------------------
+-- Recommended add-ons (the Add-ons tab in Options)
+---------------------------------------------------------------------------
+-- Add-ons whose data powers parts of Mage Everything, grouped by what they
+-- help with. An add-on is found by its folder name or its title (colour
+-- codes and punctuation ignored), so a renamed or repackaged copy still
+-- counts; `active` says it is running even when its folder is unusual.
+--   any = true    one add-on of the group is enough (auction prices, arrow)
+--   top = true    worth getting first: several features use it
+P.RECOMMENDED = {
+	{ "Auction prices", any = true, top = true,
+		why = "Loot value, gold per hour, likely cash, herb route profits and the keep-good-greys check use auction prices; without one, vendor prices are used.",
+		list = {
+			{ "Auctionator", names = { "Auctionator" }, active = function() return type(G("Auctionator")) == "table" end, powers = "auction prices" },
+			{ "TradeSkillMaster", names = { "TradeSkillMaster", "TSM" }, active = function() return type(G("TSM_API")) == "table" end, powers = "auction prices and sale rates (for likely cash)" },
+			{ "auxForever", names = { "auxForever", "aux-addon", "aux" }, active = function() return type(G("AuxForeverAPI")) == "table" end, powers = "auction prices and how old each one is" },
+		} },
+	{ "Quests, drops and danger", top = true,
+		why = "Where an item drops and who sells it, vendor arrows, quest-mark data, and the elite camps and high-level mobs herb routes steer around.",
+		list = {
+			{ "Questie", names = { "Questie" }, active = function() return type(G("Questie")) == "table" end, powers = "quest marks, drop sources, vendors and route danger" },
+			{ "QuestieDB", names = { "QuestieDB", "LibQuestieDB" }, active = function() return type(G("LibQuestieDB")) == "table" end, powers = "the item, NPC and spawn data Questie reads" },
+		} },
+	{ "Herbs and getting there", top = true,
+		why = "Herb spots you have never visited, walking paths around cliffs and water, and an arrow to the next stop.",
+		list = {
+			{ "GatherMate2", names = { "GatherMate2" }, active = function() return type(G("GatherMate2HerbDB")) == "table" end, powers = "herb nodes for routes, the nearest-herb arrow and map pins" },
+			{ "GatherMate2_Data", names = { "GatherMate2_Data" }, active = function() return type(G("GatherMateData2HerbDB")) == "table" end, powers = "the herb spots GatherMate2 ships with, so new zones have routes at once" },
+			{ "Polestar", names = { "Polestar" }, active = function() return type(G("Polestar")) == "table" end, powers = "walking paths for routes, travel times, the arrow and a cleaner font" },
+			{ "TomTom", names = { "TomTom" }, active = function() return type(G("TomTom")) == "table" end, powers = "the arrow, if you prefer it to Polestar's" },
+		} },
+	{ "Gear, dungeons and training",
+		why = "Extra detail in loot banners, quest rewards, goals, the Dungeon tab and at the trainer.",
+		list = {
+			{ "Pawn", names = { "Pawn" }, active = function() return type(G("PawnIsItemAnUpgrade")) == "function" end, powers = "upgrade percentages in loot banners, quest rewards and roll advice" },
+			{ "Syndicator", names = { "Syndicator" }, active = function() local S = G("Syndicator") return type(S) == "table" and type(S.API) == "table" end, powers = "how many of a goal item are in your bank, mail and on other characters" },
+			{ "Dungeon Quest Atlas", names = { "DungeonQuestAtlas", "Dungeon Quest Atlas" }, active = function() return type(G("DungeonQuestAtlasAPI")) == "table" end, powers = "dungeon quests, bosses and boss drop chances" },
+			{ "Deadly Boss Mods", names = { "DBM-Core", "DBM", "Deadly Boss Mods" }, active = function() local D = G("DBM") return type(D) == "table" and type(D.RegisterCallback) == "function" end, powers = "exact boss pull and kill moments for dungeon splits" },
+			{ "What's Training?", names = { "WhatsTraining", "What's Training?" }, active = function() return type(G("WT_API")) == "table" end, powers = "what the spells at your trainer cost against your gold" },
+		} },
+	{ "Handy extras",
+		why = "Nice to have; Mage Everything works the same without them.",
+		list = {
+			{ "BugSack", names = { "BugSack", "!BugGrabber" }, active = function() return type(G("BugGrabber")) == "table" end, powers = "names the add-on behind any error (Mage Everything logs its own in /mage errors)" },
+			{ "A broker display", names = { "Titan", "TitanPanel", "Titan Panel", "ChocolateBar", "Bazooka", "Broker2FuBar" }, powers = "shows the Mage Everything feed (loot per hour) on a bar" },
+		} },
+}
+
+local RANK = { missing = 0, off = 1, demand = 2, on = 3 }
+local function norm(s)
+	s = tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	return (s:lower():gsub("[^%w]", ""))
+end
+
+-- Every installed add-on: { [normalised folder or title] = state }, where
+-- state is "on" (loaded), "demand" (turned on, loads when needed) or "off"
+-- (installed but turned off, or it could not load).
+local function installed()
+	local A = G("C_AddOns")
+	local num = (A and A.GetNumAddOns) or G("GetNumAddOns")
+	local info = (A and A.GetAddOnInfo) or G("GetAddOnInfo")
+	local isLoaded = (A and A.IsAddOnLoaded) or G("IsAddOnLoaded")
+	local onDemand = (A and A.IsAddOnLoadOnDemand) or G("IsAddOnLoadOnDemand")
+	local out = {}
+	if not (num and info) then return out end
+	for i = 1, (try(num) or 0) do
+		local name, title, _, loadable, reason = try(info, i)
+		if type(name) == "string" then
+			local state
+			if isLoaded and try(isLoaded, i) then state = "on"
+			elseif loadable and onDemand and try(onDemand, i) then state = "demand"
+			elseif reason == "DEMAND_LOADED" then state = "demand"
+			else state = "off" end
+			for _, key in ipairs({ norm(name), norm(title) }) do
+				-- Two copies under one name: the better state wins.
+				if key ~= "" and RANK[state] > RANK[out[key] or "missing"] then out[key] = state end
+			end
+		end
+	end
+	return out
+end
+P.Installed = installed
+
+-- The recommended list with what you have:
+--   { { group, why, any, top, have = n, list = { { name, powers, state } } } }
+-- state: "on", "demand", "off" or "missing".
+function P:Recommended()
+	local have = installed()
+	local out, total, found = {}, 0, 0
+	for _, g in ipairs(P.RECOMMENDED) do
+		local grp = { group = g[1], why = g.why, any = g.any, top = g.top, have = 0, list = {} }
+		for _, e in ipairs(g.list) do
+			local state = (e.active and try(e.active)) and "on" or "missing"
+			for _, n in ipairs(e.names) do
+				local s = have[norm(n)]
+				if s and RANK[s] > RANK[state] then state = s end
+			end
+			if state == "on" or state == "demand" then grp.have = grp.have + 1 end
+			grp.list[#grp.list + 1] = { name = e[1], powers = e.powers, state = state }
+		end
+		-- "Any one" groups count once; the rest count each add-on.
+		if g.any then
+			total, found = total + 1, found + (grp.have > 0 and 1 or 0)
+		else
+			total, found = total + #grp.list, found + grp.have
+		end
+		out[#out + 1] = grp
+	end
+	return out, found, total
+end
+
+-- Add-on names of the recommended ones you do not have, as text to copy.
+function P:MissingText()
+	local lines = { "Add-ons that power parts of Mage Everything (from the Add-ons tab):", "" }
+	for _, g in ipairs((self:Recommended())) do
+		local miss = {}
+		for _, e in ipairs(g.list) do
+			if e.state == "missing" then miss[#miss + 1] = e.name end
+		end
+		if #miss > 0 and not (g.any and g.have > 0) then
+			lines[#lines + 1] = ("%s%s: %s"):format(g.group, g.any and " (any one)" or "", table.concat(miss, ", "))
+		end
+	end
+	if #lines == 2 then lines[#lines + 1] = "You have all of them." end
+	return table.concat(lines, "\n")
+end
+
+---------------------------------------------------------------------------
 -- When another addon does the same job
 ---------------------------------------------------------------------------
 -- OneForAll, Leatrix Plus, Postal and others offer some of the same
