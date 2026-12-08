@@ -22,7 +22,13 @@
 --
 -- Gold per hour is an estimate: it assumes a share of the spots has a herb
 -- up when you pass (35% until your own runs say otherwise), a few seconds
--- per pick, and that a spot needs about 5 minutes to grow back.
+-- per pick, and that a spot needs about 5 minutes to grow back (or what
+-- live detection has seen in the zone).
+--
+-- Also: skill-up mode (rates by Herbalism skill points an hour), your own
+-- loop saved per zone and edited by hand, a nudge when Find Herbs is off
+-- (a button you click casts it; tracking is never changed for you), and a
+-- history of your runs against the estimate.
 local _, ME = ...
 local Routes = ME:NewModule("Routes")
 local FX = ME.FX
@@ -112,7 +118,9 @@ function Routes:Analyze(map)
 	local HM = ME.HerbMap
 	local w, h = HM.MapSize(map)
 	local skill = ME.Herbs:Skill()
-	local z = { map = map, w = w, h = h, spots = {}, herbs = {}, byId = {}, skill = skill, mine = 0, gm = 0 }
+	-- Skill-up mode (routes.skillUp): herbs, loops and zones are rated by
+	-- Herbalism skill points an hour instead of gold.
+	local z = { map = map, w = w, h = h, spots = {}, herbs = {}, byId = {}, skill = skill, mine = 0, gm = 0, skillUp = db().skillUp == true }
 	-- Elite camps and mobs well above you (QuestieDB and elites you have seen).
 	z.level = ME.Plain(UnitLevel("player")) or 1
 	self:DangerIndex()
@@ -143,7 +151,9 @@ function Routes:Analyze(map)
 	for _, row in ipairs(z.herbs) do
 		row.cash, row.auction, row.trust = self:Price(row.id)
 		row.yield, row.ownYield = self:Yield(row.id)
-		row.perPick = row.cash * row.yield
+		row.points, row.colour = ME.Herbs.PointsPerPick(row.id, skill)
+		row.goldPick = row.cash * row.yield
+		row.perPick = z.skillUp and row.points or row.goldPick
 		row.canPick = skill ~= nil and skill >= row.req
 	end
 	return z
@@ -193,13 +203,23 @@ local function loopLength(route)
 	return L
 end
 
+-- Seconds a spot takes to grow back here: the zone's learned regrowth
+-- (LiveNodes, from spots seen picked and up again), else the setting.
+local function regrowSecs(map)
+	local L = ME.LiveNodes
+	if L and L.Regrow then return (L:Regrow(map)) end
+	return (tonumber(db().respawnMinutes) or 5) * 60
+end
+Routes.RegrowSecs = regrowSecs
+
 -- Seconds, copper and gold/hour of a loop from its length (yards), the sum
--- of its spots' values (ev) and of their pick chances (pp).
+-- of its spots' values (ev) and of their pick chances (pp). In skill-up
+-- mode the values are skill points, so "gold/hour" is points an hour.
 function Routes:Numbers(map, L, ev, pp)
 	local f = self:Active(map)
 	local speed = self:Speed()
 	local pick = db().pickSeconds or 4
-	local respawn = (db().respawnMinutes or 5) * 60
+	local respawn = regrowSecs(map)
 	local T = L / speed + f * pp * pick
 	-- A loop shorter than the regrowth time finds fewer herbs up.
 	local grown = T < respawn and math.max(0.15, T / respawn) or 1
@@ -395,6 +415,7 @@ local function seen()
 end
 
 local run -- the background jobs (below)
+local building, abandonBuilding -- the loop whose walks are being worked out (below)
 
 local function buildIndex()
 	local npc = G("NpcDB")
@@ -445,7 +466,8 @@ function Routes:DangerIndex()
 	if indexState == "done" then return index end
 	if indexState == nil then
 		indexState = "building"
-		run(buildIndex, "index")
+		-- If reading QuestieDB fails, plans go on without it (they wait for it).
+		run(buildIndex, "index", function() index, indexState = false, "done" end)
 	end
 	if not coroutine.running() then return nil end
 	while indexState == "building" do coroutine.yield() end
@@ -816,6 +838,7 @@ local function compass(x, y)
 end
 
 local MAX_VARIANTS = 4
+Routes.MAX_VARIANTS = MAX_VARIANTS
 -- Different loops for the mix: the best few areas (best first), one near
 -- you, without near-copies (half their stops shared with a better one).
 -- Each: BuildArea's fields plus name and near.
@@ -866,7 +889,7 @@ function Routes:Breakdown(z, v, set)
 	local f, ownF = self:Active(z.map)
 	local speed, how = self:Speed()
 	local pick = db().pickSeconds or 4
-	local respawn = (db().respawnMinutes or 5) * 60
+	local respawn = regrowSecs(z.map)
 	local route = v.route
 	local pp = 0
 	for _, s in ipairs(route) do pp = pp + s.pp end
@@ -891,20 +914,26 @@ function Routes:Breakdown(z, v, set)
 			end
 		end
 	end
-	local picksLoop, totalH = 0, 0
+	local picksLoop, totalH, pointsH = 0, 0, 0
 	for _, h in ipairs(herbs) do
 		h.picksLoop = up * h.stops
 		h.picksH = h.picksLoop * loopsH
 		h.herbsH = h.picksH * h.row.yield
 		h.copperH = h.herbsH * h.row.cash
+		h.pointsH = h.picksH * (h.row.points or 0)
 		picksLoop = picksLoop + h.picksLoop
 		totalH = totalH + h.copperH
+		pointsH = pointsH + h.pointsH
 	end
-	for _, h in ipairs(herbs) do h.share = totalH > 0 and h.copperH / totalH or 0 end
-	table.sort(herbs, function(a, b) return a.copperH > b.copperH end)
+	-- Shares and order by what the mode rates: gold, or skill points.
+	local function worth(h) return z.skillUp and h.pointsH or h.copperH end
+	local all = z.skillUp and pointsH or totalH
+	for _, h in ipairs(herbs) do h.share = all > 0 and worth(h) / all or 0 end
+	table.sort(herbs, function(a, b) return worth(a) > worth(b) end)
 	return {
 		herbs = herbs, f = f, ownF = ownF, grown = grown, up = up, speed = speed, how = how, pick = pick, respawn = respawn,
-		travel = travel, picking = picking, loopsH = loopsH, picksLoop = picksLoop, copperH = totalH,
+		travel = travel, picking = picking, loopsH = loopsH, picksLoop = picksLoop, copperH = totalH, pointsH = pointsH,
+
 		gap = herbStops(route) > 0 and v.L / herbStops(route) or 0,
 	}
 end
@@ -914,7 +943,8 @@ end
 ---------------------------------------------------------------------------
 -- Jobs by name ("plan", "farm"): a new one replaces the job of that name.
 local jobs, runner = {}, nil
-function run(fn, key)
+local fails = setmetatable({}, { __mode = "k" }) -- job -> what to do if it fails
+function run(fn, key, onFail)
 	if not runner then
 		runner = CreateFrame("Frame")
 		runner:SetScript("OnUpdate", function()
@@ -926,12 +956,19 @@ function run(fn, key)
 				local ok, err = coroutine.resume(co)
 				if coroutine.status(co) == "dead" then
 					if jobs[k] == co then jobs[k] = nil end
-					if not ok then ME:Print("Herb route failed: " .. tostring(err)) end
+					if not ok then
+						ME:Print("Herb route failed: " .. tostring(err))
+						local onFail = fails[co]
+						if onFail then pcall(onFail, err) end
+					end
+					fails[co] = nil
 				end
 			end
 		end)
 	end
-	jobs[key or "plan"] = coroutine.create(fn)
+	local co = coroutine.create(fn)
+	fails[co] = onFail
+	jobs[key or "plan"] = co
 end
 
 -- A zone's name from its map ID.
@@ -952,6 +989,9 @@ function Routes:Plan(map)
 	-- Your position counts only on the zone you are in.
 	local hereMap, px, py = ME.HerbMap.Here()
 	if hereMap ~= map then px, py = nil, nil end
+	-- The old plan's walks still being worked out are given up (not the
+	-- loop you follow).
+	abandonBuilding()
 	self.plan = { busy = true, map = map }
 	self:Refresh()
 	self:RefreshDetails()
@@ -979,12 +1019,14 @@ function Routes:Plan(map)
 		end
 		plan.set = set
 		plan.variants = self:Variants(z, set, px, py)
-		local pickI = 1
-		if db().nearMe then
-			for i, v in ipairs(plan.variants) do if v.near then pickI = i break end end
+		-- Your saved loop for this zone comes first, as you left it.
+		local sv = self:SavedVariant(z, set)
+		if sv then
+			if #plan.variants >= MAX_VARIANTS then table.remove(plan.variants) end
+			table.insert(plan.variants, 1, sv)
 		end
 		plan.busy = false
-		self:Pick(pickI)
+		self:Pick(self:DefaultPick(plan))
 	end)
 end
 
@@ -993,6 +1035,7 @@ function Routes:Pick(i)
 	local p = self.plan
 	local v = p and p.variants and p.variants[i]
 	if v then
+		if building and building.v ~= v then abandonBuilding() end
 		p.pick = i
 		p.route, p.L, p.T, p.copper, p.gph = v.route, v.L, v.T, v.copper, v.gph
 		self:Ground(p, v)
@@ -1070,14 +1113,18 @@ local function pathThreat(z, a, pts, b)
 end
 
 -- The walk a -> b; one that wanders into danger goes by a turning point beside it.
-function Routes:LegPath(z, a, b, cb)
+-- owner: whose searches these are (see Terrain:Cancel).
+function Routes:LegPath(z, a, b, cb, owner)
 	local T = ME.Terrain
 	T:Path(z.map, a, b, function(res)
 		if not (z.grid and res.ok and #res.pts > 0) or not unsafe(z, pathThreat(z, a, res.pts, b)) then cb(res) return end
 		local around = goAround(z, a, b)
 		if not around then
-			res.risky = true
-			cb(res)
+			-- A copy: the answer is the one Terrain keeps for this leg.
+			local out = {}
+			for k, val in pairs(res) do out[k] = val end
+			out.risky = true
+			cb(out)
 			return
 		end
 		local stops = { a }
@@ -1099,20 +1146,57 @@ function Routes:LegPath(z, a, b, cb)
 				local out = { ok = ok, pts = pts, yards = yards, source = parts[1].source, around = true }
 				out.risky = unsafe(z, pathThreat(z, a, pts, b))
 				cb(out)
-			end)
+			end, nil, owner)
 		end
-	end)
+	end, nil, owner)
 end
 
 -- Works out the walks of a loop's legs (in the background) and then its
 -- numbers again from the walking yards. Only on your continent: Polestar
 -- keeps one continent's walking maps in memory.
+-- building: the loop whose walks are being worked out for the window, { p, v }.
+
+-- What a cut on trial puts back if it does not pay (nil values included).
+local KEEP = { "route", "legs", "L", "T", "copper", "gph", "bent", "cut", "riskyPaths", "ground", "safety", "bad", "threat", "stops", "vias", "dropped", "rawL", "trimmed" }
+local function restoreKeep(v, keep) for _, k in ipairs(KEEP) do v[k] = keep[k] end end
+
+-- A loop given up while its walks were still being worked out (another
+-- loop picked, Rebuild, a new zone): its searches are dropped and it goes
+-- back to how it was, a cut still on trial put back, so it never stays
+-- "working out the walks". The loop you follow keeps its searches.
+local function abandonGround(p, v)
+	if building and building.v == v then building = nil end
+	if not (v and v.groundBusy) then return end
+	if follow and follow.route == v.route then return end
+	ME.Terrain:Cancel(v)
+	local r = v.refine
+	local trial = r and r.trial
+	if trial then
+		r.trial = nil
+		restoreKeep(v, trial.keep)
+		if p and p.variants and p.variants[p.pick] == v then
+			p.route, p.L, p.T, p.copper, p.gph = v.route, v.L, v.T, v.copper, v.gph
+		end
+	else
+		v.legs = nil
+	end
+	v.groundBusy = false
+end
+Routes.AbandonGround = function(p, v) abandonGround(p, v) end
+function abandonBuilding()
+	local b = building
+	building = nil
+	if b then abandonGround(b.p, b.v) end
+end
+
 function Routes:Ground(p, v)
 	if not (p and p.z and v and #v.route >= 2) or v.legs or db().terrain == false then return false end
 	local here = ME.HerbMap.Here()
 	local b1, b2 = ME.Terrain.Bounds(p.map), here and ME.Terrain.Bounds(here)
 	if not (b1 and b2 and b1.c == b2.c) then return false end
-	ME.Terrain:Cancel()
+	if building and building.v ~= v then abandonBuilding() end
+	building = { p = p, v = v }
+	ME.Terrain:Cancel(v)
 	local legs, route = {}, v.route
 	v.legs, v.groundBusy = legs, true
 	local n, left = #route, #route
@@ -1122,7 +1206,7 @@ function Routes:Ground(p, v)
 			legs[i] = res
 			left = left - 1
 			if left == 0 then self:GroundDone(p, v) end
-		end)
+		end, v)
 	end
 	return true
 end
@@ -1152,7 +1236,8 @@ end
 -- out worse on the ground is put back and the next one tried, up to
 -- CUT_TRIES. Returns true while a cut is being tried (GroundDone comes again).
 function Routes:Refine(p, v)
-	if db().cutDetours == false then return false end
+	-- A loop you saved stays as you made it.
+	if db().cutDetours == false or v.saved then return false end
 	local z = p.z
 	local r = v.refine
 	if not r then
@@ -1166,7 +1251,7 @@ function Routes:Refine(p, v)
 	local score = groundScore(z, v)
 	if trial then
 		if score < trial.score * 1.003 then
-			for k, val in pairs(trial.keep) do v[k] = val end
+			restoreKeep(v, trial.keep)
 			score = trial.score
 		else
 			r.cut = r.cut + trial.herbs
@@ -1189,7 +1274,7 @@ function Routes:Refine(p, v)
 	r.tries = r.tries + 1
 	r.tried[c.key] = true
 	local keep = {}
-	for _, k in ipairs({ "route", "legs", "L", "T", "copper", "gph", "bent", "cut", "riskyPaths", "ground", "safety", "bad", "threat", "stops", "vias", "dropped", "rawL" }) do keep[k] = v[k] end
+	for _, k in ipairs(KEEP) do keep[k] = v[k] end
 	local herbs, kept = {}, {}
 	for _, s in ipairs(cutRun(v.route, c.prev, c.nxt)) do if not s.via then herbs[#herbs + 1] = s kept[s] = true end end
 	local gone = {}
@@ -1202,18 +1287,19 @@ function Routes:Refine(p, v)
 	if self:Ground(p, v) then return true end
 	-- No walks now (another continent): put it back.
 	r.trial = nil
-	for k, val in pairs(keep) do v[k] = val end
+	restoreKeep(v, keep)
 	if p.variants and p.variants[p.pick] == v then p.route = v.route end
 	return false
 end
 
 function Routes:GroundDone(p, v)
 	v.groundBusy = false
+	if building and building.v == v then building = nil end
 	local z, route, legs = p.z, v.route, v.legs
 	local n = #route
 	-- A stop no walk reaches from either side (on a peak, in a closed
 	-- valley) is left out, once, before the loop is started.
-	if not v.trimmed and not (follow and follow.route == route) then
+	if not v.trimmed and not v.saved and not (follow and follow.route == route) then
 		local out = {}
 		for i = 1, n do
 			local into, from = legs[(i - 2) % n + 1], legs[i]
@@ -1297,6 +1383,17 @@ local function stopName(s)
 	for id, p in pairs(s.probs) do if not bp or p > bp then best, bp = id, p end end
 	return (best and ME.Herbs.NodeInfo(best)) or "Herb"
 end
+
+-- A rate for the mode: gold an hour, or skill points an hour.
+local function rate(g, skill)
+	if not skill then
+		if not g or g <= 0 then return "-" end
+		return ME.Value.Money(g) .. "/h"
+	end
+	if not g or g <= 0 then return "no points" end
+	return (g >= 10 and "%d points/h" or "%.1f points/h"):format(g)
+end
+Routes.Rate = rate
 
 local function pointAt(i)
 	-- TomTom, Polestar or the map pin, when asked for (or the guide arrow is off).
@@ -1421,6 +1518,10 @@ function Routes:Start()
 	local p = self.plan
 	if not (p and p.route and #p.route >= 1) then ME:Print("No herb route here yet: open /mage routes first.") return end
 	local map, x, y = ME.HerbMap.Here()
+	-- A shorter loop still on trial (an out-of-the-way stretch cut, its
+	-- walks not yet checked): the checked loop is the one followed.
+	local cur = p.variants and p.variants[p.pick]
+	if cur and cur.refine and cur.refine.trial then abandonGround(p, cur) end
 	if map ~= p.map then
 		-- Another zone (picked from Where to farm): point the way to the loop.
 		local s = p.route[1]
@@ -1438,14 +1539,16 @@ function Routes:Start()
 	end
 	local v = p.variants and p.variants[p.pick]
 	if v and v.route == p.route and not v.legs then self:Ground(p, v) end
+	local skill0 = ME.Herbs:Skill()
 	follow = { map = map, route = p.route, legs = v and v.route == p.route and v.legs or nil, idx = idx, passed = 0, found = 0, loops = 0,
-		started = GetTime(), earned = 0, w = w, h = h }
+		started = GetTime(), earned = 0, w = w, h = h, v = v, skillUp = p.z.skillUp or nil, est = p.gph or 0, skill0 = skill0 }
 	syncWp(x, y)
 	pointAt(idx)
 	ME:Print(("Herb route started: %d stops, about %s a loop. Follow the arrow; a stop counts once you are within %d yd (herbs that are up show on your minimap). Click the arrow to skip a stop, right-click to stop."):format(
 		herbStops(p.route), minutes(p.T), reach()))
 	if v and (v.safety == "risky" or v.safety == "unchecked") then ME:Print(self:SafetyText(p.z, v)) end
 	if ME.LiveNodes then ME.LiveNodes:RouteStarted() end
+	self:CheckFindHerbs()
 	self:RefreshHUD()
 	self:Refresh()
 end
@@ -1455,9 +1558,12 @@ function Routes:Stop()
 	local mins = (GetTime() - follow.started) / 60
 	local live = ""
 	if (follow.skipped or 0) > 0 then live = (" %d regrowing stops skipped."):format(follow.skipped) end
-	local rate = mins >= 1 and (", %s/h"):format(ME.Value.Money(follow.earned / mins * 60)) or ""
-	ME:Print(("Herb route stopped: %d herbs picked in %d min (%s%s), %d loop%s.%s"):format(follow.found, mins + 0.5, ME.Value.Money(follow.earned), rate,
+	local perH = mins >= 1 and (", %s/h"):format(ME.Value.Money(follow.earned / mins * 60)) or ""
+	local gained = (ME.Herbs:Skill() or follow.skill0 or 0) - (follow.skill0 or 0)
+	if gained > 0 then live = live .. (" Herbalism +%d."):format(gained) end
+	ME:Print(("Herb route stopped: %d herbs picked in %d min (%s%s), %d loop%s.%s"):format(follow.found, mins + 0.5, ME.Value.Money(follow.earned), perH,
 		follow.loops, follow.loops == 1 and "" or "s", live))
+	self:RecordRun(follow, mins, gained)
 	-- What you gathered, most first.
 	local got = {}
 	for id, n in pairs(follow.herbs or {}) do got[#got + 1] = { id = id, n = n } end
@@ -1468,11 +1574,14 @@ function Routes:Stop()
 		ME:Print("  Gathered: " .. table.concat(parts, ", ") .. (#got > 6 and ", ..." or ""))
 	end
 	follow = nil
+	self:FindHerbsButton(false)
 	self:RefreshHUD()
 	self:Refresh()
+	self:RefreshDetails()
 end
 
 function Routes:Skip()
+
 	if not follow then return end
 	advance(false)
 	local map, x, y = ME.HerbMap.Here()
@@ -1494,6 +1603,8 @@ function Routes:StartOrStop()
 	t = C_Timer.NewTicker(0.5, function()
 		tries = tries + 1
 		local p = self.plan
+		-- Started by hand meanwhile: nothing more to do.
+		if follow then t:Cancel() return end
 		if p and p.map == map and not p.busy and p.route then
 			t:Cancel()
 			if #p.route > 0 then self:Start() else ME:Print("No herb loop worth running here yet (no known spots of herbs you can pick).") end
@@ -1519,10 +1630,14 @@ local function sayOnce(key, text, gap)
 	ME:Print(text)
 end
 reroute = function()
+	if not follow then return end
+	-- Only on the route's own map (in a cave or another zone the position
+	-- means nothing for it).
+	local map, x, y = ME.HerbMap.Here()
+	if not map or map ~= follow.map then return end
 	local now = GetTime()
 	if follow.rerouteAt and now - follow.rerouteAt < 8 then return end
 	follow.rerouteAt = now
-	local map, x, y = ME.HerbMap.Here()
 	local f, idx = follow, follow.idx
 	ME.Terrain:Path(map, { x = x, y = y }, follow.route[idx], function(res)
 		if follow ~= f or follow.idx ~= idx or not res.ok then return end
@@ -1596,11 +1711,410 @@ local function watchStray(x, y, pts)
 	if now - follow.stray > 4 then follow.stray = nil reroute() end
 end
 
+---------------------------------------------------------------------------
+-- Your own loop: saved per zone, edited by hand
+---------------------------------------------------------------------------
+-- ME.root.savedLoops[map] = { s = { x1, y1, x2, y2, ... } (the herb stops,
+-- four decimals), t = when saved, off = true while not used }. It is built
+-- again from these stops whatever the prices or settings (the stops never
+-- change by themselves), with no stops cut or reordered.
+local SAVED_STOPS, SAVED_ZONES = 80, 40
+local function savedLoops()
+	ME.root.savedLoops = ME.root.savedLoops or {}
+	return ME.root.savedLoops
+end
+Routes.SavedLoops = savedLoops
+local function r4(v) return tonumber(("%.4f"):format(v)) end
+local function stopKey(s) return ("%.4f:%.4f"):format(s.x, s.y) end
+
+function Routes:Saved(map) return map and savedLoops()[map] or nil end
+
+-- The loop made of your saved stops, as a variant ("Saved").
+function Routes:SavedVariant(z, set)
+	local sv = savedLoops()[z.map]
+	if type(sv) ~= "table" or type(sv.s) ~= "table" or #sv.s < 6 then return nil end
+	local byKey = {}
+	for _, s in ipairs(z.spots) do byKey[stopKey(s)] = s end
+	local f = self:Active(z.map)
+	local L = ME.LiveNodes
+	local stops = {}
+	for i = 1, #sv.s - 1, 2 do
+		local x, y = tonumber(sv.s[i]), tonumber(sv.s[i + 1])
+		if x and y then
+			local sp = byKey[("%.4f:%.4f"):format(x, y)]
+			local probs = sp and sp.probs or {}
+			local ev, pp = spotValue(z, { probs = probs }, set or {})
+			local k = L and L:Factor(z.map, x, y, f) or 1
+			stops[#stops + 1] = { x = x, y = y, px = x * z.w, py = y * z.h, probs = probs, ev = ev * k, pp = pp * k }
+		end
+	end
+	if #stops < MIN_STOPS then return nil end
+	local route, threat, bad = self:Detour(z, stops)
+	local L_, T, copper, gph = self:Measure(z, route)
+	local cx, cy = 0, 0
+	for _, s in ipairs(stops) do cx, cy = cx + s.x, cy + s.y end
+	local v = { route = route, L = L_, T = T, copper = copper, gph = gph, size = #stops, dropped = 0, cx = cx / #stops, cy = cy / #stops,
+		threat = threat, bad = bad, vias = #route - #stops, stops = #stops, cutOut = 0, saved = true }
+	v.safety = self:LoopSafety(z, v)
+	v.place = compass(v.cx, v.cy)
+	v.name = "Saved"
+	return v
+end
+
+-- The loop a plan opens on: your saved one (unless set aside), else the
+-- one near you (with routes.nearMe), else the best.
+function Routes:DefaultPick(p)
+	local vs = p and p.variants or {}
+	local sv = p and savedLoops()[p.map]
+	if sv and not sv.off then
+		for i, v in ipairs(vs) do if v.saved then return i end end
+	end
+	if db().nearMe then
+		for i, v in ipairs(vs) do if v.near then return i end end
+	end
+	for i, v in ipairs(vs) do if not v.saved then return i end end
+	return 1
+end
+
+local function writeSaved(map, stops)
+	local flat = {}
+	for _, s in ipairs(stops) do
+		if not s.via and #flat < SAVED_STOPS * 2 then
+			flat[#flat + 1] = r4(s.x)
+			flat[#flat + 1] = r4(s.y)
+		end
+	end
+	local all = savedLoops()
+	all[map] = { s = flat, t = time() }
+	-- A few zones at most: the one saved longest ago goes.
+	local n, oldest, oldT = 0, nil, nil
+	for m, e in pairs(all) do
+		n = n + 1
+		if m ~= map and (not oldT or (e.t or 0) < oldT) then oldest, oldT = m, e.t or 0 end
+	end
+	if n > SAVED_ZONES and oldest then all[oldest] = nil end
+end
+
+-- Puts a freshly built saved variant into the plan, in place of the old one.
+local function placeSaved(p, sv)
+	for i = #p.variants, 1, -1 do
+		local o = p.variants[i]
+		if o.saved and not (follow and follow.route == o.route) then table.remove(p.variants, i) end
+	end
+	if #p.variants >= MAX_VARIANTS then
+		for i = #p.variants, 1, -1 do
+			if not p.variants[i].saved and not (follow and follow.route == p.variants[i].route) then table.remove(p.variants, i) break end
+		end
+	end
+	table.insert(p.variants, 1, sv)
+	return 1
+end
+
+local function refreshAll()
+	Routes:Refresh()
+	Routes:RefreshWorld()
+	Routes:RefreshDetails()
+	Routes:RefreshHUD()
+end
+
+-- The loop with these herb stops becomes your saved loop here and is
+-- shown (and followed on, from the stop you were heading to, when you are
+-- following it).
+function Routes:EditLoop(stops)
+	local p = self.plan
+	if not (p and p.z and p.variants) then return false end
+	local map = p.map
+	writeSaved(map, stops)
+	local sv = self:SavedVariant(p.z, p.set or {})
+	if not sv then return false end
+	if follow and follow.map == map then
+		local old = follow.route
+		local keep = {}
+		for _, s in ipairs(sv.route) do if not s.via then keep[stopKey(s)] = true end end
+		-- The next stop still in the loop, from where you were heading.
+		local want
+		for k = 0, #old - 1 do
+			local s = old[(follow.idx - 1 + k) % #old + 1]
+			if not s.via and keep[stopKey(s)] then want = stopKey(s) break end
+		end
+		local idx = 1
+		for i, s in ipairs(sv.route) do if not s.via and stopKey(s) == want then idx = i break end end
+		follow.route, follow.legs, follow.idx, follow.v = sv.route, nil, idx, sv
+		local i = placeSaved(p, sv)
+		-- The old followed loop is no longer followed: drop it from the tabs.
+		for j = #p.variants, 2, -1 do if p.variants[j].route == old then table.remove(p.variants, j) end end
+		p.pick = i
+		p.route, p.L, p.T, p.copper, p.gph = sv.route, sv.L, sv.T, sv.copper, sv.gph
+		self:Ground(p, sv)
+		follow.legs = sv.legs
+		follow.dist, follow.live, follow.wp, follow.ptsRef, follow.stuck, follow.stray, follow.direct = nil, nil, 1, nil, nil, nil, nil
+		local m, x, y = ME.HerbMap.Here()
+		if m == follow.map then syncWp(x, y) end
+		pointAt(follow.idx)
+		refreshAll()
+	else
+		self:Pick(placeSaved(p, sv))
+	end
+	return true
+end
+
+-- Saves the loop shown, as it is, for this zone.
+function Routes:SaveLoop()
+	local p = self.plan
+	if not (p and p.route and herbStops(p.route) >= MIN_STOPS) then ME:Print("No loop to save here yet.") return end
+	local v = p.variants and p.variants[p.pick]
+	if v and v.saved and savedLoops()[p.map] and not savedLoops()[p.map].off then ME:Print("This loop is already your saved loop here.") return end
+	if self:EditLoop(p.route) then
+		ME:Print(("Loop saved for %s: %d stops. It stays as it is when prices or settings change; Forget in the routes window lets the best loop back."):format(zoneName(p.map) or "this zone", herbStops(p.route)))
+	end
+end
+
+-- Shows your saved loop again (after another one was picked).
+function Routes:UseSaved()
+	local p = self.plan
+	local sv = p and savedLoops()[p.map]
+	if not sv then ME:Print("No saved loop for this zone.") return end
+	sv.off = nil
+	for i, v in ipairs(p.variants or {}) do
+		if v.saved then if not follow then self:Pick(i) end return end
+	end
+	self:Plan(p.map)
+end
+
+-- Forgets the saved loop here: the best loop is worked out as before.
+function Routes:ForgetSaved()
+	local p = self.plan
+	local map = p and p.map
+	if not (map and savedLoops()[map]) then return end
+	if follow and follow.map == map then ME:Print("Stop the route first, then forget the saved loop.") return end
+	savedLoops()[map] = nil
+	for i = #(p.variants or {}), 1, -1 do if p.variants[i].saved then table.remove(p.variants, i) end end
+	ME:Print("Saved loop forgotten: the best loop here is back.")
+	if #(p.variants or {}) == 0 then self:Plan(map) return end
+	self:Pick(self:DefaultPick(p))
+end
+
+-- Leaves one stop out of the loop for good (the loop is saved).
+function Routes:RemoveStop(stop)
+	local p = self.plan
+	local route = (follow and follow.map == (p and p.map) and follow.route) or (p and p.route)
+	if not (route and stop) or stop.via then return false end
+	local out = {}
+	for _, s in ipairs(route) do if not s.via and s ~= stop and stopKey(s) ~= stopKey(stop) then out[#out + 1] = s end end
+	if #out < MIN_STOPS then ME:Print(("A loop needs at least %d stops."):format(MIN_STOPS)) return false end
+	if not self:EditLoop(out) then return false end
+	ME:Print(("%s left out of this loop for good (saved for %s; Forget in the routes window undoes it)."):format(stopName(stop), zoneName(p.map) or "this zone"))
+	return true
+end
+
+-- While following: the stop you are heading to, left out for good.
+function Routes:LeaveOut()
+	if not follow then ME:Print("Start a herb route first: this leaves the stop you are heading to out of the loop.") return false end
+	if not (self.plan and self.plan.map == follow.map and self.plan.variants) then
+		ME:Print("Open the routes window in this loop's zone first (/mage routes).")
+		return false
+	end
+	local s = follow.route[follow.idx]
+	if s.via then self:Skip() return false end
+	return self:RemoveStop(s)
+end
+
+-- The known herb spot nearest you (not in the loop yet) goes into the
+-- loop where it adds the least walking.
+function Routes:AddNearest()
+	local p = self.plan
+	if not (p and p.z and p.route and #p.route >= 2) then ME:Print("No loop here yet.") return false end
+	local map, x, y = ME.HerbMap.Here()
+	if map ~= p.map then ME:Print("Go to this loop's zone to add the spot nearest you.") return false end
+	local route = (follow and follow.map == map and follow.route) or p.route
+	local inLoop = {}
+	for _, s in ipairs(route) do inLoop[stopKey(s)] = true end
+	local me = { px = x * p.z.w, py = y * p.z.h }
+	local best, bd
+	for _, s in ipairs(p.z.spots) do
+		if not inLoop[stopKey(s)] then
+			local d = dist(me, s)
+			if d <= 250 and (not bd or d < bd) then best, bd = s, d end
+		end
+	end
+	if not best then ME:Print("No known herb spot within 250 yd of you that is not in the loop already.") return false end
+	local herbs = {}
+	for _, s in ipairs(route) do if not s.via then herbs[#herbs + 1] = s end end
+	local at, cost = #herbs + 1, nil
+	for i = 1, #herbs do
+		local a, b = herbs[i], herbs[i % #herbs + 1]
+		local c = dist(a, best) + dist(best, b) - dist(a, b)
+		if not cost or c < cost then at, cost = i + 1, c end
+	end
+	table.insert(herbs, at, { x = best.x, y = best.y, px = best.px, py = best.py, probs = best.probs })
+	if not self:EditLoop(herbs) then return false end
+	ME:Print(("Added the %s spot %d yd from you to this loop (saved for %s)."):format(stopName({ probs = best.probs }), bd + 0.5, zoneName(p.map) or "this zone"))
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Find Herbs: herbs that are up show on the minimap only with it on
+---------------------------------------------------------------------------
+-- Only read here: tracking is never changed by the add-on. While it is off
+-- on a route, a small button casts Find Herbs when you click it.
+local FIND_HERBS = 2383
+local FIND_HERBS_ICON = 133939
+local function findHerbsName()
+	local C = G("C_Spell")
+	local n = C and C.GetSpellName and ME.Plain((ME.Try(C.GetSpellName, FIND_HERBS)))
+	if type(n) ~= "string" and G("GetSpellInfo") then n = ME.Plain((ME.Try(GetSpellInfo, FIND_HERBS))) end
+	return type(n) == "string" and n or "Find Herbs"
+end
+local function trackingEntry(fn, i)
+	local a, b, c, _, _, f = ME.Try(fn, i)
+	if type(a) == "table" then return ME.Plain(a.name), ME.Plain(a.texture), ME.Bool(a.active), ME.Plain(a.spellID) end
+	return ME.Plain(a), ME.Plain(b), ME.Bool(c), ME.Plain(f)
+end
+local function isFlower(tex)
+	if tex == FIND_HERBS_ICON then return true end
+	return type(tex) == "string" and tex:lower():find("inv_misc_flower_02", 1, true) ~= nil
+end
+-- true: Find Herbs is on; false: you have it and it is off; nil: no
+-- Herbalism, not learned, or the game does not say.
+function Routes:FindHerbsOn()
+	if not ME.Herbs:Skill() then return nil end
+	local known = G("IsPlayerSpell") and ME.Try(IsPlayerSpell, FIND_HERBS)
+	if known == nil and G("IsSpellKnown") then known = ME.Try(IsSpellKnown, FIND_HERBS) end
+	if known ~= nil and not ME.Bool(known, true) then return nil end
+	local name = findHerbsName()
+	local C = G("C_Minimap")
+	local num = (C and C.GetNumTrackingTypes) or G("GetNumTrackingTypes")
+	local info = (C and C.GetTrackingInfo) or G("GetTrackingInfo")
+	if num and info then
+		local n = tonumber(ME.Plain((ME.Try(num)))) or 0
+		for i = 1, math.min(n, 40) do
+			local nm, tex, active, spell = trackingEntry(info, i)
+			if spell == FIND_HERBS or (nm ~= nil and nm == name) or isFlower(tex) then return active and true or false end
+		end
+		if n > 0 then return nil end
+	end
+	local tt = G("GetTrackingTexture")
+	if tt then return isFlower(ME.Plain((ME.Try(tt)))) end
+	return nil
+end
+
+-- The click-to-cast button (made and shown out of combat only).
+local herbBtn
+local function buildHerbButton()
+	herbBtn = CreateFrame("Button", "MageEverythingFindHerbs", UIParent, "SecureActionButtonTemplate")
+	herbBtn:SetSize(160, 26)
+	ME.SecureClicks(herbBtn)
+	herbBtn:SetAttribute("type", "spell")
+	herbBtn:SetAttribute("spell", findHerbsName())
+	ME:MakeMovable(herbBtn, "findherbs", "Find Herbs button", "TOP", 0, -446)
+	FX.Glass(herbBtn, 0.35, 0.8, 0.45, { tint = 40 })
+	herbBtn.icon = herbBtn:CreateTexture(nil, "ARTWORK")
+	herbBtn.icon:SetSize(18, 18)
+	herbBtn.icon:SetPoint("LEFT", 5, 0)
+	herbBtn.icon:SetTexture(FIND_HERBS_ICON)
+	herbBtn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	herbBtn.text = herbBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	FX.Font(herbBtn.text, 11)
+	herbBtn.text:SetTextColor(0.5, 1, 0.55)
+	herbBtn.text:SetJustifyH("LEFT")
+	herbBtn.text:SetWordWrap(false)
+	herbBtn.text:SetPoint("LEFT", herbBtn.icon, "RIGHT", 5, 0)
+	herbBtn.text:SetPoint("RIGHT", -5, 0)
+	herbBtn.text:SetText("Turn on " .. findHerbsName())
+	herbBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine(findHerbsName())
+		GameTooltip:AddLine("Click to cast it: herbs that are up then show on your minimap. It takes the place of any other tracking you have on.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	herbBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	herbBtn:Hide()
+end
+local herbPending
+function Routes:FindHerbsButton(show)
+	if InCombatLockdown() then
+		-- A secure button: shown or hidden after the fight (once).
+		if not herbPending then
+			herbPending = true
+			ME:AfterCombat(function()
+				herbPending = nil
+				Routes:FindHerbsButton(follow ~= nil and Routes:FindHerbsOn() == false)
+			end)
+		end
+		return
+	end
+	if show and not herbBtn then buildHerbButton() end
+	if herbBtn then herbBtn:SetShown(show and true or false) end
+end
+
+-- At the start of a route and now and then on it: Find Herbs off is said
+-- once a session, and the button shows until it is on.
+local findSaid = false
+function Routes:CheckFindHerbs()
+	local on = self:FindHerbsOn()
+	local show = follow ~= nil and on == false
+	if show and not findSaid then
+		findSaid = true
+		ME:Print(("%s is off, so herbs that are up do not show on your minimap. Click the |cff73ff80Turn on %s|r button that came up to cast it (tracking is never changed for you)."):format(findHerbsName(), findHerbsName()))
+	end
+	if show ~= (herbBtn ~= nil and herbBtn:IsShown()) then self:FindHerbsButton(show) end
+	return on
+end
+
+---------------------------------------------------------------------------
+-- Run history: what each run brought against what was expected
+---------------------------------------------------------------------------
+local HISTORY = 50
+local function history()
+	ME.root.runHistory = ME.root.runHistory or {}
+	return ME.root.runHistory
+end
+Routes.History = history
+
+function Routes:RecordRun(f, mins, gained)
+	if not f or (mins < 1 and (f.found or 0) == 0) then return end
+	local h = history()
+	h[#h + 1] = {
+		map = f.map, t = time(), min = math.floor(mins * 10 + 0.5) / 10, loops = f.loops or 0, herbs = f.found or 0,
+		gold = math.floor(f.earned or 0), est = not f.skillUp and math.floor(f.est or 0) or nil,
+		skill = f.skillUp and true or nil, estPts = f.skillUp and math.floor((f.est or 0) * 10 + 0.5) / 10 or nil,
+		pts = (gained or 0) > 0 and gained or nil, stops = f.passed or 0,
+	}
+	while #h > HISTORY do table.remove(h, 1) end
+end
+
+-- The last runs on a map, newest first.
+function Routes:RunsOn(map, n)
+	local out = {}
+	local h = history()
+	for i = #h, 1, -1 do
+		if h[i].map == map then out[#out + 1] = h[i] end
+		if #out >= (n or 5) then break end
+	end
+	return out
+end
+
+-- How the gold runs here did against the estimate: actual / estimate, runs.
+function Routes:EstimateScore(map)
+	local act, est, n = 0, 0, 0
+	for _, r in ipairs(history()) do
+		if r.map == map and not r.skill and (r.est or 0) > 0 and (r.min or 0) >= 3 then
+			act, est, n = act + r.gold / r.min * 60, est + r.est, n + 1
+		end
+	end
+	if n == 0 or est <= 0 then return nil, 0 end
+	return act / est, n
+end
+
+local findTick = 0
 local function followTick()
 	watchSpeed()
 	if not follow then return end
+	findTick = findTick + 1
+	if findTick >= 40 then findTick = 0 Routes:CheckFindHerbs() end
 	local map, x, y = ME.HerbMap.Here()
 	if map ~= follow.map then Routes:RefreshHUD() return end
+
 	local ev, fx, fy = ME.Terrain:Track(map, x, y, follow.w, follow.h)
 	if ev == "drop" then onDrop(fx, fy) end
 	stepWp(x, y)
@@ -1652,9 +2166,23 @@ local function onHerb(id, qty)
 	s[id].qty = s[id].qty + (qty or 1)
 	if follow then
 		follow.found = follow.found + 1
-		local c = calib()
-		c[follow.map] = c[follow.map] or { passed = 0, found = 0 }
-		c[follow.map].found = c[follow.map].found + 1
+		-- How often a stop has a herb counts only picks at the loop's stops
+		-- (not herbs chased off it, or picked in another zone).
+		local map, x, y = ME.HerbMap.Here()
+		local atStop = false
+		if map == follow.map then
+			local R = math.max(45, reach())
+			for _, st in ipairs(follow.route) do
+				if not st.via and dist({ px = x * follow.w, py = y * follow.h }, st) <= R then atStop = true break end
+			end
+		end
+		if atStop then
+			local c = calib()
+			c[follow.map] = c[follow.map] or { passed = 0, found = 0 }
+			c[follow.map].found = c[follow.map].found + 1
+		else
+			follow.offRoute = (follow.offRoute or 0) + 1
+		end
 		follow.earned = follow.earned + (Routes:Price(id)) * (qty or 1)
 		follow.herbs = follow.herbs or {}
 		follow.herbs[id] = (follow.herbs[id] or 0) + (qty or 1)
@@ -1688,6 +2216,11 @@ local function perHour(g)
 	if not g or g <= 0 then return "-" end
 	return money(g) .. "/h"
 end
+-- Rates of the plan shown, or of Where to farm, in their mode.
+local function planSkill() local p = Routes.plan return p and p.z and p.z.skillUp or false end
+local function planRate(g) return rate(g, planSkill()) end
+local function farmRate(g) return rate(g, Routes.farm and Routes.farm.skillUp) end
+local function rateLabel(skill) return skill and "Skill points per hour" or "Gold per hour" end
 
 local function buildRow(i)
 	local r = CreateFrame("Button", nil, win)
@@ -1785,6 +2318,17 @@ local function build()
 	map.me = map.canvas:CreateTexture(nil, "OVERLAY", nil, 3)
 	map.me:SetSize(20, 20)
 	map.me:SetTexture("Interface\\Minimap\\MinimapArrow")
+	-- Shift-click a stop on the map: leave it out of the loop (saved).
+	map:EnableMouse(true)
+	map:SetScript("OnMouseUp", function(_, button) ME.Call("routes map click", Routes.MapClick, Routes, button) end)
+	map:SetScript("OnEnter", function(self)
+		local p = Routes.plan
+		if not (p and p.route and #p.route > 0) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Shift-click a stop to leave it out of the loop (the loop is then saved for this zone).", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	map:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	map.empty = fs(map, 12, 0.75, 0.75, 0.75)
 	map.empty:SetPoint("CENTER")
 	map.empty:SetWidth(MAPW - 40)
@@ -1812,8 +2356,9 @@ local function build()
 			if not v then return end
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 			GameTooltip:AddLine(("%s  -  %s of the zone"):format(v.name, v.place))
-			GameTooltip:AddDoubleLine("Gold per hour", perHour(v.gph), 1, 1, 1, 1, 0.82, 0.25)
+			GameTooltip:AddDoubleLine(rateLabel(planSkill()), planRate(v.gph), 1, 1, 1, 1, 0.82, 0.25)
 			GameTooltip:AddDoubleLine("Stops", ("%d (%d left out as not worth the detour)"):format(herbStops(v.route), v.dropped), 1, 1, 1, 1, 1, 1)
+			if v.saved then GameTooltip:AddLine("Your saved loop: it stays as you made it.", 0.5, 1, 0.55, true) end
 			local st = v.safety and Routes.SAFETY[v.safety]
 			if st then GameTooltip:AddDoubleLine("For you", st[4], 1, 1, 1, st[1], st[2], st[3]) end
 			GameTooltip:AddDoubleLine("Loop", ("%.1f km, %s"):format(v.L / 1094, minutes(v.T)), 1, 1, 1, 1, 1, 1)
@@ -1863,6 +2408,45 @@ local function build()
 		GameTooltip:Show()
 	end)
 	win.farm:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	-- Skill-up mode: rate by Herbalism skill points an hour instead of gold.
+	-- (at the right of the herb list's heading)
+	win.mode = FX.Button(win, "Skill-up mode", 96, 18, { accent = { 1, 0.5, 0.25 } })
+	win.mode:SetPoint("BOTTOMRIGHT", win.list, "TOPRIGHT", -2, 1)
+	win.mode:SetScript("OnClick", function() ME.Call("routes skill-up", Routes.ToggleSkillUp, Routes) end)
+	win.mode:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Skill-up mode")
+		GameTooltip:AddLine("Rates herbs, loops and Where to farm by Herbalism skill points an hour instead of gold: orange herbs give a point a pick, yellow most picks, green now and then, grey none.", 1, 1, 1, true)
+		GameTooltip:AddLine(db().skillUp and "On: click for gold again." or "Off: click to level Herbalism.", 0.5, 1, 0.55, true)
+		GameTooltip:Show()
+	end)
+	win.mode:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	-- Your own loop: save it, use it, forget it, add or leave out stops.
+	local function loopButton(text, w, fn, tip)
+		local b = FX.Button(win, text, w, 22)
+		b:SetScript("OnClick", function() ME.Call("routes loop", fn) end)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(text)
+			GameTooltip:AddLine(tip, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return b
+	end
+	win.save = loopButton("Save loop", 76, function() Routes:SaveLoop() end,
+		"Keeps this loop for the zone, as it is: it no longer changes when prices or settings do, and opens first next time (also after a reload).")
+	win.save:SetPoint("BOTTOMLEFT", 12, 42)
+	win.useSaved = loopButton("Use saved", 76, function() Routes:UseSaved() end, "Shows your saved loop for this zone again.")
+	win.useSaved:SetPoint("LEFT", win.save, "RIGHT", 3, 0)
+	win.forget = loopButton("Forget", 60, function() Routes:ForgetSaved() end, "Forgets your saved loop here: the best loop is worked out again.")
+	win.forget:SetPoint("LEFT", win.useSaved, "RIGHT", 3, 0)
+	win.addNear = loopButton("Add spot near me", 112, function() Routes:AddNearest() end,
+		"Adds the known herb spot nearest you (within 250 yd) to the loop, where it adds the least walking. The loop is saved.")
+	win.addNear:SetPoint("LEFT", win.forget, "RIGHT", 3, 0)
+	win.leaveOut = loopButton("Leave stop out", 100, function() Routes:LeaveOut() end,
+		"While following: leaves the stop you are heading to out of the loop for good (or shift-click the arrow, or shift-click a stop on the map). The loop is saved.")
+	win.leaveOut:SetPoint("LEFT", win.addNear, "RIGHT", 3, 0)
 	win:HookScript("OnHide", function() if Routes.detailsFrame then Routes.detailsFrame:Hide() end end)
 	win:Hide()
 end
@@ -2099,7 +2683,7 @@ function Routes:Refresh()
 	elseif p.route and #p.route > 0 then
 		local v = p.variants and p.variants[p.pick]
 		win.summary:SetText(("%s: %d stops, %.1f km, %s  -  about %s"):format(v and (v.name == v.place and v.name or (v.name .. ", " .. v.place)) or "Loop",
-			herbStops(p.route), p.L / 1094, minutes(p.T), perHour(p.gph)))
+			herbStops(p.route), p.L / 1094, minutes(p.T), planRate(p.gph)))
 	elseif z and #z.spots > 0 then
 		win.summary:SetText("No herb here you can pick and sell yet.")
 	else
@@ -2112,8 +2696,23 @@ function Routes:Refresh()
 		local scanAge = ME.HerbPrices:Age()
 		if scanAge and ME.HerbPrices:Get(z.herbs[1] and z.herbs[1].id or 0) then src = ("auction scan %s (then %s)"):format(ME.HerbPrices.AgeText(scanAge), src) end
 		local loop = (db().loopMinutes or 15) > 0 and ("the best %d-min area"):format(db().loopMinutes) or "the whole zone"
-		win.note:SetText(Routes:SafetyText(z, p.variants and p.variants[p.pick]) .. "\n" .. Routes:GroundText(z, p.variants and p.variants[p.pick]) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick; stops passed within %d yd."):format(loop, src, f * 100 + 0.5,
-			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4, reach()))
+		local cur = p.variants and p.variants[p.pick]
+		if cur and cur.saved then loop = "your saved loop (kept as you made it)" end
+		local regrow, learned, nReg = regrowSecs(z.map)
+		if ME.LiveNodes and ME.LiveNodes.Regrow then regrow, learned, nReg = ME.LiveNodes:Regrow(z.map) end
+		local grow = learned and ("spots regrow in about %d min here (seen %d times)"):format(regrow / 60 + 0.5, nReg) or ("spots regrow in about %d min"):format(regrow / 60 + 0.5)
+		local skillLine = ""
+		if z.skillUp then
+			local give, grey = {}, {}
+			for _, row in ipairs(z.herbs) do
+				if row.canPick and (row.points or 0) > 0 then give[#give + 1] = ("%s (%s)"):format(row.name, row.colour or "?")
+				elseif row.canPick then grey[#grey + 1] = row.name end
+			end
+			skillLine = "\n" .. (#give > 0 and ("Herbs that still give skill points here: %s."):format(table.concat(give, ", ")) or "No herb here gives skill points at your skill any more.")
+				.. (#grey > 0 and (" Grey now: %s."):format(table.concat(grey, ", ")) or "")
+		end
+		win.note:SetText(Routes:SafetyText(z, cur) .. "\n" .. Routes:GroundText(z, cur) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick; %s; stops passed within %d yd."):format(loop, src, f * 100 + 0.5,
+			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4, grow, reach()) .. skillLine)
 	else
 		win.note:SetText("")
 	end
@@ -2129,7 +2728,11 @@ function Routes:Refresh()
 				r.icon:SetDesaturated(not row.canPick)
 				r.name:SetText(row.name)
 				if row.r then r.name:SetTextColor(row.r, row.g, row.b) end
-				r.info:SetText(("%s each  x%.1f  -  %d spots"):format(money(row.cash), row.yield, row.spots + 0.5))
+				if z.skillUp then
+					r.info:SetText(("%s  -  %s each  -  %d spots"):format(row.colour == "locked" and "not yet" or (row.colour or "?"), money(row.cash), row.spots + 0.5))
+				else
+					r.info:SetText(("%s each  x%.1f  -  %d spots"):format(money(row.cash), row.yield, row.spots + 0.5))
+				end
 				local included = self:Included(z, row)
 				r.check:SetTexture(included and "Interface\\Buttons\\UI-CheckBox-Check" or "Interface\\Buttons\\UI-CheckBox-Up")
 				r.check:SetAlpha(row.canPick and 1 or 0.3)
@@ -2137,6 +2740,10 @@ function Routes:Refresh()
 					r.gph:SetText(("needs %d"):format(row.req))
 					r.gph:SetTextColor(0.6, 0.6, 0.6)
 					r.sub:SetText("")
+				elseif z.skillUp then
+					r.gph:SetText(planRate(row.gph))
+					r.gph:SetTextColor(1, 0.6, 0.3)
+					r.sub:SetText((row.points or 0) > 0 and ("%.2f points a pick"):format(row.points) or "no points (grey)")
 				else
 					r.gph:SetText(perHour(row.gph))
 					r.gph:SetTextColor(1, 0.82, 0.25)
@@ -2153,7 +2760,7 @@ function Routes:Refresh()
 		local v = vs[i]
 		if v and #vs > 1 and not p.busy then
 			b.name:SetText(v.name)
-			b.sub:SetText(perHour(v.gph))
+			b.sub:SetText(planRate(v.gph))
 			b:SetSelected(p.pick == i)
 			b:SetAlpha((follow and p.pick ~= i) and 0.45 or 1)
 			b:Show()
@@ -2165,10 +2772,53 @@ function Routes:Refresh()
 	win.summary:SetPoint("TOPLEFT", map, "BOTTOMLEFT", 2, (#vs > 1 and not p.busy) and -42 or -8)
 	win.start:SetText(follow and "Stop route" or ((p.map and p.map ~= ME.HerbMap.Here()) and "Lead me there" or "Start route"))
 	win.start:SetEnabled(follow ~= nil or (p.route ~= nil and #p.route > 0))
+	win.head:SetText(z and z.skillUp and "HERBS FOR SKILL POINTS HERE" or "MOST PROFITABLE HERBS HERE")
+	win.mode:SetSelected(db().skillUp == true)
+	-- The loop buttons: what makes sense now.
+	local saved = p.map and self:Saved(p.map)
+	local cur = p.variants and p.variants[p.pick]
+	local hereOn = p.map ~= nil and p.map == ME.HerbMap.Here()
+	local followingHere = follow ~= nil and follow.map == p.map
+	win.save:SetEnabled(not p.busy and p.route ~= nil and herbStops(p.route) >= MIN_STOPS and not (cur and cur.saved))
+	win.useSaved:SetEnabled(saved ~= nil and not follow and not (cur and cur.saved))
+	win.forget:SetEnabled(saved ~= nil and not followingHere)
+	win.addNear:SetEnabled(not p.busy and hereOn and p.route ~= nil and #p.route >= 2)
+	win.leaveOut:SetEnabled(followingHere)
 	local listH = math.min(8, #list) * ROW
 	-- The note grows by a line or two with the safety line: make room for it.
 	local nh = tonumber(ME.Plain(ME.Try(win.note.GetStringHeight, win.note))) or 24
-	win:SetHeight(50 + MAPH + 8 + 16 + 30 + 18 + math.max(0, nh - 26) + listH + 52 + ((#vs > 1 and not p.busy) and 34 or 0))
+	win:SetHeight(50 + MAPH + 8 + 16 + 30 + 18 + math.max(0, nh - 26) + listH + 52 + 30 + ((#vs > 1 and not p.busy) and 34 or 0))
+end
+
+-- Shift-click on the window's map: the stop under the mouse leaves the loop.
+function Routes:MapClick(button)
+	if button ~= "LeftButton" or not (G("IsShiftKeyDown") and IsShiftKeyDown()) then return end
+	local p = self.plan
+	if not (p and p.route and map.canvas and G("GetCursorPosition")) then return end
+	local cx, cy = GetCursorPosition()
+	local sc = map.canvas:GetEffectiveScale() or 1
+	local left, top = map.canvas:GetLeft(), map.canvas:GetTop()
+	if not (cx and left and top) then return end
+	local x, y = (cx / sc - left) / view.w, (top - cy / sc) / view.h
+	local best, bd
+	for _, s in ipairs(p.route) do
+		if not s.via then
+			local d = math.sqrt(((s.x - x) * view.w) ^ 2 + ((s.y - y) * view.h) ^ 2)
+			if d <= 10 and (not bd or d < bd) then best, bd = s, d end
+		end
+	end
+	if best then self:RemoveStop(best) end
+end
+
+-- Skill-up mode on or off: everything is rated again.
+function Routes:ToggleSkillUp()
+	local d = db()
+	d.skillUp = not d.skillUp
+	ME:Print(d.skillUp and "Herb routes now rate herbs, loops and zones by Herbalism skill points an hour." or "Herb routes rate by gold an hour again.")
+	self:ApplySettings()
+	if self.plan and not follow and not (win and win:IsShown()) then self.plan = nil end
+	if self:FarmShown() then self:RankZones() end
+	self:Refresh()
 end
 
 ---------------------------------------------------------------------------
@@ -2283,7 +2933,12 @@ function Routes:RefreshDetails()
 		local b = self:Breakdown(z, v, p.set)
 		det.w.subtitle:SetText(("%s  -  %s (%s)"):format(zone, v.name, v.place))
 		line("head", "THE LOOP")
-		line("kv", "Gold per hour", ("%s  (%s a loop)"):format(perHour(v.gph), money(v.copper)))
+		if z.skillUp then
+			line("kv", "Skill points/h", ("%s  (%.1f a loop); gold on the way: %s"):format(planRate(v.gph), v.copper, perHour(b.copperH)))
+		else
+			line("kv", "Gold per hour", ("%s  (%s a loop)"):format(perHour(v.gph), money(v.copper)))
+		end
+		if v.saved then line("kv", "Your loop", "saved for this zone: kept as you made it, whatever prices or settings do (Forget lets the best loop back)") end
 		local outOfWay = (v.cutOut or 0) + (v.refine and v.refine.cut or 0)
 		line("kv", "Stops", ("%d of %d spots in the zone; %d dropped as not worth the detour%s"):format(herbStops(v.route), #z.spots, v.dropped,
 			outOfWay > 0 and (" (%d in out-of-the-way stretches)"):format(outOfWay) or ""))
@@ -2300,10 +2955,10 @@ function Routes:RefreshDetails()
 		line("kv", "Per hour", ("%s picks, %s herbs"):format(num(picksH), num(herbsH)))
 		line("kv", "Each pick", ("%s on average; each stop passed %s"):format(money(b.picksLoop > 0 and v.copper / b.picksLoop or 0), money(v.copper / math.max(1, herbStops(v.route)))))
 		line("head", "BY HERB, PER HOUR")
-		line("rowhead", "Herb", "Stops", "Picks", "Herbs", "Gold", "Share")
+		line("rowhead", "Herb", "Stops", "Picks", "Herbs", z.skillUp and "Points" or "Gold", "Share")
 		local slow = {}
 		for _, h in ipairs(b.herbs) do
-			local l = line("row", h.row.name, num(h.stops), num(h.picksH), num(h.herbsH), money(h.copperH), ("%d%%"):format(h.share * 100 + 0.5))
+			local l = line("row", h.row.name, num(h.stops), num(h.picksH), num(h.herbsH), z.skillUp and num(h.pointsH) or money(h.copperH), ("%d%%"):format(h.share * 100 + 0.5))
 			if h.row.r then l.cols[1]:SetTextColor(h.row.r, h.row.g, h.row.b) end
 			local t = h.row.trust
 			if t and t.perDay and t.perDay > 0 then
@@ -2327,7 +2982,13 @@ function Routes:RefreshDetails()
 		line("kv", "Herbs per pick", #own > 0 and ("yours: %s; others %.1f until you pick them 5 times"):format(table.concat(own, ", "), DEFAULT_YIELD)
 			or ("%.1f (assumed until you pick a herb 5 times)"):format(DEFAULT_YIELD))
 		line("kv", "Speed", ("%.1f yd/s %s (your fastest seen%s)"):format(b.speed, b.how, b.how == "on foot" and "; mounted speed is learned when you ride" or ""))
-		line("kv", "Picking", ("%d s a pick; spots regrow in about %d min"):format(b.pick, b.respawn / 60))
+		local _, learnedGrow, nGrow = regrowSecs(z.map)
+		if ME.LiveNodes and ME.LiveNodes.Regrow then _, learnedGrow, nGrow = ME.LiveNodes:Regrow(z.map) end
+		line("kv", "Picking", ("%d s a pick; spots regrow in about %d min%s"):format(b.pick, b.respawn / 60 + 0.5,
+			learnedGrow and (" (learned here, %d seen)"):format(nGrow) or ""))
+		if z.skillUp then
+			line("kv", "Skill points", "orange herbs give a point every pick, yellow most picks, green now and then, grey none (the colour is for your skill now)")
+		end
 		local cheap = {}
 		for _, row in ipairs(z.herbs) do
 			if row.canPick and row.perPick > 0 and not p.set[row.id] then cheap[#cheap + 1] = row.name end
@@ -2338,8 +2999,32 @@ function Routes:RefreshDetails()
 			line("head", "OTHER LOOPS HERE")
 			for i, o in ipairs(p.variants) do
 				if i ~= p.pick then
-					line("kv", o.name, ("%s  -  %d stops, %s, %s"):format(perHour(o.gph), #o.route, minutes(o.T), o.place))
+					line("kv", o.name, ("%s  -  %d stops, %s, %s"):format(planRate(o.gph), #o.route, minutes(o.T), o.place))
 				end
+			end
+		end
+		-- Your last runs here: what they brought against the estimate.
+		local runs = self:RunsOn(p.map, 3)
+		if #runs > 0 then
+			line("head", "YOUR LAST RUNS HERE")
+			local date = G("date")
+			for _, r in ipairs(runs) do
+				local when = date and ME.Try(date, "%d %b, %H:%M", r.t) or ""
+				local actual, est
+				if r.skill then
+					actual = rate((r.pts or 0) / math.max(1, r.min) * 60, true)
+					est = r.estPts and rate(r.estPts, true) or "-"
+				else
+					actual = perHour(r.gold / math.max(1, r.min) * 60)
+					est = perHour(r.est)
+				end
+				line("kv", when ~= "" and when or "A run", ("%d min, %d herbs%s: %s (est. %s)"):format(r.min + 0.5, r.herbs,
+					r.skill and (", +%d skill"):format(r.pts or 0) or "", actual, est))
+			end
+			local score, n = self:EstimateScore(p.map)
+			if score then
+				line("note", ("Your gold runs here (%d of 3 min or more) brought %d%% of the estimate on average%s."):format(n, score * 100 + 0.5,
+					score < 0.8 and ": the estimate is high here (more herbs taken by others, or more fighting)" or (score > 1.25 and ": better than expected" or "")))
 			end
 		end
 	end
@@ -2367,13 +3052,18 @@ function Routes:Announce()
 	local best = self:Best(3)
 	if #best == 0 then ME:Print("No herb here you can pick with a known price and spots yet.") return end
 	local parts = {}
-	for i, row in ipairs(best) do parts[#parts + 1] = ("%d. %s (~%s, %s a pick)"):format(i, row.name, perHour(row.gph), money(row.perPick)) end
-	ME:Print("Most profitable herbs here: " .. table.concat(parts, "  "))
+	if planSkill() then
+		for i, row in ipairs(best) do parts[#parts + 1] = ("%d. %s (~%s, %s)"):format(i, row.name, planRate(row.gph), row.colour or "?") end
+		ME:Print("Best herbs for skill points here: " .. table.concat(parts, "  "))
+	else
+		for i, row in ipairs(best) do parts[#parts + 1] = ("%d. %s (~%s, %s a pick)"):format(i, row.name, perHour(row.gph), money(row.perPick)) end
+		ME:Print("Most profitable herbs here: " .. table.concat(parts, "  "))
+	end
 	local p = self.plan
 	if p and p.variants and #p.variants > 0 then
 		local parts = {}
 		for _, v in ipairs(p.variants) do
-			parts[#parts + 1] = ("%s (%s, %d stops, %s, ~%s, %s)"):format(v.name, v.place, herbStops(v.route), minutes(v.T), perHour(v.gph), v.safety or "?")
+			parts[#parts + 1] = ("%s (%s, %d stops, %s, ~%s, %s)"):format(v.name, v.place, herbStops(v.route), minutes(v.T), planRate(v.gph), v.safety or "?")
 		end
 		ME:Print("Loops here: " .. table.concat(parts, "; "))
 	end
@@ -2430,7 +3120,7 @@ function Routes:RankZones()
 	local faction = ME.Plain((UnitFactionGroup("player")))
 	local mine = faction == "Horde" and "H" or (faction == "Alliance" and "A" or nil)
 	local here = continent((ME.HerbMap.Here()))
-	local farm = { busy = true, rows = {}, level = level, skill = ME.Herbs:Skill(), done = 0, total = #ZONES }
+	local farm = { busy = true, rows = {}, level = level, skill = ME.Herbs:Skill(), done = 0, total = #ZONES, skillUp = db().skillUp == true }
 	self.farm = farm
 	self:RefreshFarm()
 	run(function()
@@ -2614,7 +3304,7 @@ local function farmRow(i)
 			GameTooltip:AddLine(("Keeps away from danger: %d spots left out, %d turning points to go around camps."):format(z.unsafeSpots or 0, z.vias or 0), 0.75, 0.75, 0.75, true)
 		end
 		GameTooltip:AddDoubleLine("Best loop", ("%s, %d stops, %s"):format(z.place or "whole zone", z.stops or 0, minutes(z.T or 0)), 1, 1, 1, 1, 1, 1)
-		GameTooltip:AddDoubleLine("Gold per hour", perHour(z.gph), 1, 1, 1, 1, 0.82, 0.25)
+		GameTooltip:AddDoubleLine(rateLabel(Routes.farm and Routes.farm.skillUp), farmRate(z.gph), 1, 1, 1, 1, 0.82, 0.25)
 		GameTooltip:AddDoubleLine("Spots known", z.spots, 1, 1, 1, 1, 1, 1)
 		if #z.herbs > 0 then GameTooltip:AddDoubleLine("Herbs in the loop", table.concat(z.herbs, ", "), 1, 1, 1, 1, 1, 1) end
 		if z.locked then GameTooltip:AddLine(("%s grows here too, from Herbalism %d."):format(z.locked.name, z.locked.req), 0.6, 0.8, 1, true) end
@@ -2638,11 +3328,11 @@ local function fillRow(r, i, z, y)
 	r.name:SetTextColor(z.safety == "high" and 0.7 or 1, z.safety == "high" and 0.7 or 1, z.safety == "high" and 0.7 or 1)
 	r.tag:SetText(z.enemy and "|cffff6060Enemy|r" or s[4])
 	r.tag:SetTextColor(s[1], s[2], s[3])
-	r.gph:SetText(perHour(z.gph))
+	r.gph:SetText(farmRate(z.gph))
 	-- The two herbs that pay most here (all of them in the tooltip).
 	r.sub:SetText(table.concat({ z.herbs[1], z.herbs[2] }, ", ") .. (z.other and "  ·  other continent" or ""))
 	local goal = goalCopper()
-	if goal > 0 and z.gph > 0 then
+	if goal > 0 and z.gph > 0 and not (Routes.farm and Routes.farm.skillUp) then
 		local m = goal / z.gph * 60
 		r.goal:SetText(m >= 60 and ("%dh %02dm to your gold"):format(m / 60, m % 60) or ("%d min to your gold"):format(m + 0.5))
 	else
@@ -2673,7 +3363,8 @@ function Routes:RefreshFarm()
 	elseif #now == 0 then
 		farmF.status:SetText("No zone for your level has herb spots known yet. Install GatherMate2 with GatherMate2_Data for every zone's spots.")
 	else
-		farmF.status:SetText("Best loops for your level, gold per hour, best first. Click a zone to open its loop.")
+		farmF.status:SetText(f.skillUp and "Best loops for your level, Herbalism skill points per hour (skill-up mode), best first. Click a zone to open its loop."
+			or "Best loops for your level, gold per hour, best first. Click a zone to open its loop.")
 	end
 	local y = -76 - math.max(14, (tonumber(ME.Plain(ME.Try(farmF.status.GetStringHeight, farmF.status))) or 12)) - 6
 	local used = 0
@@ -2706,13 +3397,15 @@ function Routes:RefreshFarm()
 	farmF:SetHeight(-y + 14 + fh)
 end
 
+function Routes:FarmShown() return farmF ~= nil and farmF:IsShown() end
+
 function Routes:ToggleFarm()
 	if not farmF then buildFarm() end
 	if farmF:IsShown() then farmF:Hide() return end
 	farmF:Show()
 	local f = self.farm
 	local level = ME.Plain(UnitLevel("player")) or 1
-	if not f or (not f.busy and (f.level ~= level or f.skill ~= ME.Herbs:Skill())) then self:RankZones() else self:RefreshFarm() end
+	if not f or (not f.busy and (f.level ~= level or f.skill ~= ME.Herbs:Skill() or (f.skillUp or false) ~= (db().skillUp == true))) then self:RankZones() else self:RefreshFarm() end
 end
 
 -- Opens Herb routes on a zone's loop (from Where to farm).
@@ -2735,7 +3428,7 @@ function Routes:AnnounceFarm()
 	local parts = {}
 	for i = 1, math.min(3, #now) do
 		local z = now[i]
-		parts[#parts + 1] = ("%d. %s (%d-%d, %s) ~%s%s"):format(i, z.name, z.lo, z.hi, SAFETY[z.safety][4]:lower(), perHour(z.gph),
+		parts[#parts + 1] = ("%d. %s (%d-%d, %s) ~%s%s"):format(i, z.name, z.lo, z.hi, SAFETY[z.safety][4]:lower(), farmRate(z.gph),
 			#z.herbs > 0 and (": " .. table.concat(z.herbs, ", ")) or "")
 	end
 	ME:Print("Where to farm herbs at level " .. f.level .. ": " .. table.concat(parts, "  "))
@@ -2774,7 +3467,9 @@ function Routes:RefreshHUD()
 		hud.title:SetText(("Stop %d/%d: %s  -  %d yd"):format(follow.idx, #follow.route, stopName(s), (follow.dist or 0) + 0.5))
 	end
 	local mins = math.max(1 / 60, (GetTime() - follow.started) / 60)
-	hud.sub:SetText(("Loop %d  -  %d picked  -  %s (%s/h)"):format(follow.loops + 1, follow.found, money(follow.earned), money(follow.earned / mins * 60)))
+	local gained = follow.skillUp and ((ME.Herbs:Skill() or follow.skill0 or 0) - (follow.skill0 or 0)) or 0
+	hud.sub:SetText(("Loop %d  -  %d picked%s  -  %s (%s/h)"):format(follow.loops + 1, follow.found, gained > 0 and ("  -  +%d skill"):format(gained) or "",
+		money(follow.earned), money(follow.earned / mins * 60)))
 	hud:Show()
 end
 
@@ -2844,21 +3539,27 @@ local function buildArrow()
 	arrow.icon:SetPoint("RIGHT", arrow.what, "LEFT", -4, 0)
 	arrow:SetScript("OnDragStart", function(self)
 		self.dragged = true
-		self:StartMoving()
+		ME.Call("route arrow drag", self.StartMoving, self)
 	end)
 	arrow:SetScript("OnDragStop", function(self)
-		savedArrowSpot(self)
+		ME.Call("route arrow drag", savedArrowSpot, self)
 		-- The release that ends a drag is not a click (some clients send one).
 		C_Timer.After(0.05, function() self.dragged = nil end)
 	end)
 	arrow:SetScript("OnClick", function(self, button)
 		if self.dragged then self.dragged = nil return end -- the end of a drag, not a click
-		if button == "RightButton" then Routes:Stop() else Routes:Skip() end
+		ME.Call("route arrow click", function()
+			if button == "RightButton" then Routes:Stop()
+			elseif G("IsShiftKeyDown") and IsShiftKeyDown() then Routes:LeaveOut()
+			else Routes:Skip() end
+		end)
 	end)
 	arrow:SetScript("OnMouseWheel", function(self, delta)
-		local d = db()
-		d.arrowScale = math.max(0.6, math.min(2, math.floor(((d.arrowScale or 1) + delta * 0.1) * 10 + 0.5) / 10))
-		self:SetScale(d.arrowScale)
+		ME.Call("route arrow size", function()
+			local d = db()
+			d.arrowScale = math.max(0.6, math.min(2, math.floor(((d.arrowScale or 1) + delta * 0.1) * 10 + 0.5) / 10))
+			self:SetScale(d.arrowScale)
+		end)
 	end)
 	arrow:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -2866,6 +3567,8 @@ local function buildArrow()
 		GameTooltip:AddLine("Points along the walk to the next stop, and moves on once you are close enough to see its herb on the minimap.", 1, 1, 1, true)
 		GameTooltip:AddLine("Drag: move it.  Mouse wheel: resize.", 0.6, 0.85, 1, true)
 		GameTooltip:AddLine("Click: skip this stop.  Right-click: stop the route.", 0.5, 1, 0.55, true)
+		GameTooltip:AddLine("Shift-click: leave this stop out of the loop for good (the loop is saved).", 0.5, 1, 0.55, true)
+
 		GameTooltip:Show()
 	end)
 	arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3150,7 +3853,7 @@ function Routes:ApplySettings()
 	self:RefreshHUD()
 	self:RefreshMinimap()
 	-- A new loop length or cheap-herb limit: work the route out again.
-	local key = (db().loopMinutes or 15) .. ":" .. (db().cheapPercent or 25) .. ":" .. tostring(db().avoidDanger ~= false) .. ":" .. reach() .. ":" .. tostring(db().terrain ~= false)
+	local key = (db().loopMinutes or 15) .. ":" .. (db().cheapPercent or 25) .. ":" .. tostring(db().avoidDanger ~= false) .. ":" .. reach() .. ":" .. tostring(db().terrain ~= false) .. ":" .. tostring(db().skillUp == true)
 	if builtWith and builtWith ~= key then self:ForgetDanger() end
 	if builtWith and builtWith ~= key then
 		if win and win:IsShown() then self:Plan() elseif self.plan and not follow then self.plan = nil end
@@ -3159,9 +3862,7 @@ function Routes:ApplySettings()
 	-- Near me switched: open the matching loop.
 	local p = self.plan
 	if p and p.variants and not follow and self.nearMeWas ~= nil and self.nearMeWas ~= (db().nearMe and true or false) then
-		local pickI = 1
-		if db().nearMe then for i, v in ipairs(p.variants) do if v.near then pickI = i break end end end
-		self:Pick(pickI)
+		self:Pick(self:DefaultPick(p))
 	end
 	self.nearMeWas = db().nearMe and true or false
 	self:RefreshWorld()
@@ -3174,7 +3875,7 @@ function Routes:OnLogin()
 		if d.passYards == 45 then d.passYards = 100 end
 		d.passMoved = true
 	end
-	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25) .. ":" .. tostring(d.avoidDanger ~= false) .. ":" .. reach() .. ":" .. tostring(d.terrain ~= false)
+	builtWith = (d.loopMinutes or 15) .. ":" .. (d.cheapPercent or 25) .. ":" .. tostring(d.avoidDanger ~= false) .. ":" .. reach() .. ":" .. tostring(d.terrain ~= false) .. ":" .. tostring(d.skillUp == true)
 	d.skip = d.skip or {}
 	d.take = d.take or {}
 	ME:Listen("HERB_LOOTED", onHerb)
@@ -3191,6 +3892,9 @@ function Routes:OnLogin()
 		Routes:RefreshHUD()
 	end)
 	ME:Listen("HERB_SEEN", function() if follow then Routes:RefreshHUD() end end)
+	-- Find Herbs turned on or off (by you, or any add-on): the button follows.
+	ME:On("MINIMAP_UPDATE_TRACKING", function() if follow then Routes:CheckFindHerbs() end end)
+
 	C_Timer.NewTicker(0.25, function() ME.Call("route follow", followTick) end)
 	C_Timer.NewTicker(0.1, function() ME.Call("route live", liveTick) end)
 	-- Elites on nameplates: remembered so loops keep away from them.

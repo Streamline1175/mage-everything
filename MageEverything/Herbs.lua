@@ -89,8 +89,22 @@ local COLOR = {
 ---------------------------------------------------------------------------
 -- Data
 ---------------------------------------------------------------------------
--- Herbalism skill: rank, cap (nil when not learned).
+-- Herbalism skill: rank, cap (nil when not learned). Kept for a second
+-- (the arrow and overlay ask for every stop, every frame); a skill change
+-- reads it afresh.
+local skillCache = { at = nil }
+local readSkill
 function Herbs:Skill()
+	local now = GetTime()
+	local c = skillCache
+	if c.at and now - c.at < 1 and now >= c.at then return c.rank, c.max end
+	c.rank, c.max = readSkill()
+	c.at = now
+	return c.rank, c.max
+end
+function Herbs.ForgetSkill() skillCache.at = nil end
+
+function readSkill()
 	if GetProfessions and GetProfessionInfo then
 		local list = { GetProfessions() }
 		for i = 1, 2 do
@@ -154,6 +168,23 @@ function Herbs.NodeInfo(id)
 		end
 	end
 	return nil
+end
+
+-- Skill points a pick of this herb is likely to bring at your skill (or
+-- the skill given): 1 while orange, then falling from 1 at yellow to 0 at
+-- grey (Classic's odds: (grey - skill) / (grey - yellow)); 0 when you
+-- cannot pick it. Also the colour's name.
+function Herbs.PointsPerPick(id, skill)
+	if skill == nil then skill = Herbs:Skill() end
+	for _, n in ipairs(NODES) do
+		if n[1] == id then
+			local col = colorFor(n, skill)
+			if col == "locked" or col == "grey" then return 0, col end
+			if col == "orange" then return 1, col end
+			return math.max(0, math.min(1, (n[6] - skill) / (n[6] - n[4]))), col
+		end
+	end
+	return 0, nil
 end
 
 -- Every herb's item ID (node herbs, then the extras), for price scans.
@@ -596,6 +627,7 @@ function Herbs:OnLogin()
 	-- Banner when a skill-up unlocks a new herb.
 	local last = self:Skill()
 	local function skillChanged()
+		Herbs.ForgetSkill()
 		local now = Herbs:Skill()
 		if now and last and now > last and ME.db.alerts.herbs ~= false then
 			for _, n in ipairs(NODES) do

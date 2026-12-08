@@ -35,7 +35,44 @@ local function upOn(map) return bucket("liveUp", map) end         -- key -> { t,
 local function emptyOn(map) return bucket("liveEmpty", map) end   -- key -> time()
 local function seenOn(map) return bucket("liveSeen", map) end     -- key -> { up, empty }
 
-local function respawn() return (db().respawnMinutes or 5) * 60 end
+---------------------------------------------------------------------------
+-- Regrowth: learned per zone from spots picked or found empty and later
+-- seen up again (the median of the last few, kept between 3 and 30
+-- minutes), else the routes.respawnMinutes setting.
+---------------------------------------------------------------------------
+local REGROW_MIN, REGROW_MAX = 180, 1800 -- seconds a learned regrowth is kept between
+local REGROW_SAMPLES = 3                 -- regrowths seen in a zone before it is trusted
+local REGROW_KEEP = 15                   -- regrowths kept a zone
+local function setting() return math.max(1, tonumber(db().respawnMinutes) or 5) * 60 end
+local function regrowList(map)
+	local all = ME.root.regrow
+	return all and map and all[map] or nil
+end
+-- Seconds a spot takes to grow back on this map; and whether it is learned
+-- (with how many regrowths it comes from).
+function Live:Regrow(map)
+	local list = regrowList(map)
+	if type(list) ~= "table" or #list < REGROW_SAMPLES then return setting(), false, list and #list or 0 end
+	local s = {}
+	for i, v in ipairs(list) do s[i] = v end
+	table.sort(s)
+	local n = #s
+	local med = n % 2 == 1 and s[(n + 1) / 2] or (s[n / 2] + s[n / 2 + 1]) / 2
+	return math.max(REGROW_MIN, math.min(REGROW_MAX, med)), true, n
+end
+-- A spot picked or found empty at t0 is up again now: one regrowth seen.
+-- Too soon (another herb beside it) or too late (it may have been up long
+-- before you came by) says little, and is not kept.
+function Live:LearnRegrow(map, secs)
+	if not map or type(secs) ~= "number" or secs < 90 or secs > 2700 then return end
+	ME.root.regrow = ME.root.regrow or {}
+	local list = ME.root.regrow[map] or {}
+	ME.root.regrow[map] = list
+	list[#list + 1] = math.floor(secs + 0.5)
+	while #list > REGROW_KEEP do table.remove(list, 1) end
+end
+local herePlace
+local function respawn() return (Live:Regrow(herePlace)) end
 local function getCVar(name)
 	local get = (C_CVar and C_CVar.GetCVar) or G("GetCVar")
 	local v = get and ME.Try(get, name)
@@ -103,11 +140,11 @@ end
 local function marked()
 	local isObj = ME.Bool(ME.Try(G("UnitIsGameObject"), "softinteract"))
 	if not isObj then
-		local guid = ME.Plain(ME.Try(UnitGUID, "softinteract"))
+		local guid = ME.Plain((ME.Try(UnitGUID, "softinteract")))
 		isObj = type(guid) == "string" and guid:find("^GameObject") ~= nil
 	end
 	if not isObj then return nil end
-	local name = ME.Plain(ME.Try(UnitName, "softinteract"))
+	local name = ME.Plain((ME.Try(UnitName, "softinteract")))
 	if type(name) ~= "string" then return true end
 	return ME.Herbs.NodeByName(name) or false, name
 end
@@ -121,13 +158,17 @@ local function count(map, k, what)
 	local s = seenOn(map)
 	s[k] = s[k] or { up = 0, empty = 0 }
 	s[k][what] = s[k][what] + 1
+	s[k].t = time()
 end
 
 local picked = { guid = nil, at = 0 } -- the herb just picked (still marked a moment)
+local UNKNOWN_SNAP = 10                -- yards: a herb where no spot is known keys to this grid when GUIDs are hidden
 local function seeHerb(id, name)
 	local map, x, y = ME.HerbMap.Here()
 	if not map then return end
-	local guid = ME.Plain(ME.Try(UnitGUID, "softinteract"))
+	herePlace = map
+	local guid = ME.Plain((ME.Try(UnitGUID, "softinteract")))
+	if type(guid) ~= "string" then guid = nil end
 	-- The herb just picked, still marked a moment (its GUID, or any herb for 3 s when GUIDs are hidden).
 	local since = GetTime() - picked.at
 	if (guid ~= nil and guid == picked.guid and since < 10) or (guid == nil and since < 3) then return end
@@ -137,15 +178,30 @@ local function seeHerb(id, name)
 	-- An unnamed object counts only where a herb is known to grow.
 	if not spot and not known then return end
 	local sx, sy, k
+	local w, h = ME.HerbMap.MapSize(map)
 	if spot then
 		sx, sy, k = spot.x, spot.y, spot.key
+	elseif guid and chase and chase.guid == guid and chase.unknown then
+		-- The same herb as before: it stays where it was first placed.
+		sx, sy, k = chase.x, chase.y, chase.key
 	else
 		-- A herb where none was known: ahead of you, about half the range.
-		local w, h = ME.HerbMap.MapSize(map)
 		local facing = G("GetPlayerFacing") and ME.Plain(GetPlayerFacing()) or 0
 		local yd = r * 0.5
 		sx, sy = x - math.sin(facing) * yd / w, y - math.cos(facing) * yd / h
-		k = key(sx, sy)
+		if guid then
+			-- Keyed by the herb itself, so turning or walking up to it is still one herb.
+			k = "g:" .. guid
+		else
+			-- No GUID: snapped to a grid; one close to the herb chased is that herb.
+			if chase and chase.unknown and chase.map == map and math.sqrt(((chase.x - sx) * w) ^ 2 + ((chase.y - sy) * h) ^ 2) < 25 then
+				sx, sy, k = chase.x, chase.y, chase.key
+			else
+				sx = (math.floor(sx * w / UNKNOWN_SNAP) + 0.5) * UNKNOWN_SNAP / w
+				sy = (math.floor(sy * h / UNKNOWN_SNAP) + 0.5) * UNKNOWN_SNAP / h
+				k = key(sx, sy)
+			end
+		end
 	end
 	known = known or (spot and spot.id)
 	local ups = upOn(map)
@@ -154,13 +210,22 @@ local function seeHerb(id, name)
 		local s = seenOn(map)
 		if s[chase.key] and s[chase.key].up > 0 then s[chase.key].up = s[chase.key].up - 1 end
 		ups[chase.key] = nil
-		count(map, k, "up")
+		if spot then count(map, k, "up") end
 		ups[k] = { t = time(), id = known, x = sx, y = sy }
 	end
 	local old = ups[k]
 	-- Each sighting counts once (the mark comes and goes as you turn).
 	if not old or time() - old.t > respawn() then
-		count(map, k, "up")
+		-- Only known spots keep a tally (that is what routes weigh).
+		if spot then
+			count(map, k, "up")
+			-- Picked or found empty before, up again now: a regrowth seen.
+			local was = math.max(emptyOn(map)[k] or 0, (ME.root.picked and ME.root.picked[map] and ME.root.picked[map][k]) or 0)
+			if was > 0 then
+				Live:LearnRegrow(map, time() - was)
+				if ME.root.picked and ME.root.picked[map] then ME.root.picked[map][k] = nil end
+			end
+		end
 		stats.herbs = stats.herbs + 1
 		root().herbs = (root().herbs or 0) + 1
 	end
@@ -175,9 +240,11 @@ local function seeHerb(id, name)
 		end
 	end
 	if not Live:On() then return end
-	local fresh = not chase or chase.key ~= k
-	chase = { map = map, x = sx, y = sy, id = known, key = k, name = name or (known and ME.Herbs.NodeInfo(known)) or "Herb", at = GetTime(), guid = guid }
+	-- A new herb to go to (not the one already led to, however it is keyed).
+	local fresh = not chase or (chase.key ~= k and not (guid and chase.guid == guid))
+	chase = { map = map, x = sx, y = sy, id = known, key = k, name = name or (known and ME.Herbs.NodeInfo(known)) or "Herb", at = GetTime(), guid = guid, unknown = not spot or nil }
 	if fresh then
+		stats.pings = (stats.pings or 0) + 1
 		if db().upSound ~= false then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175, "SFX") end
 		ME:Fire("HERB_SEEN", map, k, sx, sy, known)
 	end
@@ -198,7 +265,7 @@ end
 function Live:EmptyLeft(map, k)
 	local t = ME.root.liveEmpty and ME.root.liveEmpty[map] and ME.root.liveEmpty[map][k]
 	if not t then return 0 end
-	return math.max(0, t + respawn() - time())
+	return math.max(0, t + (Live:Regrow(map)) - time())
 end
 -- When a spot was last seen up (seconds ago), while that is recent.
 function Live:UpAgo(map, k)
@@ -235,6 +302,7 @@ end
 local lastTick
 local function tick()
 	local now = GetTime()
+	herePlace = ME.HerbMap.Here()
 	local dt = lastTick and math.min(0.5, now - lastTick) or 0.2
 	lastTick = now
 	local m, name = marked()
@@ -291,7 +359,7 @@ Live._stats = stats
 -- A pick: the herb led to is done; and it proves marking works or not.
 local function onPick(id)
 	if not ME.Herbs.NodeInfo(id) then return end
-	picked.guid, picked.at = ME.Plain(ME.Try(UnitGUID, "softinteract")), GetTime()
+	picked.guid, picked.at = ME.Plain((ME.Try(UnitGUID, "softinteract"))), GetTime()
 	local map, x, y = ME.HerbMap.Here()
 	if chase and map == chase.map then
 		local w, h = ME.HerbMap.MapSize(map)
@@ -344,13 +412,46 @@ function Live:OnLogin()
 		if not (ME.Routes:Following() or (ME.Overlay and ME.Overlay:Shown())) then lastTick = nil return end
 		ME.Call("live herbs", tick)
 	end)
-	-- Old marks go.
-	local cutoff = time() - 3600
+	-- Old marks go, now and then.
+	Live:Prune()
+	C_Timer.NewTicker(300, function() ME.Call("live herbs prune", Live.Prune, Live) end)
+end
+
+-- Keeps the saved marks small: up and empty marks an hour at most (and
+-- SEEN_CAP a zone), tallies a month at most and SEEN_CAP a zone (the
+-- oldest go). Tallies of herbs where no spot was known (an old version
+-- counted those at a new place every moment) go too.
+local SEEN_CAP, MARK_CAP = 1500, 400
+local function trim(list, cap, stamp)
+	local n, order = 0, {}
+	for k, v in pairs(list) do n = n + 1 order[n] = k end
+	if n <= cap then return end
+	table.sort(order, function(a, b) return (stamp(list[a]) or 0) < (stamp(list[b]) or 0) end)
+	for i = 1, n - cap do list[order[i]] = nil end
+end
+function Live:Prune(now)
+	now = now or time()
+	local function stampOf(v) return type(v) == "table" and v.t or v end
 	for _, name in ipairs({ "liveUp", "liveEmpty" }) do
 		for _, list in pairs(ME.root[name] or {}) do
 			for k, v in pairs(list) do
-				if (type(v) == "table" and v.t or v) < cutoff then list[k] = nil end
+				local t = stampOf(v)
+				if type(t) ~= "number" or t < now - 3600 or type(k) ~= "string" or k:sub(1, 2) == "g:" and t < now - 1800 then list[k] = nil end
+			end
+			trim(list, MARK_CAP, stampOf)
+		end
+	end
+	for _, list in pairs(ME.root.liveSeen or {}) do
+		for k, v in pairs(list) do
+			if type(v) ~= "table" or type(k) ~= "string" or k:sub(1, 2) == "g:" then
+				list[k] = nil
+			elseif v.t and v.t < now - 30 * 86400 then
+				list[k] = nil
+			elseif not v.t and (v.empty or 0) == 0 and (v.up or 0) <= 1 then
+				-- From before tallies were dated: a single sighting is most likely a stray.
+				list[k] = nil
 			end
 		end
+		trim(list, SEEN_CAP, function(v) return v.t end)
 	end
 end

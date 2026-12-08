@@ -28,6 +28,7 @@ local CELL = 8             -- yards: the learned path's grid
 local MARGIN = 160         -- yards round a leg that its learned path may use
 local WALK_CELL = 15       -- yards: cells of ground you have walked
 local WALK_CAP = 25000     -- walked cells kept a zone
+local WALK_TOTAL = 80000   -- walked cells kept in all (the zones walked longest ago go first)
 local MARK_CAP = 300       -- drops and stuck places kept a zone
 local TIMEOUT = 25         -- seconds a Polestar search may take
 
@@ -148,6 +149,7 @@ function Terrain:Forget(map)
 	else
 		ME.root.ground = {}
 	end
+	Terrain.walkTotal = nil
 	Terrain.changed = (Terrain.changed or 0) + 1
 end
 
@@ -186,9 +188,41 @@ function Terrain:Track(map, x, y, w, h)
 		if not g.walked[key] and (g.cells or 0) < WALK_CAP then
 			g.walked[key] = true
 			g.cells = (g.cells or 0) + 1
+			g.walkedAt = time and time() or 0
+			Terrain.walkTotal = (Terrain.walkTotal or Terrain.WalkedTotal()) + 1
+			if Terrain.walkTotal > WALK_TOTAL then Terrain.TrimWalked(map) end
 		end
 	end
 	if went then return "drop", fx, fy end
+end
+
+-- Walked cells kept in all zones.
+function Terrain.WalkedTotal()
+	local n = 0
+	for _, g in pairs(ME.root.ground or {}) do
+		if type(g) == "table" then n = n + (tonumber(g.cells) or 0) end
+	end
+	return n
+end
+-- Over the total: the walked ground of the zones walked longest ago goes
+-- (drops and stuck places stay), never the zone you are in.
+function Terrain.TrimWalked(keepMap, cap)
+	cap = cap or WALK_TOTAL
+	local total = Terrain.WalkedTotal()
+	while total > cap do
+		local oldMap, oldAt
+		for m, g in pairs(ME.root.ground or {}) do
+			if m ~= keepMap and type(g) == "table" and (tonumber(g.cells) or 0) > 0 and (not oldAt or (g.walkedAt or 0) < oldAt) then
+				oldMap, oldAt = m, g.walkedAt or 0
+			end
+		end
+		if not oldMap then break end
+		local g = ME.root.ground[oldMap]
+		total = total - (tonumber(g.cells) or 0)
+		g.walked, g.cells = {}, 0
+	end
+	Terrain.walkTotal = total
+	return total
 end
 
 ---------------------------------------------------------------------------
@@ -381,9 +415,15 @@ local function learnedOrStraight(q, why)
 	return res
 end
 
+-- Answers that only say why no search was made now (in combat, the
+-- walking map not loaded, a timeout or an error) are not kept: the next ask
+-- searches again. Polestar's own "no walk there" answers are kept.
+local LASTING = { unreachable = true, offmesh = true, outside = true }
+Terrain.LASTING = LASTING
+
 -- Answers go out on the next frame, outside any search's coroutine.
 local function finish(q, res)
-	if not q.live then keep(q.key, res) end
+	if not q.live and (res.why == nil or LASTING[res.why]) then keep(q.key, res) end
 	C_Timer.After(0, function()
 		local ok, err = pcall(q.cb, res)
 		if not ok then ME:Print("Herb route path failed: " .. tostring(err)) end
@@ -393,11 +433,13 @@ end
 function pump()
 	if busy or #queue == 0 then return end
 	local q = table.remove(queue, 1)
-	local P = Terrain:Engine()
+	local P, notWhy = Terrain:Engine()
 	local c, ax, ay = Terrain.ToWorld(q.map, q.a.x, q.a.y)
 	local c2, bx, by = Terrain.ToWorld(q.map, q.b.x, q.b.y)
-	if not (P and c and c == c2) or (P.Available and not ME.Plain(P.Available(c))) then
-		finish(q, learnedOrStraight(q, P and "nomap" or nil))
+	if not (P and c and c == c2) or (P.Available and not ME.Plain((ME.Try(P.Available, c)))) then
+		-- No router for now (combat, not loaded yet): straight, not kept.
+		local why = P and "nomap" or ((notWhy == "combat" or notWhy == "unloaded") and notWhy or nil)
+		finish(q, learnedOrStraight(q, why))
 		return pump()
 	end
 	local token = {}
@@ -408,7 +450,7 @@ function pump()
 		finish(q, res)
 		pump()
 	end
-	local faction = G("UnitFactionGroup") and ME.Plain(UnitFactionGroup("player"))
+	local faction = G("UnitFactionGroup") and ME.Plain((UnitFactionGroup("player")))
 	local opts = { profile = (faction == "Alliance" or faction == "Horde") and faction or nil }
 	local ok, err = pcall(P.Find, c, { x = ax, y = ay }, { x = bx, y = by }, function(points, cost, job)
 		if type(points) ~= "table" then
@@ -441,22 +483,36 @@ function pump()
 end
 
 -- The walk from a to b ({x, y} 0-1 on map); cb(res) once. live: from where
--- you stand (not kept, and first in line).
-function Terrain:Path(map, a, b, cb, live)
+-- you stand (not kept, and first in line). owner: who asked (Cancel(owner)
+-- drops only that one's searches). The answer is shared with the cache:
+-- copy it before changing it.
+function Terrain:Path(map, a, b, cb, live, owner)
+	if not map then return end
 	local key = not live and ("%d:%.4f:%.4f:%.4f:%.4f:%d"):format(map, a.x, a.y, b.x, b.y, Terrain.changed or 0) or nil
 	if key and cache[key] then
 		local res = cache[key]
 		C_Timer.After(0, function() cb(res) end)
 		return
 	end
-	local q = { map = map, a = { x = a.x, y = a.y }, b = { x = b.x, y = b.y }, cb = cb, key = key, live = live }
+	local q = { map = map, a = { x = a.x, y = a.y }, b = { x = b.x, y = b.y }, cb = cb, key = key, live = live, owner = owner }
 	if live then table.insert(queue, 1, q) else queue[#queue + 1] = q end
 	pump()
 end
 
--- Drops what is waiting (a new loop replaces the old one's searches).
-function Terrain:Cancel()
-	for i = #queue, 1, -1 do if not queue[i].live then table.remove(queue, i) end end
+-- Drops what is waiting for this owner (a loop given up, or replaced). Their
+-- callbacks never come: the owner resets itself. Without an owner, every
+-- search that is not from where you stand.
+function Terrain:Cancel(owner)
+	for i = #queue, 1, -1 do
+		local q = queue[i]
+		if not q.live and (owner == nil or q.owner == owner) then table.remove(queue, i) end
+	end
+end
+-- Searches waiting for this owner (for tests and the window).
+function Terrain:Waiting(owner)
+	local n = 0
+	for _, q in ipairs(queue) do if owner == nil or q.owner == owner then n = n + 1 end end
+	return n
 end
 
 function Terrain:Busy() return busy ~= nil or #queue > 0 end
