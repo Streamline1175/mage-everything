@@ -52,6 +52,7 @@ Dungeon.lua
 QuestMarks.lua
 LowRank.lua
 Extras.lua
+Mailbox.lua
 Procs.lua
 LootWindow.lua
 Hub.lua

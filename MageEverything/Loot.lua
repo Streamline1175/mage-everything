@@ -12,6 +12,7 @@ local FX = ME.FX
 local Value = ME.Value
 
 local function db() return ME.db.loot end
+local function G_(name) return rawget(_G, name) end
 
 -- active: seconds played before the last reload; resumed: when this stretch
 -- began; seen: last update (all wall-clock times, so a /reload or a quick
@@ -336,18 +337,8 @@ end
 -- Windows where "You receive item" means you bought, took from the mail
 -- or traded for it: not loot.
 local NOT_LOOT = { vendor = true, mail = true, auction = true, trade = true }
-local function onLoot(text)
-	if not db().enabled then return end
-	local link, qty, pushed = Loot.ParseItem(text)
-	if not link then return end
-	local ctx = pushed and ME.Ledger and ME.Ledger.Context and ME.Ledger.Context()
-	if ctx and NOT_LOOT[ctx] then return end
-	price(link, qty)
-end
 
-local function onMoney(text)
-	if not db().enabled then return end
-	local coin = Loot.ParseMoney(text)
+local function addCoin(coin)
 	if Loot:Paused() then
 		if coin > 0 then Loot:Feed("Interface\\Icons\\INV_Misc_Coin_02", "Coin |cff888888paused|r", coin, true) end
 		return
@@ -360,6 +351,74 @@ local function onMoney(text)
 	addEvent(coin)
 	if coin > 0 then Loot:Feed("Interface\\Icons\\INV_Misc_Coin_02", "Coin", coin, true) end
 	Loot:Refresh()
+end
+
+-- In combat and in instances the game can hide the text of loot and coin
+-- messages. Your own loot is then taken from the loot window instead (the
+-- slots Farm credits as you take them). Each slot is matched to one
+-- message, hidden or readable, so nothing is counted twice:
+--   readable message + slot: the message counts, the slot is dropped;
+--   hidden message + slot: the slot counts.
+local MATCH_FOR = 3 -- seconds a message and its slot may be apart
+local slotsSeen, plainSeen, hiddenSeen = {}, {}, {}
+local function purge(list)
+	local now = GetTime()
+	for i = #list, 1, -1 do if now - list[i].at > MATCH_FOR then table.remove(list, i) end end
+end
+local function takeMatch(list, kind, id)
+	purge(list)
+	for i, e in ipairs(list) do
+		if e.kind == kind and (kind == "coin" or not id or not e.id or e.id == id) then return table.remove(list, i) end
+	end
+	return nil
+end
+local function itemID(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
+
+local function creditSlot(e)
+	if e.kind == "coin" then
+		-- The loot window shows the whole pile; in a group you get a share.
+		local n = ME.Plain(G_("IsInGroup") and IsInGroup() and G_("GetNumGroupMembers") and GetNumGroupMembers()) or 0
+		addCoin(math.floor((e.coin or 0) / math.max(1, n) + 0.5))
+	elseif e.link then
+		price(e.link, e.qty or 1)
+	end
+end
+
+local function onSlotTaken(link, qty, coin)
+	if not db().enabled then return end
+	local kind = coin and "coin" or "item"
+	local id = itemID(link)
+	if takeMatch(plainSeen, kind, id) then return end -- its message counted it
+	local e = { kind = kind, id = id, link = link, qty = qty, coin = coin, at = GetTime() }
+	if takeMatch(hiddenSeen, kind) then creditSlot(e) return end
+	slotsSeen[#slotsSeen + 1] = e
+end
+Loot.OnSlotTaken = onSlotTaken
+
+-- A message whose text is hidden: the matching slot counts instead.
+local function onHidden(kind)
+	local e = takeMatch(slotsSeen, kind)
+	if e then creditSlot(e) else hiddenSeen[#hiddenSeen + 1] = { kind = kind, at = GetTime() } end
+end
+
+local function onLoot(text)
+	if not db().enabled then return end
+	if ME.issecret(text) then onHidden("item") return end
+	local link, qty, pushed = Loot.ParseItem(text)
+	if not link then return end
+	local ctx = pushed and ME.Ledger and ME.Ledger.Context and ME.Ledger.Context()
+	if ctx and NOT_LOOT[ctx] then return end
+	local id = itemID(link)
+	if not takeMatch(slotsSeen, "item", id) then plainSeen[#plainSeen + 1] = { kind = "item", id = id, at = GetTime() } end
+	price(link, qty)
+end
+
+local function onMoney(text)
+	if not db().enabled then return end
+	if ME.issecret(text) then onHidden("coin") return end
+	local coin = Loot.ParseMoney(text)
+	if coin > 0 and not takeMatch(slotsSeen, "coin") then plainSeen[#plainSeen + 1] = { kind = "coin", at = GetTime() } end
+	addCoin(coin)
 end
 
 -- Value per hour of everything looted this session (coin + items).
@@ -870,6 +929,28 @@ function Loot:Print()
 	print("  " .. Value:Describe())
 end
 
+-- Carries a saved session on (after a reload or a short break); false
+-- when it is too old to carry on.
+function Loot.Resume(old)
+	if not (type(old) == "table" and old.seen and time() - old.seen < RESUME_WITHIN and type(old.drops) == "table") then return false end
+	ensure(old)
+	local wasPaused = old.pausedAt ~= nil
+	-- Paused through the reload: the time up to the reload stays paused.
+	if old.pausedAt then
+		old.pausedTotal = old.pausedTotal + math.max(0, old.seen - old.pausedAt)
+		old.pausedAt = time()
+	end
+	old.active = (old.active or 0) + math.max(0, old.seen - (old.resumed or old.seen))
+	-- Standing idle before the reload is idle time too: lastAct is reset
+	-- below, so whatever had built up past the idle limit is booked now.
+	-- (A pause already stops the clock, so it is not counted twice.)
+	if not wasPaused then old.idle = (old.idle or 0) + math.max(0, old.seen - (old.lastAct or old.seen) - IDLE) end
+	old.resumed, old.seen, old.lastAct = time(), time(), time()
+	old.kills, old.sinceGreen, old.events = old.kills or 0, old.sinceGreen or 0, old.events or {}
+	Loot.session = old
+	return true
+end
+
 function Loot:ApplySettings() self:Refresh() end
 
 function Loot:OnLogin()
@@ -877,18 +958,7 @@ function Loot:OnLogin()
 	ME.root.lootSession = ME.root.lootSession or {}
 	local key = ME.charKey or "?"
 	local old = ME.root.lootSession[key]
-	if type(old) == "table" and old.seen and time() - old.seen < RESUME_WITHIN and type(old.drops) == "table" then
-		ensure(old)
-		-- Paused through the reload: the time up to the reload stays paused.
-		if old.pausedAt then
-			old.pausedTotal = old.pausedTotal + math.max(0, old.seen - old.pausedAt)
-			old.pausedAt = time()
-		end
-		old.active = (old.active or 0) + math.max(0, old.seen - (old.resumed or old.seen))
-		old.resumed, old.seen, old.lastAct = time(), time(), time()
-		old.kills, old.sinceGreen, old.idle, old.events = old.kills or 0, old.sinceGreen or 0, old.idle or 0, old.events or {}
-		self.session = old
-	else
+	if not Loot.Resume(old) then
 		-- The session from last time is over: keep its rate for your records.
 		if type(old) == "table" and ME.Insights then ME.Insights:Archive(ensure(old)) end
 		self.session = fresh()
@@ -906,6 +976,7 @@ function Loot:OnLogin()
 	end
 	ME:On("CHAT_MSG_LOOT", onLoot)
 	ME:On("CHAT_MSG_MONEY", onMoney)
+	ME:Listen("LOOT_SLOT_TAKEN", onSlotTaken)
 	ME:Listen("DEMO", function() Loot:Refresh() end)
 	ME:Listen("FARM_UPDATED", function() Loot:Refresh() end)
 	C_Timer.NewTicker(30, function() Loot:Refresh() end)

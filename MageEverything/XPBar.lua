@@ -30,6 +30,7 @@ local STYLE = {
 	NONE   = { wave = 3.6, mote = 0.70, rise = 22,  life = 2.2, breathe = 2.2, shine = 12, spin = 8 },
 }
 local function style() return STYLE[ME.spec] or STYLE.NONE end
+function XP.Session() return session end
 
 local function maxLevel()
 	local m = GetMaxPlayerLevel and ME.Try(GetMaxPlayerLevel)
@@ -42,19 +43,46 @@ local function atCap()
 	return (UnitLevel("player") or 1) >= maxLevel()
 end
 
-local function questXP()
-	if not (ME.db.xp.showQuestXP and C_QuestLog and C_QuestLog.GetNumQuestLogEntries and GetQuestLogRewardXP) then
-		return 0
-	end
-	local total = 0
-	for i = 1, C_QuestLog.GetNumQuestLogEntries() do
-		local info = C_QuestLog.GetInfo(i)
-		if info and not info.isHeader and not info.isHidden and info.questID
-			and ME.Bool(ME.Try(C_QuestLog.ReadyForTurnIn, info.questID)) then
-			total = total + (ME.Try(GetQuestLogRewardXP, info.questID) or 0)
+-- XP from the quest log: ready (finished quests waiting to be handed in),
+-- all (every quest in the log), and how many quests gave a number. The
+-- reward needs GetQuestLogRewardXP with a quest ID; a client without it
+-- gives 0 and the lines that use it stay hidden.
+local qcache, qcacheAt = nil, -1
+function XP.QuestLogXP()
+	if qcache and GetTime() - qcacheAt < 2 then return qcache.ready, qcache.all, qcache.n end
+	local ready, all, n = 0, 0, 0
+	local reward = rawget(_G, "GetQuestLogRewardXP")
+	local Q = rawget(_G, "C_QuestLog")
+	local count = (Q and Q.GetNumQuestLogEntries and ME.Try(Q.GetNumQuestLogEntries))
+		or (rawget(_G, "GetNumQuestLogEntries") and ME.Try(GetNumQuestLogEntries)) or 0
+	if reward then
+		for i = 1, ME.Plain(count, 0) or 0 do
+			local id, header, done
+			local info = Q and Q.GetInfo and ME.Try(Q.GetInfo, i)
+			if type(info) == "table" then
+				id, header = info.questID, info.isHeader or info.isHidden
+			elseif rawget(_G, "GetQuestLogTitle") then
+				local _, _, _, isHeader, _, isComplete, _, questID = select(2, pcall(GetQuestLogTitle, i))
+				id, header, done = questID, isHeader, isComplete == 1 or isComplete == true
+			end
+			if id and not header then
+				if Q and Q.ReadyForTurnIn then done = ME.Bool(ME.Try(Q.ReadyForTurnIn, id)) end
+				local xp = tonumber(ME.Plain(ME.Try(reward, id))) or 0
+				if xp > 0 then
+					n = n + 1
+					all = all + xp
+					if done then ready = ready + xp end
+				end
+			end
 		end
 	end
-	return total
+	qcache, qcacheAt = { ready = ready, all = all, n = n }, GetTime()
+	return ready, all, n
+end
+
+local function questXP()
+	if not ME.db.xp.showQuestXP then return 0 end
+	return (XP.QuestLogXP())
 end
 
 local function rate()
@@ -83,6 +111,33 @@ local function killsToLevel(remaining, rested)
 		return math.ceil(remaining / (2 * base)), base
 	end
 	return restedKills + math.ceil((remaining - restedKills * 2 * base) / base), base
+end
+
+-- Rested XP: while resting (an inn or a city) it builds up 5% of a level
+-- every 8 hours, to at most 150% of a level.
+local REST_RATE = 0.05 / (8 * 3600) -- share of a level per second resting
+local REST_CAP = 1.5
+local function longDuration(sec)
+	if sec and sec >= 86400 then return ("%dd %dh"):format(sec / 86400, (sec % 86400) / 3600) end
+	return ME.Duration(sec)
+end
+XP.LongDuration = longDuration
+-- rested XP now, the cap, seconds to full while resting, kills it covers
+-- (each rested kill uses up its base XP from the pool and gives double).
+function XP.RestedPlan()
+	local max = ME.Plain(UnitXPMax("player")) or 0
+	local rested = ME.Plain(GetXPExhaustion()) or 0
+	if max <= 0 then return nil end
+	local cap = max * REST_CAP
+	local toFull = rested < cap and (cap - rested) / (max * REST_RATE) or 0
+	local n = #session.recent
+	local kills
+	if n > 0 then
+		local sum = 0
+		for i = 1, n do sum = sum + session.recent[i] end
+		if sum > 0 then kills = math.floor(rested / (sum / n)) end
+	end
+	return rested, cap, toFull, kills
 end
 
 local function hex(t) return ("%02x%02x%02x"):format(t.r * 255, t.g * 255, t.b * 255) end
@@ -523,6 +578,31 @@ function XP:Tooltip()
 			GameTooltip:AddDoubleLine("Average kill XP before rested", ME.Comma(base), 1, 1, 1, 1, 1, 1)
 		end
 	end
+	if not atCap() then
+		local cur, max = UnitXP("player") or 0, UnitXPMax("player") or 1
+		local rested, cap, toFull, kills = XP.RestedPlan()
+		if rested then
+			if kills and rested > 0 then GameTooltip:AddDoubleLine("Rested XP lasts", ("about %d kills"):format(kills), 1, 1, 1, 0.5, 0.83, 1) end
+			if ME.Bool(rawget(_G, "IsResting") and IsResting()) then
+				GameTooltip:AddDoubleLine("You are resting", toFull > 0 and ("full rested in " .. longDuration(toFull)) or "rested XP is full", 0.5, 0.83, 1, 0.5, 0.83, 1)
+			elseif rested < cap then
+				GameTooltip:AddDoubleLine("At an inn or a city", ("full rested in %s"):format(longDuration(toFull)), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+			end
+		end
+		local ready, all, n = XP.QuestLogXP()
+		if all > 0 then
+			GameTooltip:AddDoubleLine(("All quests in log (%d)"):format(n), ME.Comma(all), 1, 1, 1, 1, 0.85, 0.2)
+			if ready >= max - cur and ready > 0 then GameTooltip:AddLine("Handing in your finished quests levels you up.", 0.4, 1, 0.4) end
+		end
+		-- Level history.
+		local F = ME.XPFeed
+		local lv = UnitLevel("player") or 1
+		local now = F and F.LevelLine and F:LevelLine(lv)
+		local last = F and F.LevelLine and F:LevelLine(lv - 1)
+		if now or last then GameTooltip:AddLine(" ") end
+		if last then GameTooltip:AddLine(last, 0.8, 0.9, 1) end
+		if now then GameTooltip:AddLine(now, 0.8, 0.9, 1) end
+	end
 	GameTooltip:AddDoubleLine("Session XP", ME.Comma(session.gained), 1, 1, 1, 1, 1, 1)
 	GameTooltip:AddDoubleLine("Session kills", tostring(session.kills), 1, 1, 1, 1, 1, 1)
 	GameTooltip:AddDoubleLine("Session time", ME.Duration(GetTime() - session.start), 1, 1, 1, 1, 1, 1)
@@ -591,21 +671,49 @@ function XP:OnLogin()
 		end
 		C_Timer.After(0.5, function() XP:Update() end)
 	end)
-	-- Kill XP arrives as a chat line; the first number in it is the amount.
+	-- Kill XP arrives as a chat line: "<mob> dies, you gain 120 experience.
+	-- (+60 exp Rested bonus)". Only real kill lines count (not quests or
+	-- discoveries), and only the rested part is taken off for the base XP
+	-- (a group bonus or raid penalty is part of what the kill gives).
 	ME:On("CHAT_MSG_COMBAT_XP_GAIN", function(msg)
-		if type(msg) ~= "string" or ME.issecret(msg) then return end
-		-- "<mob> dies, you gain 120 experience. (+60 exp Rested bonus)":
-		-- first number is the total, the second (if any) the rested part.
-		local nums = {}
-		for d in (msg:gsub("[,%.]", "")):gmatch("%d+") do nums[#nums + 1] = tonumber(d) end
-		local total, bonus = nums[1], nums[2] or 0
-		if total and total > 0 then
+		local parse = ME.XPFeed and ME.XPFeed.ParseKill
+		local mob, total, bonus = nil, nil, 0
+		if parse then mob, total, bonus = parse(msg) end
+		if mob and total and total > 0 then
+			bonus = bonus or 0
 			if bonus >= total then bonus = 0 end
 			session.kills = session.kills + 1
 			session.killXP = session.killXP + total
 			table.insert(session.recent, total - bonus)
 			if #session.recent > RECENT_KILLS then table.remove(session.recent, 1) end
 			XP:Update()
+		end
+	end)
+	-- "Turning these in levels you up", once per level, out of combat.
+	local toldLevel
+	local function questPrompt()
+		if atCap() or not ME.db.xp.showQuestXP or ME.db.xp.questPrompt == false then return end
+		local lv = UnitLevel("player") or 1
+		if toldLevel == lv or InCombatLockdown() then return end
+		local ready = XP.QuestLogXP()
+		local need = (UnitXPMax("player") or 0) - (UnitXP("player") or 0)
+		if ready > 0 and need > 0 and ready >= need then
+			toldLevel = lv
+			ME:Print(("Handing in your finished quests levels you up: %s XP ready, %s to go."):format(ME.Comma(ready), ME.Comma(need)))
+		end
+	end
+	ME:On("QUEST_LOG_UPDATE", function() C_Timer.After(1, function() ME.Call("XPBar quest prompt", questPrompt) end) end)
+	-- "You are resting": a gentle note on arriving at an inn or a city, at
+	-- most every half hour.
+	local restNoteAt = -3600
+	ME:On("PLAYER_UPDATE_RESTING", function()
+		if atCap() or ME.db.xp.restNote == false or not ME.Bool(rawget(_G, "IsResting") and IsResting()) then return end
+		if GetTime() - restNoteAt < 1800 then return end
+		local rested, cap, toFull = XP.RestedPlan()
+		if not rested then return end
+		restNoteAt = GetTime()
+		if toFull > 0 then
+			ME:Print(("You are resting: rested XP builds up here (%d%% of a level now, full in %s)."):format(rested / cap * 150 + 0.5, longDuration(toFull)))
 		end
 	end)
 	ME:Listen("SPEC_CHANGED", function() XP:ApplyTheme(true); XP:Update() end)

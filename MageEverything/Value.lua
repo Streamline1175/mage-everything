@@ -216,6 +216,9 @@ end
 -- "12g 40s" style text without coin icons, or with them when asked.
 function Value.Money(copper, icons)
 	copper = math.floor((copper or 0) + 0.5)
+	-- A loss: the sign goes in front and the rest is the size of it
+	-- (the coin maths below only works on amounts of zero or more).
+	if copper < 0 then return "-" .. Value.Money(-copper, icons) end
 	if icons and C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString then
 		local s = ME.Try(C_CurrencyInfo.GetCoinTextureString, copper)
 		if s then return s end

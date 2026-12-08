@@ -568,6 +568,14 @@ function I:Tooltip(tip)
 	end
 	local grey = self:GreyNote()
 	if grey then tip:AddLine(grey, 1, 0.6, 0.3) end
+	-- Ready for the trip home?
+	local X = ME.Extras
+	local hs = X and X.HearthText and X:HearthText()
+	if hs then tip:AddDoubleLine("Hearthstone", hs, 1, 1, 1, 0.8, 0.8, 0.8) end
+	local sup = X and X.SuppliesText and X:SuppliesText()
+	if sup then tip:AddDoubleLine("Supplies", sup, 1, 1, 1, 0.8, 0.8, 0.8) end
+	local repair = X and X.RepairText and X:RepairText()
+	if repair then tip:AddDoubleLine("Gear", repair, 1, 1, 1, 0.8, 0.8, 0.8) end
 end
 
 ---------------------------------------------------------------------------

@@ -192,6 +192,51 @@ function X:Durability()
 	return worst
 end
 
+-- Durability points missing over all your gear.
+local function missingPoints()
+	local get = G("GetInventoryItemDurability")
+	if not get then return nil end
+	local missing = 0
+	for slot = 1, 18 do
+		local cur, max = ME.Try(get, slot)
+		cur, max = ME.Plain(cur), ME.Plain(max)
+		if cur and max and max > cur then missing = missing + (max - cur) end
+	end
+	return missing
+end
+
+-- The repair cost is only known at a repair vendor; elsewhere it is worked
+-- out from what a point of durability cost there last time.
+local function repairRates()
+	ME.root.repairRate = ME.root.repairRate or {}
+	return ME.root.repairRate
+end
+local function learnRepairRate()
+	if not (G("GetRepairAllCost") and G("CanMerchantRepair") and ME.Bool(CanMerchantRepair())) then return end
+	local cost = tonumber(ME.Plain((GetRepairAllCost())))
+	local missing = missingPoints()
+	if cost and cost > 0 and missing and missing > 0 then repairRates()[ME.charKey or "?"] = cost / missing end
+end
+-- copper, exact (at a repair vendor now) or nil when it cannot be told.
+function X:RepairCost()
+	if G("GetRepairAllCost") and G("CanMerchantRepair") and ME.Bool(CanMerchantRepair()) then
+		local cost = tonumber(ME.Plain((GetRepairAllCost())))
+		if cost then return cost, true end
+	end
+	local rate = repairRates()[ME.charKey or "?"]
+	local missing = missingPoints()
+	if rate and missing then return math.floor(missing * rate + 0.5), false end
+	return nil
+end
+-- "repair about 1g 20s (you have enough)" or nil.
+function X:RepairText()
+	local cost, exact = self:RepairCost()
+	if not cost or cost <= 0 then return nil end
+	local have = GetMoney() or 0
+	return ("repair %s%s (%s)"):format(exact and "" or "about ", Value.Money(cost),
+		have >= cost and "you have enough" or ("you have only " .. Value.Money(have)))
+end
+
 local function durabilityCheck()
 	if not db().durability or yield("durability") then return end
 	local worst = X:Durability()
@@ -202,13 +247,120 @@ local function durabilityCheck()
 		local step = worst < at / 2 and 2 or 1
 		if warnedAt ~= step then
 			warnedAt = step
+			local text = ("your worst item is at %d%%"):format(worst * 100 + 0.5)
+			local cost = X:RepairText()
+			if cost then text = text .. ", " .. cost end
 			ME.Alerts:Show("durability", "Interface\\Icons\\Trade_BlackSmithing", worst <= 0 and "GEAR BROKEN" or "REPAIR SOON",
-				("your worst item is at %d%%"):format(worst * 100 + 0.5), 1, 0.4, 0.2)
+				text, 1, 0.4, 0.2)
 		end
 	else
 		warnedAt = nil
 	end
 end
+
+---------------------------------------------------------------------------
+-- Supplies: mana potions, healing potions and bandages
+---------------------------------------------------------------------------
+-- How many you carry, and a quiet chat note out of combat when one runs
+-- low. Only for kinds you have carried at least that many of before, so
+-- nobody who never uses bandages is told to buy them.
+X.SUPPLIES = {
+	{ key = "mana", one = "mana potion", many = "mana potions",
+		ids = { 2455, 3385, 3827, 6149, 13443, 13444, 18841, 17351, 17352 } },
+	{ key = "heal", one = "healing potion", many = "healing potions",
+		ids = { 118, 858, 929, 1710, 3928, 13446, 4596, 18839, 17348, 17349 } },
+	{ key = "bandage", one = "bandage", many = "bandages",
+		ids = { 1251, 2581, 3530, 3531, 6450, 6451, 8544, 8545, 14529, 14530, 19066, 19067, 19068, 20065, 20066, 20067 } },
+}
+
+local function count(id)
+	local C = G("C_Item")
+	local f = (C and C.GetItemCount) or G("GetItemCount")
+	return tonumber(ME.Plain((ME.Try(f, id)))) or 0
+end
+
+-- { { key, label, n } } in the order of X.SUPPLIES.
+function X:Supplies()
+	local out = {}
+	for _, s in ipairs(X.SUPPLIES) do
+		local n = 0
+		for _, id in ipairs(s.ids) do n = n + count(id) end
+		out[#out + 1] = { key = s.key, label = n == 1 and s.one or s.many, n = n, one = s.one, many = s.many }
+	end
+	return out
+end
+
+function X:SuppliesText()
+	local parts = {}
+	for _, s in ipairs(self:Supplies()) do
+		if s.n > 0 then parts[#parts + 1] = ("%d %s"):format(s.n, s.label) end
+	end
+	return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+local lowTold = {}
+local function suppliesCheck()
+	if db().supplies == false or InCombatLockdown() then return end
+	local at = tonumber(db().suppliesAt) or 2
+	ME.root.supplies = ME.root.supplies or {}
+	local key = ME.charKey or "?"
+	ME.root.supplies[key] = ME.root.supplies[key] or {}
+	local most = ME.root.supplies[key]
+	local low = {}
+	for _, s in ipairs(X:Supplies()) do
+		most[s.key] = math.max(most[s.key] or 0, s.n)
+		if s.n < at and (most[s.key] or 0) >= at then
+			if not lowTold[s.key] then
+				lowTold[s.key] = true
+				low[#low + 1] = s.n == 0 and ("no " .. s.many) or ("%d %s"):format(s.n, s.label)
+			end
+		elseif s.n >= at then
+			lowTold[s.key] = nil
+		end
+	end
+	if #low > 0 then ME:Print(("Running low: %s left."):format(table.concat(low, ", "))) end
+end
+X.SuppliesCheck = suppliesCheck
+
+---------------------------------------------------------------------------
+-- Hearthstone: where it takes you and when it is ready
+---------------------------------------------------------------------------
+local HEARTHSTONE = 6948
+-- seconds left (0 when ready) and the inn it is set to; nil without one.
+function X:Hearth()
+	if count(HEARTHSTONE) <= 0 then return nil end
+	local C = G("C_Container")
+	local f = (C and C.GetItemCooldown) or G("GetItemCooldown")
+	local start, duration = ME.Try(f, HEARTHSTONE)
+	start, duration = tonumber(ME.Plain(start)) or 0, tonumber(ME.Plain(duration)) or 0
+	local left = 0
+	if start > 0 and duration > 1.5 then left = math.max(0, start + duration - GetTime()) end
+	local bind = G("GetBindLocation") and ME.Plain((ME.Try(GetBindLocation)))
+	return left, bind
+end
+
+-- "ready (Southshore)" or "12m (Southshore)".
+function X:HearthText()
+	local left, bind = self:Hearth()
+	if not left then return nil end
+	return (left > 0 and ME.Duration(left) or "ready") .. (bind and bind ~= "" and (" (" .. bind .. ")") or "")
+end
+
+-- A note when it comes off cooldown after a long time out in the world
+-- (more than 45 minutes away from an inn or a city).
+local hearthWas, awaySince
+local function hearthCheck()
+	if db().hearthNote == false then return end
+	local resting = ME.Bool(G("IsResting") and IsResting())
+	if resting then awaySince = nil elseif not awaySince then awaySince = GetTime() end
+	local left, bind = X:Hearth()
+	if not left then return end
+	if hearthWas and hearthWas > 0 and left == 0 and awaySince and GetTime() - awaySince > 2700 and not InCombatLockdown() then
+		ME:Print(("Your hearthstone is ready%s."):format(bind and bind ~= "" and (" (to " .. bind .. ")") or ""))
+	end
+	hearthWas = left
+end
+X.HearthCheck = hearthCheck
 
 ---------------------------------------------------------------------------
 -- Bags-full helper
@@ -536,7 +688,7 @@ end
 function X:Describe()
 	local parts = {}
 	local function state(key, label, feature)
-		local other = ME.Providers:Other(feature)
+		local other = ME.Providers:Yield(feature)
 		parts[#parts + 1] = ("%s %s"):format(label, other and ("(" .. other .. " does it)") or (db()[key] and "on" or "off"))
 	end
 	state("hideErrors", "error filter", "hideErrors")
@@ -544,6 +696,9 @@ function X:Describe()
 	state("flightTimer", "flight timer", "flight")
 	state("durability", "durability", "durability")
 	state("bagsFull", "bags-full helper", "bagsFull")
+	parts[#parts + 1] = "supplies " .. (X:SuppliesText() or "none")
+	local hs = X:HearthText()
+	if hs then parts[#parts + 1] = "hearthstone " .. hs end
 	return table.concat(parts, ", ")
 end
 
@@ -562,5 +717,17 @@ function X:OnLogin()
 	end)
 	ME:On("UPDATE_INVENTORY_DURABILITY", durabilityCheck)
 	C_Timer.After(8, durabilityCheck)
+	ME:On("MERCHANT_SHOW", learnRepairRate)
+	-- Supplies: a moment after the bags settle, and after a fight.
+	local supplyPending
+	local function laterSupplies()
+		if supplyPending then return end
+		supplyPending = true
+		C_Timer.After(2, function() supplyPending = false ME.Call("Extras supplies", suppliesCheck) end)
+	end
+	ME:On("BAG_UPDATE_DELAYED", laterSupplies)
+	ME:On("PLAYER_REGEN_ENABLED", laterSupplies)
+	C_Timer.After(10, laterSupplies)
+	C_Timer.NewTicker(30, function() ME.Call("Extras hearthstone", hearthCheck) end)
 	C_Timer.After(3, function() X:ApplyErrorFilter() end)
 end

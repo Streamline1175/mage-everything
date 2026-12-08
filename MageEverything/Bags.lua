@@ -61,8 +61,11 @@ local function judge(it)
 		end
 	end
 	local c = ME.Upgrades and ME.Upgrades:Compare(it.link)
-	if c and ME.Upgrades:IsUpgrade(c) and not c.level then
-		return "Equip", ("upgrade +%d%%"):format(c.percent + 0.5)
+	if c and ME.Upgrades:IsUpgrade(c) then
+		if not c.level then return "Equip", ("upgrade +%d%%"):format(c.percent + 0.5) end
+		-- An upgrade once you are old enough: never in the vendor pile,
+		-- whatever the auction house pays for it.
+		return "Keep", ("upgrade at level %d"):format(c.level)
 	end
 	if info.quality == 0 then
 		if it.auction and it.auction > it.vendor * 3 then return "Auction", "grey, but it sells" end
