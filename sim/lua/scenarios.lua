@@ -1007,6 +1007,7 @@ add({ key = "vendor", name = "Vendor: sell junk, buy reagents", group = "Town",
 	player = { bags = { { 6948, 1 }, { 4865, 4 }, { 7074, 6 }, { 4878, 3 }, { 769, 2 }, { 2318, 5 }, { 17031, 1 }, { 5350, 10 } } },
 	script = function(e)
 		local before = P.money
+		SIMAPI.ns.db.qol.sellJunk = true -- off by default since 1.36 (a Sell junk button instead); the opt-in is tested here
 		e.talk({ name = "Kayren Soothallow", vendor = { name = "Kayren Soothallow", repair = true, items = { { id = 17031 }, { id = 17032 }, { id = 17056 }, { id = 159 }, { id = 1179 } } } })
 		e.wait(3)
 		e.expect(e.shown("MerchantFrame"), "Vendor window open")
