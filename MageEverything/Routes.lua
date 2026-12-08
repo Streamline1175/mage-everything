@@ -1729,6 +1729,14 @@ local function stopKey(s) return ("%.4f:%.4f"):format(s.x, s.y) end
 
 function Routes:Saved(map) return map and savedLoops()[map] or nil end
 
+-- Stops you left out by hand, per zone: Bigger never adds them back.
+-- ME.root.routeOut[map] = { [stop key] = true }; Forget clears them.
+local function leftOut(map)
+	ME.root.routeOut = ME.root.routeOut or {}
+	ME.root.routeOut[map] = ME.root.routeOut[map] or {}
+	return ME.root.routeOut[map]
+end
+
 -- The loop made of your saved stops, as a variant ("Saved").
 function Routes:SavedVariant(z, set)
 	local sv = savedLoops()[z.map]
@@ -1888,6 +1896,7 @@ function Routes:ForgetSaved()
 	if not (map and savedLoops()[map]) then return end
 	if follow and follow.map == map then ME:Print("Stop the route first, then forget the saved loop.") return end
 	savedLoops()[map] = nil
+	if ME.root.routeOut then ME.root.routeOut[map] = nil end
 	for i = #(p.variants or {}), 1, -1 do if p.variants[i].saved then table.remove(p.variants, i) end end
 	ME:Print("Saved loop forgotten: the best loop here is back.")
 	if #(p.variants or {}) == 0 then self:Plan(map) return end
@@ -1903,6 +1912,7 @@ function Routes:RemoveStop(stop)
 	for _, s in ipairs(route) do if not s.via and s ~= stop and stopKey(s) ~= stopKey(stop) then out[#out + 1] = s end end
 	if #out < MIN_STOPS then ME:Print(("A loop needs at least %d stops."):format(MIN_STOPS)) return false end
 	if not self:EditLoop(out) then return false end
+	leftOut(p.map)[stopKey(stop)] = true
 	ME:Print(("%s left out of this loop for good (saved for %s; Forget in the routes window undoes it)."):format(stopName(stop), zoneName(p.map) or "this zone"))
 	return true
 end
@@ -1950,6 +1960,125 @@ function Routes:AddNearest()
 	if not self:EditLoop(herbs) then return false end
 	ME:Print(("Added the %s spot %d yd from you to this loop (saved for %s)."):format(stopName({ probs = best.probs }), bd + 0.5, zoneName(p.map) or "this zone"))
 	return true
+end
+
+-- Bigger or smaller: the loop shown (any loop, built or saved) grows by
+-- about a third, or shrinks by about a quarter, and is saved for the zone.
+-- Bigger adds the known spots that bring the most for the walking they add
+-- (each where it adds the least walking): only herbs the loop is for, never
+-- spots in danger (with Avoid danger on) or stops you left out by hand.
+-- Smaller drops the stops that bring the least for the walking they cost.
+local GROW, SHRINK, MIN_EDGE = 1.33, 0.75, 20
+Routes.GROW, Routes.SHRINK = GROW, SHRINK
+local function herbList(route)
+	local out = {}
+	for _, s in ipairs(route) do if not s.via then out[#out + 1] = s end end
+	return out
+end
+local function loopYards(stops)
+	local n, L = #stops, 0
+	if n < 2 then return 0 end
+	for i = 1, n do L = L + dist(stops[i], stops[i % n + 1]) end
+	return L
+end
+-- What a spot brings for the loop's herbs (live detection counted in).
+local function stopWorth(z, s, set, f)
+	local ev = spotValue(z, s, set)
+	local L = ME.LiveNodes
+	return ev * (L and L:Factor(z.map, s.x, s.y, f) or 1)
+end
+
+-- The new list of herb stops, or nil and why not.
+function Routes:Resized(z, set, stops, bigger)
+	local f = self:Active(z.map)
+	local L0 = loopYards(stops)
+	local out = {}
+	for i, s in ipairs(stops) do out[i] = { x = s.x, y = s.y, px = s.px, py = s.py, probs = s.probs } end
+	if bigger then
+		if #out >= SAVED_STOPS then return nil, ("This loop already has the most stops a loop can keep (%d)."):format(SAVED_STOPS) end
+		local inLoop, skip = {}, leftOut(z.map)
+		for _, s in ipairs(out) do inLoop[stopKey(s)] = true end
+		local safe = db().avoidDanger ~= false
+		local cands = {}
+		for _, s in ipairs(z.spots) do
+			local key = stopKey(s)
+			if not inLoop[key] and not skip[key] and not (safe and unsafe(z, threatAt(z.grid, s.px, s.py))) then
+				local ev = stopWorth(z, s, set, f)
+				if ev > 0 then cands[#cands + 1] = { s = s, ev = ev } end
+			end
+		end
+		if #cands == 0 then return nil, "No other known spots of this loop's herbs to add here (left-out and dangerous spots are not added)." end
+		-- Each candidate's cheapest place in the loop (the stop it goes after).
+		local function place(c)
+			local cost, after
+			for i = 1, #out do
+				local a, b = out[i], out[i % #out + 1]
+				local d = dist(a, c.s) + dist(c.s, b) - dist(a, b)
+				if not cost or d < cost then cost, after = d, a end
+			end
+			c.cost, c.after = cost, after
+		end
+		for _, c in ipairs(cands) do place(c) end
+		local want, added = math.max(L0 * GROW, L0 + 1), 0
+		while #out < SAVED_STOPS and #cands > 0 and (loopYards(out) < want or added < 2) do
+			local bi, br
+			for i, c in ipairs(cands) do
+				local r = c.ev / math.max(MIN_EDGE, c.cost)
+				if not br or r > br then bi, br = i, r end
+			end
+			local c = table.remove(cands, bi)
+			local at = 1
+			for i, s in ipairs(out) do if s == c.after then at = i break end end
+			local a, b = out[at], out[at % #out + 1]
+			local n = { x = c.s.x, y = c.s.y, px = c.s.px, py = c.s.py, probs = c.s.probs }
+			table.insert(out, at + 1, n)
+			added = added + 1
+			-- Only the edge a-b changed: a-n and n-b replace it.
+			for _, o in ipairs(cands) do
+				if o.after == a then place(o)
+				else
+					local d1 = dist(a, o.s) + dist(o.s, n) - dist(a, n)
+					local d2 = dist(n, o.s) + dist(o.s, b) - dist(n, b)
+					if d1 < o.cost then o.cost, o.after = d1, a end
+					if d2 < o.cost then o.cost, o.after = d2, n end
+				end
+			end
+		end
+		return out, nil, added
+	end
+	local floor = MIN_STOPS + 1
+	if #out <= floor then return nil, ("This loop is as small as a loop gets (%d stops)."):format(#out) end
+	local want, removed = L0 * SHRINK, 0
+	while #out > floor and (loopYards(out) > want or removed < 1) do
+		local wi, wr
+		for i, st in ipairs(out) do
+			local a, b = out[(i - 2) % #out + 1], out[i % #out + 1]
+			local save = dist(a, st) + dist(st, b) - dist(a, b)
+			local r = stopWorth(z, st, set, f) / math.max(MIN_EDGE, save)
+			if not wr or r < wr then wi, wr = i, r end
+		end
+		table.remove(out, wi)
+		removed = removed + 1
+	end
+	return out, nil, removed
+end
+
+-- Makes the loop shown (or followed) bigger (true) or smaller (false).
+function Routes:Resize(bigger)
+	local p = self.plan
+	if not (p and p.z and p.route and herbStops(p.route) >= MIN_STOPS) then ME:Print("No loop here yet: open the routes window in a zone with herb spots (/mage routes).") return false end
+	if p.busy then ME:Print("The loop is still being worked out; try again in a moment.") return false end
+	local route = (follow and follow.map == p.map and follow.route) or p.route
+	local stops = herbList(route)
+	local before, L0 = #stops, loopYards(stops)
+	local new, why, n = self:Resized(p.z, p.set or {}, stops, bigger)
+	if not new then ME:Print(why) return false end
+	if not self:EditLoop(new) then return false end
+	local v = p.variants and p.variants[p.pick]
+	ME:Print(("Loop made %s: %d stops (was %d), %.1f km (was %.1f)%s. Saved for %s; Bigger / Smaller again to change it more, Forget for the automatic loop."):format(
+		bigger and "bigger" or "smaller", #new, before, loopYards(new) / 1094, L0 / 1094,
+		v and v.T and (", about " .. minutes(v.T)) or "", zoneName(p.map) or "this zone"))
+	return true, n
 end
 
 ---------------------------------------------------------------------------
@@ -2373,7 +2502,29 @@ local function build()
 
 	win.summary = fs(win, 13, 1, 0.82, 0.25)
 	win.summary:SetPoint("TOPLEFT", map, "BOTTOMLEFT", 2, -42)
-	win.summary:SetWidth(MAPW)
+	win.summary:SetWidth(MAPW - 124)
+	win.summary:SetHeight(17) -- one line, even when empty: the note stays clear of the buttons
+	win.summary:SetJustifyV("MIDDLE")
+	win.summary:SetWordWrap(false)
+	-- Bigger / Smaller: the loop shown grows or shrinks (and is saved).
+	local function sizeButton(text, bigger, tip)
+		local b = FX.Button(win, text, 58, 18)
+		b:SetScript("OnClick", function() ME.Call("routes resize", Routes.Resize, Routes, bigger) end)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(text .. " loop")
+			GameTooltip:AddLine(tip, 1, 1, 1, true)
+			GameTooltip:AddLine("Works on the loop shown, also while you follow it. The loop is then saved for this zone; Forget brings the automatic loop back.", 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return b
+	end
+	win.bigger = sizeButton("Bigger", true, "About a third longer: adds the known spots of this loop's herbs that bring the most for the walking they add. Never spots in danger or stops you left out.")
+	win.smaller = sizeButton("Smaller", false, "About a quarter shorter: drops the stops that bring the least for the walking they cost.")
+	-- Beside the summary line, wherever it sits (higher when there are no loop tabs).
+	win.smaller:SetPoint("LEFT", win.summary, "RIGHT", 4, 0)
+	win.bigger:SetPoint("LEFT", win.smaller, "RIGHT", 4, 0)
 	win.note = fs(win, 10, 0.65, 0.65, 0.65)
 	win.note:SetPoint("TOPLEFT", win.summary, "BOTTOMLEFT", 0, -3)
 	win.note:SetWidth(MAPW)
@@ -2689,6 +2840,13 @@ function Routes:Refresh()
 	else
 		win.summary:SetText("")
 	end
+	-- One line beside Bigger / Smaller: a long one shrinks to fit.
+	win.summary:SetWordWrap(true)
+	ME.FitText(win.summary, 17, 13, 10)
+	win.summary:SetWordWrap(false)
+	local canSize = p.route and herbStops(p.route) >= MIN_STOPS and not p.busy and skill
+	win.bigger:SetEnabled(canSize and true or false)
+	win.smaller:SetEnabled(canSize and true or false)
 	if z then
 		local f, ownF = self:Active(z.map)
 		local speed, how = self:Speed()

@@ -547,3 +547,77 @@ add({ key = "gatherhistory", name = "Herb route run history", group = "Gathering
 		rawset(_G, "GetProfessions", orig)
 		e.wait(0.5)
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "gathersize", name = "Herb route: make any loop bigger or smaller", group = "Gathering",
+	desc = "Bigger grows the loop shown by about a third with the spots that bring the most for the walking they add, keeping every stop it had; Smaller drops the stops worth the least for their walking. Both save the loop, work while following, never add back a stop you left out, and stop at sensible limits.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1424
+		W.zone.mapID = map
+		seedSpots(map, 90, { 3818, 3821, 3358, 3357 }, 77, 0.15, 0.85, 0.2, 0.8)
+		ME.db.overlay.enabled = false
+		ME.db.routes.loopMinutes = 4
+		ME.root.savedLoops, ME.root.routeOut = nil, nil
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		local win = rawget(_G, "MageEverythingRoutes")
+		local function stops() local f = R.FollowState() return (f and f.route) or R.plan.route end
+		local function set(route) local t = {} for _, s in ipairs(route) do if not s.via then t[("%.4f:%.4f"):format(s.x, s.y)] = true end end return t end
+		local function yards(route)
+			local h = {}
+			for _, s in ipairs(route) do if not s.via then h[#h + 1] = s end end
+			local L = 0
+			for i = 1, #h do local a, b = h[i], h[i % #h + 1] L = L + math.sqrt((a.px - b.px) ^ 2 + (a.py - b.py) ^ 2) end
+			return L
+		end
+		local n0, L0, k0 = R.HerbStops(stops()), yards(stops()), set(stops())
+		e.expect(n0 >= 4 and n0 < 60, ("A short loop to start from (%d stops)"):format(n0))
+		e.expect(win.bigger:IsShown() and win.bigger:IsEnabled() and win.smaller:IsEnabled(), "Bigger and Smaller are in the window")
+		-- Bigger.
+		win.bigger:Click()
+		local n1, L1, k1 = R.HerbStops(stops()), yards(stops()), set(stops())
+		e.expect(n1 >= n0 + 2, ("Bigger adds stops (%d -> %d)"):format(n0, n1))
+		e.expect(L1 >= L0 * 1.25, ("...about a third more walking (%.0f -> %.0f yd)"):format(L0, L1))
+		local kept = true
+		for k in pairs(k0) do if not k1[k] then kept = false end end
+		e.expect(kept, "Every stop the loop had is still in it")
+		e.expect(R.plan.variants[R.plan.pick].saved and ME.root.savedLoops[map] and #ME.root.savedLoops[map].s == 2 * n1, "The bigger loop is saved for the zone and shown")
+		e.expect(e.chatHas("Loop made bigger"), "Chat says what changed")
+		-- A stop you leave out is never added back by Bigger.
+		local out
+		for _, s in ipairs(stops()) do if not s.via and not k0[("%.4f:%.4f"):format(s.x, s.y)] then out = s break end end
+		local outKey = ("%.4f:%.4f"):format(out.x, out.y)
+		R:RemoveStop(out)
+		win.bigger:Click()
+		local k2 = set(stops())
+		e.expect(R.HerbStops(stops()) > n1 - 1 and not k2[outKey], "Bigger again grows it without the stop you left out")
+		-- Smaller.
+		local n2, L2 = R.HerbStops(stops()), yards(stops())
+		win.smaller:Click()
+		local n3, L3 = R.HerbStops(stops()), yards(stops())
+		e.expect(n3 < n2 and L3 <= L2 * 0.8, ("Smaller drops stops and walking (%d -> %d stops, %.0f -> %.0f yd)"):format(n2, n3, L2, L3))
+		-- While following.
+		R:Start()
+		e.wait(0.3)
+		local nf = R.HerbStops(stops())
+		R:Resize(true)
+		e.expect(R:Following() and R.HerbStops(R.FollowState().route) > nf, "Bigger works while following, and you keep following")
+		R:Stop()
+		-- Down to the smallest loop, then no further.
+		for _ = 1, 30 do R:Resize(false) end
+		e.expect(R.HerbStops(stops()) == 4, ("Smaller stops at 4 stops (%d)"):format(R.HerbStops(stops())))
+		e.expect(e.chatHas("as small as a loop gets"), "...and says so")
+		-- Forget: the automatic loop and the left-out stops are forgotten.
+		win.forget:Click()
+		e.expect(ME.root.savedLoops[map] == nil and (ME.root.routeOut == nil or ME.root.routeOut[map] == nil), "Forget drops the loop and the left-out stops")
+		-- End on a bigger loop, for the screenshot.
+		e.until_(function() local p = R.plan return p and p.route and #p.route > 0 and not p.busy end, 40)
+		win.bigger:Click()
+		e.wait(0.5)
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })

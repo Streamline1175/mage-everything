@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.38.0"] = {
+		"Herb routes: Bigger and Smaller buttons in the routes window (also /mage routes bigger | smaller, or a key binding) make any loop about a third longer or a quarter shorter. Bigger adds the spots worth the most for the walking they add and keeps every stop you had; it never adds spots in danger or stops you left out. Works while you follow the loop; the new loop is saved, and Forget brings the automatic one back.",
+	},
 	["1.37.0"] = {
 		"New Add-ons tab in Options (/mage addons): the add-ons that power parts of Mage Everything, grouped by what they help with, with a green tick for each one you have, yellow when it is installed but turned off, and grey when it is missing. Copy missing list gives you their names to look up.",
 	},

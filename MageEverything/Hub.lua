@@ -242,6 +242,8 @@ function MageEverything_Bind(what)
 	elseif what == "route" then ME.Routes:StartOrStop()
 	elseif what == "skip" then ME.Routes:Skip()
 	elseif what == "leaveout" then ME.Routes:LeaveOut()
+	elseif what == "routebigger" then ME.Routes:Resize(true)
+	elseif what == "routesmaller" then ME.Routes:Resize(false)
 	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end
 	elseif what == "demo" then ME.Demo:Toggle()
 	elseif what == "focus" then ME.Focus:Toggle()
@@ -260,6 +262,8 @@ BINDING_NAME_MAGEEVERYTHING_OVERLAYOUT = "Gathering overlay: zoom out"
 BINDING_NAME_MAGEEVERYTHING_ROUTE = "Herb route: start / stop"
 BINDING_NAME_MAGEEVERYTHING_SKIP = "Herb route: skip this stop"
 BINDING_NAME_MAGEEVERYTHING_ROUTE_LEAVEOUT = "Herb route: leave the next stop out"
+BINDING_NAME_MAGEEVERYTHING_ROUTE_BIGGER = "Herb route: make the loop bigger"
+BINDING_NAME_MAGEEVERYTHING_ROUTE_SMALLER = "Herb route: make the loop smaller"
 BINDING_NAME_MAGEEVERYTHING_OPTIONS = "Options"
 BINDING_NAME_MAGEEVERYTHING_LOOT = "Loot and gold window"
 BINDING_NAME_MAGEEVERYTHING_PLATES = "Nameplate editor"

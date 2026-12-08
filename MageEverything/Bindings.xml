@@ -44,6 +44,12 @@
 	<Binding name="MAGEEVERYTHING_ROUTE_LEAVEOUT" category="ADDONS">
 		MageEverything_Bind("leaveout")
 	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE_BIGGER" category="ADDONS">
+		MageEverything_Bind("routebigger")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE_SMALLER" category="ADDONS">
+		MageEverything_Bind("routesmaller")
+	</Binding>
 	<Binding name="MAGEEVERYTHING_HIDE" category="ADDONS">
 		MageEverything_Bind("hide")
 	</Binding>
