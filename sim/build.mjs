@@ -26,7 +26,9 @@ for (const line of toc.split(/\r?\n/)) {
 	const m = line.match(/^([\w]+\.lua)\s*$/);
 	if (m) addon.push([m[1], read(path.join(addonDir, m[1]))]);
 }
-const simFiles = ["ui", "framexml", "world", "api", "blizzui", "scenarios", "checks", "sim"]
+// Extra scenario files (lua/scen_*.lua, sorted) load right after scenarios.lua.
+const extra = fs.readdirSync(path.join(here, "lua")).filter((f) => /^scen_.+\.lua$/.test(f)).sort().map((f) => f.slice(0, -4));
+const simFiles = ["ui", "framexml", "world", "api", "blizzui", "scenarios", ...extra, "checks", "sim"]
 	.map((n) => [n + ".lua", read(path.join(here, "lua", n + ".lua"))]);
 const art = JSON.parse(read(path.join(here, "data", "art.json")));
 const bundle = {

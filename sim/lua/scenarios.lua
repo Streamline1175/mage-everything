@@ -1705,4 +1705,6 @@ add({ key = "rare", name = "Rare spawn nearby", group = "Loot",
 		e.expect(e.chatHas("RARE"), "Rare announced in chat")
 	end })
 
+-- Scenario files of their own (sim/lua/scen_*.lua) add theirs with SC.add.
+SC.add = add
 return SC
