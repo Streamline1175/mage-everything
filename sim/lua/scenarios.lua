@@ -1256,7 +1256,7 @@ add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group =
 						local w = math.floor(g:GetWidth() + 0.5)
 						if file:find("ArrowFill") and w == 11 then local _, _, _, x, y = g:GetPoint(1) chev[#chev + 1] = { x, y } end
 						if file:find("ArrowFill") and w == 20 and select(4, g:GetPoint(1)) ~= 0 then big = true end
-						if file == want then icons = icons + 1 end
+						if file == tostring(want) or file == "fileID:" .. tostring(want) then icons = icons + 1 end
 					end
 				end
 			end

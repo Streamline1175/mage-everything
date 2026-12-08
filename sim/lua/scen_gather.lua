@@ -780,3 +780,105 @@ add({ key = "gatherstats", name = "Route stats: loops, pick list and stats for n
 		e.wait(0.6)
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "herbicons", name = "Every herb shows its own icon", group = "Gathering",
+	desc = "Each herb's icon is the game's, or when the game has not loaded the item, that item's icon from this client's data; never another herb's (a Firebloom loop in the Badlands shows Firebloom, not Peacebloom). GatherMate2's herb numbers map to the right herb even when only its data add-on is loaded.",
+	zone = { "Badlands", "" },
+	player = { level = 45, herbalism = 260 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R, H = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.Herbs
+		local map = 1418
+		W.zone.mapID = map
+		local C = rawget(_G, "C_Item")
+		local realIcon = C.GetItemIconByID
+		local ids = { 2447, 765, 2449, 785, 2450, 3820, 2453, 3355, 3369, 3356, 3357, 3818, 3821, 3358, 3819, 4625, 8831, 8836, 8838, 8839, 8845, 8846, 13464, 13463, 13465, 13466, 13467, 13468 }
+		-- 1. With the game's icons: each herb's own.
+		local bad = {}
+		for _, id in ipairs(ids) do
+			local _, _, icon = H.NodeInfo(id)
+			if icon ~= realIcon(id) then bad[#bad + 1] = tostring(id) end
+		end
+		e.expect(#bad == 0, "Every herb shows the game's icon for it: " .. table.concat(bad, ", "))
+		-- 2. The game has no icon yet (an item it has not loaded): the herb's own all the same.
+		local function check(label)
+			local wrong, seen = {}, {}
+			for _, id in ipairs(ids) do
+				local _, _, icon = H.NodeInfo(id)
+				if icon ~= realIcon(id) then wrong[#wrong + 1] = tostring(id) .. "=" .. tostring(icon) end
+				if seen[icon] then wrong[#wrong + 1] = ("%d shares %d's icon"):format(id, seen[icon]) end
+				seen[icon] = id
+			end
+			e.expect(#wrong == 0, label .. table.concat(wrong, ", "))
+		end
+		C.GetItemIconByID = function() return nil end
+		check("No icon from the game: each herb still shows its own, no two alike ")
+		C.GetItemIconByID = function() return 134400 end
+		check("The game's question mark (not loaded): each herb still shows its own ")
+		local _, _, fb = H.NodeInfo(4625)
+		e.expect(fb == 134200 and fb ~= 133939, "Firebloom is Firebloom's icon, not Peacebloom's (" .. tostring(fb) .. ")")
+		e.expect(H.ItemIcon(999999) == H.GENERIC_ICON, "An unknown item gets the Herbalism icon, not a herb's")
+		-- 3. A Firebloom loop in the Badlands with the game giving no icons.
+		C.GetItemIconByID = function() return nil end
+		local list = {}
+		for i = 1, 24 do list[i] = { x = 0.3 + (i % 6) * 0.06, y = 0.3 + math.floor(i / 6) * 0.07, n = 2, ids = { [4625] = 2 } } end
+		ME.root.nodes = ME.root.nodes or {}
+		ME.root.nodes[map] = list
+		rawset(_G, "GatherMate2HerbDB", nil)
+		ME.db.overlay.enabled = true
+		P.mapX, P.mapY = 0.45, 0.45
+		R:Plan(map)
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		local stops, wrongStops = 0, 0
+		for _, s in ipairs(R.plan.route or {}) do
+			if not s.via then
+				stops = stops + 1
+				if R.StopIcon(s) ~= 134200 then wrongStops = wrongStops + 1 end
+			end
+		end
+		e.expect(stops > 0 and wrongStops == 0, ("Every stop of the Firebloom loop shows Firebloom (%d of %d wrong)"):format(wrongStops, stops))
+		R:Start()
+		local _, first = R:Current()
+		P.mapX, P.mapY = first.x + 0.01, first.y
+		e.wait(0.8)
+		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		e.expect(ov and ov:IsShown(), "The overlay shows on the Firebloom loop")
+		local peace, fire = 0, 0
+		for _, g in ipairs({ ov.canvas:GetRegions() }) do
+			if g:IsShown() and g:GetObjectType() == "Texture" then
+				local t = tostring(g:GetTexture()):gsub("^fileID:", "")
+				if t == "133939" then peace = peace + 1 elseif t == "134200" then fire = fire + 1 end
+			end
+		end
+		e.expect(fire >= 1 and peace == 0, ("The overlay draws Firebloom icons and no Peacebloom (%d / %d)"):format(fire, peace))
+		R:Stop()
+		-- 3b. A saved loop whose spots are now known a few yards off (a
+		-- GatherMate2 spot replaced by the one you picked beside it).
+		local flat = {}
+		for _, s2 in ipairs(R.plan.route) do
+			if not s2.via then flat[#flat + 1] = s2.x + 0.003 flat[#flat + 1] = s2.y end
+		end
+		ME.root.savedLoops = { [map] = { s = flat, t = time() } }
+		R:Plan(map)
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		local v = R.plan.variants[R.plan.pick]
+		local off, total = 0, 0
+		for _, s2 in ipairs(v.route) do
+			if not s2.via then total = total + 1 if R.StopIcon(s2) ~= 134200 or next(s2.probs) == nil then off = off + 1 end end
+		end
+		e.expect(v.saved and total > 0 and off == 0, ("A saved loop whose spots moved a few yards still knows each stop is Firebloom (%d of %d lost)"):format(off, total))
+		e.expect((v.gph or 0) > 0, "...and still counts what they are worth")
+		ME.root.savedLoops = nil
+		-- 4. Only GatherMate2's data add-on: its herb numbers are the right herbs.
+		ME.root.nodes[map] = {}
+		rawset(_G, "GatherMate2", nil)
+		rawset(_G, "GatherMateData2HerbDB", { [map] = { [4500005000] = 417, [5200045000] = 401, [6000060000] = 431 } })
+		local got = {}
+		for _, n in ipairs(ME.HerbMap:NodesOn(map)) do got[#got + 1] = n.id end
+		table.sort(got)
+		e.expect(table.concat(got, ",") == "2447,4625,13468", "GatherMate2's numbers 401, 417, 431 are Peacebloom, Firebloom, Black Lotus: " .. table.concat(got, ","))
+		rawset(_G, "GatherMateData2HerbDB", nil)
+		C.GetItemIconByID = realIcon
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })

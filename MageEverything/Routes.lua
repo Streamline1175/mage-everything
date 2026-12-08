@@ -1784,6 +1784,8 @@ local function leftOut(map)
 	return ME.root.routeOut[map]
 end
 
+local NEAR_SPOT = 25 -- yards
+
 -- The loop made of your saved stops, as a variant ("Saved").
 function Routes:SavedVariant(z, set)
 	local sv = savedLoops()[z.map]
@@ -1793,10 +1795,23 @@ function Routes:SavedVariant(z, set)
 	local f = self:Active(z.map)
 	local L = ME.LiveNodes
 	local stops = {}
+	-- A saved stop keeps its herbs when the spot it was made from is now
+	-- known a few yards off (a GatherMate2 spot gives way to the one you
+	-- picked yourself beside it): the nearest spot within NEAR_SPOT yards.
+	local function nearSpot(x, y)
+		local best, bd = nil, NEAR_SPOT * NEAR_SPOT
+		local px, py = x * z.w, y * z.h
+		for _, s in ipairs(z.spots) do
+			local dx, dy = s.px - px, s.py - py
+			local d = dx * dx + dy * dy
+			if d <= bd then best, bd = s, d end
+		end
+		return best
+	end
 	for i = 1, #sv.s - 1, 2 do
 		local x, y = tonumber(sv.s[i]), tonumber(sv.s[i + 1])
 		if x and y then
-			local sp = byKey[("%.4f:%.4f"):format(x, y)]
+			local sp = byKey[("%.4f:%.4f"):format(x, y)] or nearSpot(x, y)
 			local probs = sp and sp.probs or {}
 			local ev, pp = spotValue(z, { probs = probs }, set or {})
 			local k = L and L:Factor(z.map, x, y, f) or 1
@@ -3010,7 +3025,7 @@ function Routes:Refresh()
 		if r then
 			if row and i <= 8 then
 				r.id, r.row = row.id, row
-				r.icon:SetTexture(row.icon or "Interface\\Icons\\INV_Misc_Flower_02")
+				r.icon:SetTexture(row.icon or ME.Herbs.ItemIcon(row.id))
 				r.icon:SetDesaturated(not row.canPick)
 				r.name:SetText(row.name)
 				if row.r then r.name:SetTextColor(row.r, row.g, row.b) end
@@ -3771,7 +3786,7 @@ local function stopIcon(s)
 	local best, bp
 	for id, pr in pairs(s.probs) do if not bp or pr > bp then best, bp = id, pr end end
 	local _, _, icon = best and ME.Herbs.NodeInfo(best)
-	return icon or "Interface\\Icons\\INV_Misc_Flower_02"
+	return icon or (best and ME.Herbs.ItemIcon(best)) or ME.Herbs.GENERIC_ICON
 end
 
 Routes.StopIcon = stopIcon

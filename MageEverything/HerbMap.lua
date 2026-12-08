@@ -121,6 +121,17 @@ local function pinsWanted(key)
 	return true
 end
 
+-- GatherMate2's herb numbers (its Constants.lua) -> the herb's item, for
+-- the herbs with a node of their own (406 Swiftthistle, 419 Wildvine and
+-- 430 Bloodvine only come along with others).
+local GM_HERB = {
+	[401] = 2447, [402] = 765, [403] = 2449, [404] = 785, [405] = 2450, [407] = 3820, [408] = 2453,
+	[409] = 3355, [410] = 3369, [411] = 3356, [412] = 3357, [413] = 3818, [414] = 3821, [415] = 3358, [416] = 3819,
+	[417] = 4625, [418] = 8831, [420] = 8836, [421] = 8838, [422] = 8839, [423] = 8845, [424] = 8846,
+	[425] = 13464, [426] = 13463, [427] = 13465, [428] = 13466, [429] = 13467, [431] = 13468,
+}
+HerbMap.GM_HERB = GM_HERB
+
 function HerbMap:NodesOn(map)
 	local out = {}
 	for _, n in ipairs(nodes()[map] or {}) do out[#out + 1] = n end
@@ -150,7 +161,10 @@ function HerbMap:NodesOn(map)
 						local ok, nm = pcall(addon.GetNameForNode, addon, "Herb Gathering", nodeID)
 						if ok then name = nm end
 					end
-					out[#out + 1] = { x = x, y = y, n = 0, gm = true, name = name, ids = {}, id = ME.Herbs.NodeByName(name) }
+					-- By name (any language the game uses), else by GatherMate2's own
+					-- herb number (also when only its data add-on is loaded).
+					local id = ME.Herbs.NodeByName(name) or GM_HERB[tonumber(nodeID) or 0]
+					out[#out + 1] = { x = x, y = y, n = 0, gm = true, name = name, ids = {}, id = id }
 				end
 			end
 		end
@@ -211,7 +225,7 @@ local function dress(p, n)
 	p.node = n
 	local id = n.id or mainHerb(n)
 	local _, _, icon, r, g, b = ME.Herbs.NodeInfo(id or 0)
-	p.tex:SetTexture(icon or "Interface\\Icons\\INV_Misc_Flower_02")
+	p.tex:SetTexture(icon or (id and ME.Herbs.ItemIcon(id)) or ME.Herbs.GENERIC_ICON)
 	if r then p.ring:SetColorTexture(r, g, b, 1) else p.ring:SetColorTexture(0.3, 0.8, 0.4, 1) end
 	p:SetAlpha(n.gm and 0.6 or 1)
 end

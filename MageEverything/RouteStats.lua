@@ -38,7 +38,7 @@ local function num(x)
 end
 local function herbInfo(id)
 	local name, _, icon = ME.Herbs.NodeInfo(id)
-	return name or ("item " .. tostring(id)), icon or "Interface\\Icons\\INV_Misc_Herb_01"
+	return name or ("item " .. tostring(id)), icon or ME.Herbs.ItemIcon(id)
 end
 
 ---------------------------------------------------------------------------

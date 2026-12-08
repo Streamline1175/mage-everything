@@ -17,36 +17,36 @@ local FX = ME.FX
 
 local HERBALISM = { [182] = true, [2944] = true } -- skill line, and Forever's child line
 
--- { item ID, English name, orange (required), yellow, green, grey, where }
+-- { item ID, English name, orange (required), yellow, green, grey, where, icon }
 local NODES = {
-	{ 2447,  "Peacebloom",          1,   25,  65,  100, "Open ground, starting zones" },
-	{ 765,   "Silverleaf",          1,   25,  65,  100, "By trees, starting zones" },
-	{ 2449,  "Earthroot",           15,  40,  80,  115, "Hills and cliffs, levels 1-10" },
-	{ 785,   "Mageroyal",           50,  75,  115, 150, "Open ground, levels 10-25" },
-	{ 2450,  "Briarthorn",          70,  95,  135, 170, "By trees, levels 10-25" },
-	{ 3820,  "Stranglekelp",        85,  110, 150, 185, "Underwater, levels 25-45" },
-	{ 2453,  "Bruiseweed",          100, 125, 165, 200, "Buildings and hills, levels 25-45" },
-	{ 3355,  "Wild Steelbloom",     115, 140, 180, 215, "Hills and cliffs, levels 25-45" },
-	{ 3369,  "Grave Moss",          120, 145, 185, 220, "Crypts and graveyards" },
-	{ 3356,  "Kingsblood",          125, 150, 190, 225, "Open ground, levels 25+" },
-	{ 3357,  "Liferoot",            150, 175, 215, 250, "Near water, levels 25+" },
-	{ 3818,  "Fadeleaf",            160, 185, 225, 260, "By trees, levels 35+" },
-	{ 3821,  "Goldthorn",           170, 195, 235, 270, "Hills and cliffs, levels 35+" },
-	{ 3358,  "Khadgar's Whisker",   185, 210, 250, 285, "By trees, levels 35+" },
-	{ 3819,  "Wintersbite",         195, 220, 260, 295, "Alterac Mountains" },
-	{ 4625,  "Firebloom",           205, 230, 270, 305, "Badlands, Blasted Lands, Searing Gorge, Tanaris" },
-	{ 8831,  "Purple Lotus",        210, 235, 275, 310, "Near ruins, levels 35+" },
-	{ 8836,  "Arthas' Tears",       220, 245, 285, 320, "Plaguelands, Felwood" },
-	{ 8838,  "Sungrass",            230, 255, 295, 330, "Open ground, levels 35+" },
-	{ 8839,  "Blindweed",           235, 260, 300, 335, "Swamp of Sorrows, Un'Goro Crater" },
-	{ 8845,  "Ghost Mushroom",      245, 270, 310, 345, "Caves, The Hinterlands" },
-	{ 8846,  "Gromsblood",          250, 275, 315, 350, "Ashenvale, Blasted Lands, Desolace, Felwood" },
-	{ 13464, "Golden Sansam",       260, 285, 325, 360, "Open ground, levels 45+" },
-	{ 13463, "Dreamfoil",           270, 290, 340, 370, "Open ground, levels 45+" },
-	{ 13465, "Mountain Silversage", 280, 305, 345, 380, "Hills and cliffs, levels 45+" },
-	{ 13466, "Plaguebloom",         285, 310, 350, 385, "Plaguelands, Felwood" },
-	{ 13467, "Icecap",              290, 315, 355, 390, "Winterspring" },
-	{ 13468, "Black Lotus",         300, 325, 365, 400, "Burning Steppes, Plaguelands, Silithus, Winterspring" },
+	{ 2447,  "Peacebloom",          1,   25,  65,  100, "Open ground, starting zones", 133939 },
+	{ 765,   "Silverleaf",          1,   25,  65,  100, "By trees, starting zones", 134190 },
+	{ 2449,  "Earthroot",           15,  40,  80,  115, "Hills and cliffs, levels 1-10", 134187 },
+	{ 785,   "Mageroyal",           50,  75,  115, 150, "Open ground, levels 10-25", 133436 },
+	{ 2450,  "Briarthorn",          70,  95,  135, 170, "By trees, levels 10-25", 134412 },
+	{ 3820,  "Stranglekelp",        85,  110, 150, 185, "Underwater, levels 25-45", 134191 },
+	{ 2453,  "Bruiseweed",          100, 125, 165, 200, "Buildings and hills, levels 25-45", 134181 },
+	{ 3355,  "Wild Steelbloom",     115, 140, 180, 215, "Hills and cliffs, levels 25-45", 133938 },
+	{ 3369,  "Grave Moss",          120, 145, 185, 220, "Crypts and graveyards", 133849 },
+	{ 3356,  "Kingsblood",          125, 150, 190, 225, "Open ground, levels 25+", 134183 },
+	{ 3357,  "Liferoot",            150, 175, 215, 250, "Near water, levels 25+", 134413 },
+	{ 3818,  "Fadeleaf",            160, 185, 225, 260, "By trees, levels 35+", 134193 },
+	{ 3821,  "Goldthorn",           170, 195, 235, 270, "Hills and cliffs, levels 35+", 134196 },
+	{ 3358,  "Khadgar's Whisker",   185, 210, 250, 285, "By trees, levels 35+", 134188 },
+	{ 3819,  "Wintersbite",         195, 220, 260, 295, "Alterac Mountains", 133940 },
+	{ 4625,  "Firebloom",           205, 230, 270, 305, "Badlands, Blasted Lands, Searing Gorge, Tanaris", 134200 },
+	{ 8831,  "Purple Lotus",        210, 235, 275, 310, "Near ruins, levels 35+", 134198 },
+	{ 8836,  "Arthas' Tears",       220, 245, 285, 320, "Plaguelands, Felwood", 134194 },
+	{ 8838,  "Sungrass",            230, 255, 295, 330, "Open ground, levels 35+", 134199 },
+	{ 8839,  "Blindweed",           235, 260, 300, 335, "Swamp of Sorrows, Un'Goro Crater", 134195 },
+	{ 8845,  "Ghost Mushroom",      245, 270, 310, 345, "Caves, The Hinterlands", 134529 },
+	{ 8846,  "Gromsblood",          250, 275, 315, 350, "Ashenvale, Blasted Lands, Desolace, Felwood", 134197 },
+	{ 13464, "Golden Sansam",       260, 285, 325, 360, "Open ground, levels 45+", 134221 },
+	{ 13463, "Dreamfoil",           270, 290, 340, 370, "Open ground, levels 45+", 134204 },
+	{ 13465, "Mountain Silversage", 280, 305, 345, 380, "Hills and cliffs, levels 45+", 134215 },
+	{ 13466, "Plaguebloom",         285, 310, 350, 385, "Plaguelands, Felwood", 134219 },
+	{ 13467, "Icecap",              290, 315, 355, 390, "Winterspring", 134212 },
+	{ 13468, "Black Lotus",         300, 325, 365, 400, "Burning Steppes, Plaguelands, Silithus, Winterspring", 134202 },
 }
 
 -- Extra herbs that come from nodes rather than having their own.
@@ -145,10 +145,19 @@ local function itemName(id, fallback)
 	return (type(n) == "string" and n ~= "") and n or fallback
 end
 
+-- A herb's icon: the game's, else the icon of that item in this client's
+-- data (kept with each herb above), else the Herbalism icon. Never another
+-- herb's icon: the game may have no icon for an item it has not loaded.
+Herbs.GENERIC_ICON = 136065 -- Trade_Herbalism
+local QUESTION = 134400 -- INV_Misc_QuestionMark: the game's "not loaded yet"
+local KNOWN_ICON = { [2452] = 134184, [8153] = 134183, [19726] = 134189 } -- herbs without a row
 local function itemIcon(id)
-	local t = C_Item and C_Item.GetItemIconByID and ME.Try(C_Item.GetItemIconByID, id)
-	return t or "Interface\\Icons\\INV_Misc_Herb_01"
+	local t = C_Item and C_Item.GetItemIconByID and ME.Plain((ME.Try(C_Item.GetItemIconByID, id)))
+	if (type(t) == "number" and t > 0 and t ~= QUESTION) or (type(t) == "string" and t ~= "" and not t:lower():find("questionmark", 1, true)) then return t end
+	return KNOWN_ICON[id] or Herbs.GENERIC_ICON
 end
+Herbs.ItemIcon = itemIcon
+for _, n in ipairs(NODES) do KNOWN_ICON[n[1]] = n[8] end
 
 -- The next herb you cannot gather yet, or nil when all are unlocked.
 local function nextNode(skill)
