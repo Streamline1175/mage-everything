@@ -73,6 +73,25 @@ local function money(copper)
 	return ("%dg %ds %dc"):format(copper / 10000, (copper % 10000) / 100, copper % 100)
 end
 
+-- Price, bundle size and stock of a vendor slot. Older clients have no
+-- C_MerchantFrame.GetItemInfo, so fall back to GetMerchantItemInfo. The
+-- price is nil when neither can tell it.
+local function merchantInfo(i)
+	local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo and ME.Try(C_MerchantFrame.GetItemInfo, i)
+	if type(info) == "table" then
+		local price = ME.Plain(info.price)
+		return { price = type(price) == "number" and price or nil, stackCount = ME.Plain(info.stackCount),
+			numAvailable = ME.Plain(info.numAvailable) }
+	end
+	if GetMerchantItemInfo then
+		local _, _, price, qty, avail = ME.Try(GetMerchantItemInfo, i)
+		price, qty, avail = ME.Plain(price), ME.Plain(qty), ME.Plain(avail)
+		return { price = type(price) == "number" and price or nil, stackCount = type(qty) == "number" and qty or nil,
+			numAvailable = type(avail) == "number" and avail or nil }
+	end
+	return nil
+end
+
 -- Tops each needed reagent up to its limit from the open vendor.
 function Reagents:Restock()
 	local db = ME.db.reagents
@@ -91,8 +110,8 @@ function Reagents:Restock()
 			local have = count(r.id)
 			local want = (db.stock[r.key] or 0) - have
 			if want > 0 then
-				local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo and ME.Try(C_MerchantFrame.GetItemInfo, i)
-				local price = (info and info.price) or 0
+				local info = merchantInfo(i)
+				local price = info and info.price
 				local batch = (info and info.stackCount and info.stackCount > 0) and info.stackCount or 1
 				local maxStack = (C_Item.GetItemMaxStackSizeByID and ME.Try(C_Item.GetItemMaxStackSizeByID, r.id)) or 20
 				if type(maxStack) ~= "number" or maxStack < 1 then maxStack = 20 end
@@ -100,8 +119,9 @@ function Reagents:Restock()
 				-- Room: what fits in a partly filled stack, plus whole spare slots.
 				local partial = (maxStack - (have % maxStack)) % maxStack
 				local room = partial + spareSlots * maxStack
-				local unit = price / batch
-				local affordable = unit > 0 and math.floor(gold / unit) or want
+				-- Unknown price: buy nothing rather than skip the money check.
+				local unit = price and price / batch
+				local affordable = unit and (unit > 0 and math.floor(gold / unit) or want) or 0
 				local stock = (info and info.numAvailable and info.numAvailable >= 0) and info.numAvailable * batch or want
 				local n = math.min(want, room, affordable, stock)
 				n = math.floor(n / batch) * batch
@@ -109,7 +129,9 @@ function Reagents:Restock()
 				if n > 0 then
 					local perBuy = math.max(1, (GetMerchantItemMaxStack and GetMerchantItemMaxStack(i)) or batch)
 					local left = n
-					while left > 0 do
+					-- Stop if the vendor closed or the list changed (another addon
+					-- buying or selling at the same time can shift it).
+					while left > 0 and GetMerchantItemID(i) == r.id do
 						local q = math.min(left, perBuy)
 						if batch > 1 then
 							BuyMerchantItem(i, 1) -- sold in fixed bundles
@@ -119,13 +141,17 @@ function Reagents:Restock()
 							left = left - q
 						end
 					end
-					local cost = unit * n
-					gold, spent = gold - cost, spent + cost
-					spareSlots = spareSlots - math.ceil(math.max(0, n - partial) / maxStack)
-					bought[#bought + 1] = ("%d %s"):format(n, label(r))
+					n = n - math.max(0, left) -- what was actually bought
+					if n > 0 then
+						local cost = unit * n
+						gold, spent = gold - cost, spent + cost
+						spareSlots = spareSlots - math.ceil(math.max(0, n - partial) / maxStack)
+						bought[#bought + 1] = ("%d %s"):format(n, label(r))
+					end
 				end
 				if n < want then
-					local why = (room < want) and "bag space" or (affordable < want and "not enough money" or "vendor stock")
+					local why = not unit and "price unknown"
+						or (room < want) and "bag space" or (affordable < want and "not enough money" or "vendor stock")
 					skipped[#skipped + 1] = ("%s (%s)"):format(label(r), why)
 				end
 			end

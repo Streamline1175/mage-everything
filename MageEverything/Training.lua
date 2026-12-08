@@ -4,7 +4,8 @@
 local _, ME = ...
 local Training = ME:NewModule("Training")
 
--- { name, { level, spellID, level, spellID, ... }, talent = true (ranks need the talent), faction = "Alliance"/"Horde" }
+-- { name, { level, spellID, level, spellID, ... }, talent = true (ranks need the talent), faction = "Alliance"/"Horde",
+--   book = item name, where = text (learned from a book, not sold by the trainer) }
 local SPELLS = {
 	{ "Arcane Intellect", { 1, 1459, 14, 1460, 28, 1461, 42, 10156, 56, 10157 } },
 	{ "Fireball", { 1, 133, 6, 143, 12, 145, 18, 3140, 24, 8400, 30, 8401, 36, 8402, 42, 10148, 48, 10149, 54, 10150, 60, 10151 } },
@@ -56,7 +57,8 @@ local SPELLS = {
 	{ "Portal: Darnassus", { 50, 11419 }, faction = "Alliance" },
 	{ "Portal: Thunder Bluff", { 50, 11420 }, faction = "Horde" },
 	{ "Teleport: Dalaran", { 50, 1297659 } },
-	{ "Arcane Brilliance", { 56, 23028 } },
+	-- Not sold by the trainer: the Tome of Arcane Brilliance drops in Dire Maul.
+	{ "Arcane Brilliance", { 56, 23028 }, book = "Tome of Arcane Brilliance", where = "drops in Dire Maul" },
 	{ "Conjure Mana Ruby", { 58, 10054 } },
 }
 
@@ -89,10 +91,11 @@ end
 -- learned yet. Returns a list of { name, rank, level, isNew }.
 function Training:Missing()
 	local level = UnitLevel("player") or 1
-	local faction = UnitFactionGroup and ME.Plain(UnitFactionGroup("player")) or nil
+	-- Only the first return (the English token): the second is the localised name.
+	local faction = UnitFactionGroup and ME.Plain((UnitFactionGroup("player"))) or nil
 	local list = {}
 	for _, entry in ipairs(SPELLS) do
-		if not entry.faction or entry.faction == faction then
+		if not entry.book and (not entry.faction or entry.faction == faction) then
 			local ranks = entry[2]
 			local available = 0
 			for i = 1, #ranks, 2 do
@@ -111,12 +114,32 @@ function Training:Missing()
 	return list
 end
 
+-- Spells learned from a book (not the trainer) that the player could use at
+-- this level but does not know: { name, book, where, level }.
+function Training:Books(level)
+	level = level or UnitLevel("player") or 1
+	local list = {}
+	for _, entry in ipairs(SPELLS) do
+		if entry.book and entry[2][1] <= level and knownRank(entry) == 0 then
+			list[#list + 1] = { name = spellName(entry[2][2]) or entry[1], book = entry.book, where = entry.where,
+				level = entry[2][1] }
+		end
+	end
+	return list
+end
+
+function Training:DescribeBook(b)
+	return ("%s: from the %s, which %s"):format(b.name, b.book, b.where)
+end
+
 -- What becomes trainable exactly at `level` (for the level-up banner).
+-- Book spells are left out (see Training:Books).
 function Training:AtLevel(level)
-	local faction = UnitFactionGroup and ME.Plain(UnitFactionGroup("player")) or nil
+	-- Only the first return (the English token): the second is the localised name.
+	local faction = UnitFactionGroup and ME.Plain((UnitFactionGroup("player"))) or nil
 	local names = {}
 	for _, entry in ipairs(SPELLS) do
-		if not entry.faction or entry.faction == faction then
+		if not entry.book and (not entry.faction or entry.faction == faction) then
 			local ranks = entry[2]
 			for i = 1, #ranks, 2 do
 				if ranks[i] == level then
@@ -142,6 +165,9 @@ function Training:OnLogin()
 		if not ME.db.reminders.trainer or type(level) ~= "number" then return end
 		-- The spellbook updates a moment after the level-up event.
 		C_Timer.After(1.5, function()
+			for _, b in ipairs(Training:Books(level)) do
+				if b.level == level then ME:Print("Not at the trainer: " .. Training:DescribeBook(b) .. ".") end
+			end
 			local names = Training:AtLevel(level)
 			if #names == 0 then return end
 			ME:Print(("Level %d - new at the mage trainer: %s"):format(level, table.concat(names, ", ")))
