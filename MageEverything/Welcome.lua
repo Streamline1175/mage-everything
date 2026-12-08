@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.40.0"] = {
+		"Route stats (/mage routes stats, the overlay's Stats button, Stats in the routes window): a live panel for herb runs with the loop you are on and its time, last and best loop, herbs, gold and gold per hour, and a live pick list (each herb this loop and this run, and what it is worth). More shows stats for nerds: herbs and picks an hour, how often a stop had a herb up, regrowing stops skipped, stops counted from above, yards walked and speed, estimate against actual, a table of your loops, and all runs in the zone.",
+		"Loops are now counted properly: one is done once you have gone on from every stop, wherever you started. Each keeps its time, picks, herbs and gold, a chat line says when one is done (an option), and the run history keeps them.",
+		"Save on the gathering overlay keeps the loop you follow for the zone in one click; it reads Saved once it is.",
+	},
 	["1.39.0"] = {
 		"Gathering overlay: - and + in its top corners while you follow a herb route make the loop smaller or bigger, as in the routes window; you keep following (an option hides them). Only those two small buttons take clicks.",
 		"A loop can now keep up to 300 stops (was 80), and you are told if a loop ever has more than that.",

@@ -193,6 +193,30 @@ local function build()
 	end
 	f.smaller = sizeButton("-", false, "TOPLEFT", 2)
 	f.bigger = sizeButton("+", true, "TOPRIGHT", -2)
+	-- Save (keep this loop for the zone) and Stats, in the bottom corners.
+	local function cornerButton(label, point, x, onClick, title, tip)
+		local b = FX.Button(f, label, 48, 20)
+		b.text:SetJustifyH("CENTER")
+		b:SetPoint(point, f, point, x, 2)
+		b:SetAlpha(0.75)
+		b:SetScript("OnClick", onClick)
+		b:SetScript("OnEnter", function(self)
+			self:SetAlpha(1)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:AddLine(type(title) == "function" and title() or title)
+			GameTooltip:AddLine(type(tip) == "function" and tip() or tip, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function(self) self:SetAlpha(0.75) GameTooltip:Hide() end)
+		b:Hide()
+		return b
+	end
+	f.save = cornerButton("Save", "BOTTOMLEFT", 2, function() ME.Call("overlay save", ME.Routes.SaveLoop, ME.Routes) Overlay:SyncButtons(true) end,
+		function() return ME.Routes:FollowedSaved() and "Saved loop" or "Save loop" end,
+		function() return ME.Routes:FollowedSaved() and "This loop is your saved loop for the zone: it stays as it is and opens first next time. Forget in the routes window brings the automatic one back."
+			or "Keeps the loop you follow for this zone, as it is: it no longer changes with prices or settings, and opens first next time (also after a reload)." end)
+	f.stats = cornerButton("Stats", "BOTTOMRIGHT", -2, function() if ME.RouteStats then ME.RouteStats:Toggle() end end,
+		"Route stats", "The run live: the loop you are on, loop times, the herbs you pick and what they bring, and (More) every number kept.")
 	zoom = db().yards or 220
 	f:SetScript("OnUpdate", function(self, elapsed)
 		-- Alt over the overlay makes it grabbable; otherwise clicks go through.
@@ -209,6 +233,17 @@ local function build()
 		acc = 0
 		ME.Call("overlay draw", Overlay.Draw, Overlay, dt)
 	end)
+end
+
+-- The Save button reads "Saved" (green) while the loop you follow is your
+-- saved loop for the zone.
+local savedWas
+function Overlay:SyncButtons(force)
+	if not (f and f.save) then return end
+	local saved = ME.Routes:FollowedSaved() and true or false
+	if saved == savedWas and not force then return end
+	savedWas = saved
+	f.save.text:SetText(saved and "|cff59ff73Saved|r" or "Save")
 end
 
 -- Hidden by hand (/mage overlay) until the next route starts.
@@ -291,6 +326,8 @@ local function bagsFree()
 	return n
 end
 
+Overlay.BagsFree = bagsFree
+
 local function clock(T)
 	if T < 60 then return ("%d s"):format(T + 0.5) end
 	return ("%d min"):format(T / 60 + 0.5)
@@ -306,7 +343,10 @@ function Overlay:Draw(dt)
 	local follow = R_.FollowState()
 	if follow and follow.map ~= map then follow = nil end
 	local sizing = follow ~= nil and d.sizeButtons ~= false
-	if f.bigger:IsShown() ~= sizing then f.bigger:SetShown(sizing) f.smaller:SetShown(sizing) end
+	if f.bigger:IsShown() ~= sizing then
+		f.bigger:SetShown(sizing) f.smaller:SetShown(sizing) f.save:SetShown(sizing) f.stats:SetShown(sizing)
+	end
+	if sizing then Overlay:SyncButtons() end
 	local w, h = ME.HerbMap.MapSize(map)
 	local size = d.size or 260
 	local half = size / 2

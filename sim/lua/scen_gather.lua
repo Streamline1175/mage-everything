@@ -664,3 +664,119 @@ add({ key = "gatheroversize", name = "Gathering overlay: - and + make the loop s
 		e.expect(ov.bigger:IsShown() and R:Following(), "Back on: shown again (the screenshot shows the bigger loop)")
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherstats", name = "Route stats: loops, pick list and stats for nerds", group = "Gathering",
+	desc = "Started mid-loop, a loop is done once you have gone on from every stop. Each loop keeps its time, picks, herbs and gold; the route stats panel opens with the route and shows the loop you are on, loop times and a live pick list, and More shows every number, a table of the loops and all runs here. Save on the overlay keeps the loop and reads Saved; each run's loops go into the run history.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1424
+		W.zone.mapID = map
+		seedSpots(map, 40, { 3818, 3821, 3358 }, 19, 0.42, 0.58, 0.42, 0.58)
+		ME.db.overlay.enabled, ME.db.overlay.always = true, false
+		ME.db.routes.loopMinutes, ME.db.routes.skipRegrowing, ME.db.routes.statsFull = 3, false, false
+		ME.root.savedLoops, ME.root.routeOut, ME.root.runHistory = nil, nil, nil
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Toggle()
+		R:Start()
+		e.wait(0.3)
+		local f = R.FollowState()
+		local n = #f.route
+		local panel = rawget(_G, "MageEverythingRouteStats")
+		e.expect(panel and panel:IsShown(), "The route stats panel opens when the route starts")
+		-- Walk the loop: to each stop in small steps; pick a herb at every other stop.
+		local function walkTo(s)
+			local x0, y0 = P.mapX, P.mapY
+			local steps = math.max(1, math.ceil(math.sqrt(((s.x - x0) * f.w) ^ 2 + ((s.y - y0) * f.h) ^ 2) / 40))
+			for k = 1, steps do
+				P.mapX, P.mapY = x0 + (s.x - x0) * k / steps, y0 + (s.y - y0) * k / steps
+				e.wait(0.26)
+			end
+		end
+		local picks, startIdx = 0, f.idx
+		-- Until the next loop is done (stops close together pass together).
+		local function lap(withPicks)
+			local want = #R.FollowState().laps + 1
+			for k = 1, 3 * n do
+				if #R.FollowState().laps >= want then break end
+				local _, s = R:Current()
+				if withPicks and k % 2 == 0 and not s.via then
+					P.mapX, P.mapY = s.x, s.y
+					e.wait(0.05)
+					ME:Fire("HERB_LOOTED", 3821, 2)
+					picks = picks + 1
+					e.wait(0.3)
+				else
+					walkTo(s)
+				end
+			end
+		end
+		lap(true)
+		f = R.FollowState()
+		e.expect(#f.laps == 1 and f.loops == 1, ("One loop done after going on from all %d stops, from stop %d (%d)"):format(n, startIdx, #f.laps))
+		local l1 = f.laps[1]
+		e.expect(l1 and l1.picks == picks and l1.qty == 2 * picks and l1.gold > 0, ("The loop kept its picks, herbs and gold (%d picks)"):format(l1 and l1.picks or -1))
+		e.expect(l1 and l1.dur > 0 and l1.passed >= 1, ("...its time (%.0f s) and stops passed (%d)"):format(l1 and l1.dur or 0, l1 and l1.passed or 0))
+		e.expect((f.walked or 0) > 100, ("Yards walked are counted (%d)"):format(f.walked or 0))
+		e.expect(e.chatHas("Loop 1 done in"), "Chat says the loop is done, with its time")
+		local p1 = picks
+		lap(false)
+		f = R.FollowState()
+		e.expect(#f.laps == 2 and f.laps[2].picks == 0 and f.lap.picks == 0, "A second loop with no picks is its own loop")
+		e.expect(f.herbs[3821] == 2 * p1, "The run keeps the herbs by kind")
+		-- The panel: live, the loop you are on, the pick list.
+		local RS = ME.RouteStats
+		RS:Refresh()
+		local function textsOf()
+			local all = {}
+			for _, r in ipairs({ panel.body:GetRegions() }) do
+				if r:IsShown() and r.GetText and r:GetText() then all[#all + 1] = tostring(r:GetText()) end
+			end
+			return table.concat(all, " | ")
+		end
+		local t = textsOf()
+		e.expect(t:find("LOOP 3", 1, true) and t:find("PICK LIST", 1, true), "The panel shows the loop you are on and the pick list")
+		e.expect(t:find("Goldthorn", 1, true) ~= nil, "The pick list names the herb picked")
+		e.expect(not t:find("THIS RUN", 1, true), "Compact by default")
+		UI.Click(panel.more, "LeftButton", false)
+		t = textsOf()
+		e.expect(t:find("THIS RUN", 1, true) and t:find("LOOPS", 1, true) and t:find("Herb up", 1, true) and t:find("Walked", 1, true), "More shows every number and the loops table")
+		-- Overlay: Save turns into Saved; Stats closes and opens the panel.
+		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		e.expect(ov.save:IsShown() and ov.stats:IsShown(), "The overlay has Save and Stats while following")
+		e.expect(not (ov.save.text:GetText() or ""):find("Saved"), "Save reads Save before the loop is saved")
+		UI.Click(ov.save, "LeftButton", false)
+		e.wait(0.3)
+		e.expect(ME.root.savedLoops[map] ~= nil and R:Following(), "Save on the overlay keeps the loop for the zone, and you keep following")
+		e.expect((ov.save.text:GetText() or ""):find("Saved") ~= nil, "...and the button reads Saved")
+		UI.Click(ov.stats, "LeftButton", false)
+		e.expect(not panel:IsShown(), "Stats closes the panel")
+		UI.Click(ov.stats, "LeftButton", false)
+		e.expect(panel:IsShown(), "...and opens it again")
+		-- Stop: the run's loops go into the history; the panel shows the last run.
+		R:Stop()
+		local h = ME.root.runHistory
+		local last = h and h[#h]
+		e.expect(last and last.loops == 2 and last.laps and #last.laps == 2 and last.qty == 2 * p1, "The run history keeps the loops with each one's numbers")
+		local tot = R:Totals(map)
+		e.expect(tot.runs == 1 and tot.loops == 2 and tot.bestLap ~= nil, "All runs here: runs, loops and best loop")
+		RS:Refresh()
+		t = textsOf()
+		e.expect(t:find("2 LOOPS DONE", 1, true) and t:find("ALL RUNS HERE", 1, true), "After stopping the panel shows that run and all runs here")
+		-- End live, for the screenshot: a fresh run with a pick.
+		R:Start()
+		e.wait(0.3)
+		local _, s = R:Current()
+		P.mapX, P.mapY = s.x, s.y
+		ME:Fire("HERB_LOOTED", 3358, 3)
+		e.wait(0.5)
+		ME.db.routes.statsFull = true
+		RS:Refresh()
+		e.wait(0.6)
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
