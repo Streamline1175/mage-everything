@@ -1,0 +1,549 @@
+-- Mage Everything simulator: herb route scenarios (gathering area).
+local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
+
+-- Spots of your own on a map: n of them, a fixed pseudo-random spread.
+local function seedSpots(map, n, herbs, seed, x0, x1, y0, y1)
+	local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+	local list = {}
+	for i = 1, n do
+		list[#list + 1] = { x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0), n = 2, ids = { [herbs[i % #herbs + 1]] = 2 } }
+	end
+	local ME = SIMAPI.ns
+	ME.root.nodes = ME.root.nodes or {}
+	ME.root.nodes[map] = list
+	rawset(_G, "GatherMate2HerbDB", nil)
+	return list
+end
+local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+local function keysOf(route)
+	local out = {}
+	for _, s in ipairs(route or {}) do if not s.via then out[#out + 1] = ("%.4f:%.4f"):format(s.x, s.y) end end
+	return table.concat(out, ",")
+end
+
+-- A walking router stand-in: straight walks, each answered after `delay`
+-- seconds, one at a time; Available() as `avail` says.
+local function polestar(e, delay)
+	local MW, MH = 3000, 2000
+	local C = rawget(_G, "C_Map")
+	C.GetWorldPosFromMapPos = function(_, v) return 0, CreateVector2D(-v.y * MH, -v.x * MW) end
+	local st = { calls = 0, avail = true }
+	rawset(_G, "Polestar_NavEngine", {
+		Available = function() return st.avail end,
+		Cancel = function() end,
+		Find = function(c, from, to, cb)
+			st.calls = st.calls + 1
+			C_Timer.After(delay, function()
+				local L = math.sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
+				cb({ { map = c, x = from.x, y = from.y }, { map = c, x = to.x, y = to.y } }, L, { yards = L })
+			end)
+			return {}
+		end,
+	})
+	W.addons.Polestar = true
+	e.SC.pole = st
+	return MW, MH
+end
+
+---------------------------------------------------------------------------
+add({ key = "gatherground", name = "Herb route: walks given up cleanly", group = "Gathering",
+	desc = "While the walks of a loop are still being worked out, picking another loop, Rebuild, or starting a cut on trial leaves nothing stuck on \"working out the walks\"; Rebuild while following keeps the followed loop's walks coming; a walk worked out while the walking map was not loaded is asked again later.",
+	zone = { "Alterac Mountains", "Uplands" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1416
+		polestar(e, 0.25)
+		seedSpots(1416, 70, { 3358, 3821, 3818, 3357 }, 5, 0.08, 0.92, 0.1, 0.9)
+		local ME = SIMAPI.ns
+		ME.root.ground = nil
+		ME.db.routes.loopMinutes = 6
+		ME.db.overlay.enabled = false
+		P.mapX, P.mapY = 0.3, 0.3
+	end,
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R, T = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.Terrain
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		local p = R.plan
+		local v1 = p.variants[p.pick]
+		e.expect(#p.variants >= 2, "Several loops on offer (" .. #p.variants .. ")")
+		e.expect(v1 and v1.groundBusy, "The first loop's walks are being worked out")
+		local other = p.pick == 1 and 2 or 1
+		R:Pick(other)
+		e.expect(not v1.groundBusy and v1.legs == nil, "Picking another loop gives up the first one's walks (not stuck working them out)")
+		e.expect(T:Waiting(v1) == 0, "Its waiting searches are dropped")
+		local v2 = p.variants[other]
+		e.until_(function() return v2.legs and not v2.groundBusy end, 30)
+		e.expect(v2.legs and not v2.groundBusy, "The loop picked gets its walks")
+		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		e.expect(not note:find("working out the walks"), "The window no longer says it is working out the walks")
+		-- Back to the first, then Rebuild while it is still working.
+		R:Pick(p.pick == 1 and 2 or 1)
+		local busyOne = p.variants[p.pick]
+		e.expect(busyOne.groundBusy, "The first loop works its walks out again")
+		R:Plan()
+		e.expect(not busyOne.groundBusy, "Rebuild gives up the old plan's walks")
+		e.until_(function() local q = R.plan return q and q.z and not q.busy end, 40)
+		-- Start while the walks are still coming, then Rebuild: they keep coming.
+		local q = R.plan
+		local fv = q.variants[q.pick]
+		R:Start()
+		e.expect(R:Following(), "Following the new loop while its walks are worked out")
+		R:Plan()
+		local f = R.FollowState()
+		e.until_(function()
+			local st = R.FollowState()
+			if not (st and st.legs) then return false end
+			for i = 1, #st.route do if not st.legs[i] then return false end end
+			return true
+		end, 40)
+		local all = f and f.legs ~= nil
+		for i = 1, f and #f.route or 0 do if not (f.legs and f.legs[i]) then all = false end end
+		e.expect(all, "Rebuild while following keeps the followed loop's walks coming (all " .. (f and #f.route or 0) .. " legs)")
+		R:Stop()
+		e.until_(function() local r = R.plan return r and r.z and not r.busy end, 40)
+		-- A cut on trial (an out-of-the-way stretch left out, its walks not
+		-- checked yet) when Start is pressed: the checked loop is followed.
+		local r = R.plan
+		local v = r.variants[r.pick]
+		e.until_(function() return v.legs and not v.groundBusy end, 30)
+		local keep = { route = v.route, legs = v.legs, L = v.L, T = v.T, copper = v.copper, gph = v.gph, trimmed = v.trimmed }
+		local cut = {}
+		for i = 1, math.min(5, #v.route) do cut[i] = v.route[i] end
+		v.refine = v.refine or { tries = 0, tried = {}, cut = 0, saved = 0, gone = {} }
+		v.refine.trial = { score = 1, herbs = #v.route - #cut, keep = keep, gone = {} }
+		v.route, v.legs, v.groundBusy, v.trimmed = cut, {}, true, 2
+		r.route = cut
+		R:Start()
+		local fs = R.FollowState()
+		e.expect(fs and fs.route == keep.route, "Start during a trial follows the checked loop, not the unchecked cut")
+		e.expect(v.trimmed == keep.trimmed and not v.groundBusy and not v.refine.trial, "The trial is put back whole (stops left out by it too)")
+		R:Stop()
+		-- A walk asked while the walking map is not loaded is not kept.
+		local pole = e.SC.pole
+		pole.avail = false
+		local res1
+		T:Path(1416, { x = 0.111, y = 0.222 }, { x = 0.141, y = 0.252 }, function(res) res1 = res end)
+		e.wait(0.3)
+		e.expect(res1 and res1.why == "nomap", "Without the walking map the walk is straight, and says why")
+		pole.avail = true
+		local before, res2 = pole.calls, nil
+		T:Path(1416, { x = 0.111, y = 0.222 }, { x = 0.141, y = 0.252 }, function(res) res2 = res end)
+		e.until_(function() return res2 ~= nil end, 5)
+		e.expect(pole.calls > before and res2 and res2.source == "polestar", "Asked again once it is loaded (the straight answer was not kept)")
+		e.wait(0.5)
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherlive", name = "Live detection: a herb where no spot is known", group = "Gathering",
+	desc = "A herb up where no spot is known yet, marked while you walk and turn: it counts once, pings once, and leaves no trail of new spots behind; old live marks are pruned.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		local ME, L = SIMAPI.ns, SIMAPI.ns.LiveNodes
+		local map = W.zone.mapID or 1424
+		seedSpots(map, 6, { 3818 }, 3, 0.1, 0.2, 0.1, 0.2)
+		ME.root.live, ME.root.liveUp, ME.root.liveEmpty, ME.root.liveSeen = { herbs = 0, empties = 0, proven = true }, nil, nil, nil
+		ME.db.overlay.always, ME.db.overlay.enabled = true, true
+		ME.Overlay:Refresh()
+		P.mapX, P.mapY, P.facing = 0.6, 0.6, 0
+		e.wait(0.5)
+		local pings0, herbs0 = L._stats.pings or 0, L._stats.herbs
+		local node = W.addUnit({ name = "Fadeleaf", kind = "node", node = "herb", herb = 3818, hostile = false, dist = 12, angle = 0 })
+		node.reaction = 5
+		W.setToken("softinteract", node.guid)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, node.guid)
+		-- Walk up to it, turning a little: it stays marked for 3 seconds.
+		e.wait(0.2)
+		local first = L:Chase(map)
+		local k1 = first and first.key
+		for i = 1, 15 do
+			P.facing = (i % 3 - 1) * 0.3
+			P.mapY = P.mapY - 0.4 / 2667
+			e.wait(0.2)
+		end
+		e.expect((L._stats.pings or 0) - pings0 == 1, ("One ping for the herb (%d)"):format((L._stats.pings or 0) - pings0))
+		e.expect(L._stats.herbs - herbs0 == 1, ("It counts once (%d)"):format(L._stats.herbs - herbs0))
+		e.expect(count(ME.root.liveSeen and ME.root.liveSeen[map]) == 0, "No new spots tallied for a herb where none is known")
+		e.expect(count(ME.root.liveUp and ME.root.liveUp[map]) == 1, "One mark for it")
+		local c = L:Chase(map)
+		-- By its GUID, or (the game hiding it) a fixed point: not a point ahead of you.
+		e.expect(c and k1 and c.key == k1, "It keeps one key as you walk and turn (" .. tostring(c and c.key) .. ")")
+		W.setToken("softinteract", nil)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", node.guid, nil)
+		-- Old marks: pruned to the newest, junk tallies dropped.
+		local seen = ME.root.liveSeen or {}
+		ME.root.liveSeen = seen
+		seen[map] = {}
+		for i = 1, 2000 do seen[map][("%.4f:%.4f"):format(i / 4000, 0.5)] = { up = 1, empty = 0 } end
+		for i = 1, 5 do seen[map][("%.4f:%.4f"):format(i / 10, 0.7)] = { up = 3, empty = 1, t = time() } end
+		local ups = ME.root.liveUp[map]
+		for i = 1, 600 do ups[("%.4f:%.4f"):format(i / 4000, 0.3)] = { t = time() - 4000, x = 0, y = 0 } end
+		L:Prune()
+		e.expect(count(seen[map]) == 5, ("Stray tallies dropped, real ones kept (%d left)"):format(count(seen[map])))
+		e.expect(count(ups) <= 2, ("Up marks older than an hour dropped (%d left)"):format(count(ups)))
+		e.wait(0.3)
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherzones", name = "Herb route: another zone, a cave", group = "Gathering",
+	desc = "Following a loop and walking into another zone: the overlay does not draw the loop on the wrong map, and stops still regrowing do not make the arrow work out a walk from the wrong place (or error in a cave). Picks away from the loop's stops do not count towards how often a stop has a herb.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R, L = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.LiveNodes
+		local map = 1424
+		W.zone.mapID = map
+		seedSpots(map, 40, { 2453, 3356, 3357, 3355 }, 13, 0.3, 0.7, 0.3, 0.7)
+		ME.db.overlay.enabled, ME.db.overlay.always = true, false
+		ME.root.routeCalib = nil
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Start()
+		R:Toggle()
+		e.wait(0.6)
+		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local function loopLines()
+			local n = 0
+			for _, g in ipairs({ ov.canvas:GetRegions() }) do
+				local st = UI.state[g]
+				if g:IsShown() and g:GetObjectType() == "Line" and st.color and st.color[1] == 1 and math.abs(st.color[2] - 0.82) < 0.01 and math.abs(st.color[3] - 0.25) < 0.01 then n = n + 1 end
+			end
+			return n
+		end
+		e.expect(ov and ov:IsShown() and loopLines() > 0, "The overlay draws the loop in its zone")
+		-- Into the next zone (same spot on its map): no loop drawn there.
+		W.zone.mapID = 1416
+		e.wait(0.6)
+		e.expect(R:Following() and loopLines() == 0, "In another zone the overlay does not draw the loop at the wrong place (" .. loopLines() .. " lines)")
+		-- A stop still regrowing skipped there: no walk worked out from the wrong map.
+		local f = R.FollowState()
+		local n = #f.route
+		local after = f.route[f.idx % n + 1]
+		ME.root.liveEmpty = ME.root.liveEmpty or {}
+		ME.root.liveEmpty[map] = ME.root.liveEmpty[map] or {}
+		ME.root.liveEmpty[map][L.Key(after.x, after.y)] = time()
+		R:Skip()
+		e.wait(0.3)
+		e.expect(R:Following() and R.FollowState().live == nil, "Skipping in another zone works out no walk from there")
+		-- In a cave (no map at all): the same, and no error.
+		local C = rawget(_G, "C_Map")
+		local best = C.GetBestMapForUnit
+		C.GetBestMapForUnit = function() return nil end
+		local f2 = R.FollowState()
+		local after2 = f2.route[f2.idx % n + 1]
+		ME.root.liveEmpty[map][L.Key(after2.x, after2.y)] = time()
+		local ok = pcall(R.Skip, R)
+		e.wait(0.5)
+		e.expect(ok and R:Following(), "Skipping a stop in a cave does not error")
+		C.GetBestMapForUnit = best
+		W.zone.mapID = map
+		e.wait(0.3)
+		-- A pick away from every stop: counted as picked, not as a stop with a herb.
+		local c0 = (ME.root.routeCalib and ME.root.routeCalib[map] or { found = 0 }).found
+		local far = { x = 0.05, y = 0.95 }
+		P.mapX, P.mapY = far.x, far.y
+		ME:Fire("HERB_LOOTED", 2453, 1)
+		e.wait(0.3)
+		local c1 = (ME.root.routeCalib and ME.root.routeCalib[map] or { found = 0 }).found
+		e.expect(c1 == c0 and (R.FollowState().offRoute or 0) == 1, "A herb picked off the loop does not count as a stop with a herb up")
+		local _, stop = R:Current()
+		P.mapX, P.mapY = stop.x, stop.y
+		ME:Fire("HERB_LOOTED", 2453, 1)
+		e.wait(0.3)
+		local c2 = (ME.root.routeCalib and ME.root.routeCalib[map] or { found = 0 }).found
+		e.expect(c2 == c1 + 1, "A herb picked at a stop does")
+		e.expect(select(4, R:Current()) == 2, "Both picks show as herbs picked")
+		e.wait(0.5)
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherskill", name = "Herb routes for skill-ups", group = "Gathering",
+	desc = "Herbalism 120: in skill-up mode the routes window rates herbs and loops by skill points an hour (orange herbs first, grey ones give nothing) and says which herbs still give points; Where to farm ranks zones the same way.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 30, herbalism = 120 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1424
+		W.zone.mapID = map
+		-- Peacebloom (grey at 120), Mageroyal (green), Briarthorn (yellow), Bruiseweed (orange).
+		seedSpots(map, 48, { 2447, 785, 2450, 2453 }, 21, 0.2, 0.8, 0.2, 0.8)
+		ME.db.overlay.enabled = false
+		ME.db.routes.skillUp = false
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.expect(not R.plan.z.skillUp, "Gold mode by default")
+		local win = rawget(_G, "MageEverythingRoutes")
+		win.mode:Click()
+		e.expect(ME.db.routes.skillUp == true, "The Skill-up mode button turns it on")
+		e.until_(function() local p = R.plan return p and p.z and p.z.skillUp and not p.busy end, 40)
+		local p = R.plan
+		local top = p.z.herbs[1]
+		e.expect(top and top.id == 2453 and top.points == 1, "The orange herb (Bruiseweed, a point a pick) comes first")
+		local byId = p.z.byId
+		e.expect(byId[2447] and byId[2447].points == 0 and not R:Included(p.z, byId[2447]), "Grey Peacebloom gives no points and is left out")
+		e.expect(byId[2450] and byId[2450].points > 0.5 and byId[2450].points < 1, ("Yellow Briarthorn: most picks (%.2f)"):format(byId[2450] and byId[2450].points or -1))
+		e.expect(byId[785] and byId[785].points > 0 and byId[785].points < 0.5, ("Green Mageroyal: now and then (%.2f)"):format(byId[785] and byId[785].points or -1))
+		e.expect((win.summary:GetText() or ""):find("points/h") ~= nil, "The loop says skill points an hour")
+		e.expect((win.note:GetText() or ""):find("Herbs that still give skill points here") ~= nil, "The window lists the herbs that still give points")
+		local inLoop = false
+		for _, s in ipairs(p.route) do if s.probs[2447] then inLoop = true end end
+		e.expect(not inLoop, "The loop leaves grey herbs out")
+		R:ToggleDetails()
+		local det = rawget(_G, "MageEverythingRouteDetails")
+		e.expect(det and det:IsShown(), "Details show the skill-point breakdown")
+		R:ToggleDetails()
+		R:ToggleFarm()
+		e.until_(function() return R.farm and not R.farm.busy end, 40)
+		e.expect(R.farm.skillUp == true, "Where to farm ranks zones by skill points too")
+		local farm = rawget(_G, "MageEverythingFarmZones")
+		e.expect(farm and (farm.status:GetText() or ""):find("skill points") ~= nil, "Where to farm says so")
+		R:ToggleFarm()
+		e.wait(0.5)
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherfind", name = "Herb route: Find Herbs is off", group = "Gathering",
+	desc = "Starting a herb route with Find Herbs off: it says so once and shows a button that casts Find Herbs when you click it; the add-on never changes tracking itself. Once Find Herbs is on, the button goes.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1424
+		W.zone.mapID = map
+		seedSpots(map, 30, { 3818, 3821 }, 31, 0.3, 0.7, 0.3, 0.7)
+		ME.db.overlay.enabled = false
+		local track = { active = false, set = 0 }
+		local known = IsPlayerSpell
+		rawset(_G, "IsPlayerSpell", function(id) if id == 2383 then return true end return known(id) end)
+		rawset(_G, "C_Minimap", {
+			GetNumTrackingTypes = function() return 2 end,
+			GetTrackingInfo = function(i)
+				if i == 1 then return { name = "Find Minerals", texture = 136025, active = false, spellID = 2580 } end
+				return { name = "Find Herbs", texture = 133939, active = track.active, spellID = 2383 }
+			end,
+			SetTracking = function() track.set = track.set + 1 end,
+		})
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.expect(R:FindHerbsOn() == false, "Find Herbs read as off")
+		R:Start()
+		R:Toggle()
+		e.wait(0.4)
+		e.expect(e.chatHas("Find Herbs is off"), "It says Find Herbs is off")
+		local b = rawget(_G, "MageEverythingFindHerbs")
+		e.expect(b and b:IsShown(), "A button to turn it on shows")
+		e.expect(b and b:GetAttribute("type") == "spell" and b:GetAttribute("spell") ~= nil, "The button casts Find Herbs when clicked (your click)")
+		e.expect(track.set == 0, "Tracking is never changed by the add-on")
+		track.active = true
+		W.fire("MINIMAP_UPDATE_TRACKING")
+		e.wait(0.4)
+		e.expect(not b:IsShown(), "Once Find Herbs is on, the button goes")
+		R:Stop()
+		track.active = false
+		R:Start()
+		e.wait(0.3)
+		local said = 0
+		for i = 1, #UI.chat do if UI.chat[i].text:find("Find Herbs is off") then said = said + 1 end end
+		e.expect(said == 1, "It is said once a session (" .. said .. ")")
+		R:Stop()
+		e.expect(not b:IsShown(), "Stopping the route hides the button")
+		-- On a route again with it off: the button is back (for the picture).
+		R:Start()
+		e.wait(0.6)
+		e.expect(b:IsShown(), "On the next route with it off, the button is back")
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gathersaved", name = "Herb route: keep and edit your loop", group = "Gathering",
+	desc = "Save the loop shown: it stays as it is after Rebuild and a settings change, and opens first. While following, leave the next stop out, and add the spot nearest you; each edit keeps the loop saved. Forget brings the best loop back.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1424
+		W.zone.mapID = map
+		seedSpots(map, 50, { 3818, 3821, 3358, 3357 }, 41, 0.25, 0.75, 0.25, 0.75)
+		ME.db.overlay.enabled = false
+		ME.root.savedLoops = nil
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		local shown = keysOf(R.plan.route)
+		local win = rawget(_G, "MageEverythingRoutes")
+		win.save:Click()
+		local sv = ME.root.savedLoops and ME.root.savedLoops[map]
+		e.expect(sv and #sv.s == 2 * R.HerbStops(R.plan.route), "Save loop keeps the loop's stops for the zone")
+		e.expect(R.plan.variants[R.plan.pick].saved and keysOf(R.plan.route) == shown, "The saved loop is shown, as it was")
+		R:Plan()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.expect(R.plan.variants[R.plan.pick].saved and keysOf(R.plan.route) == shown, "After Rebuild the saved loop opens first, unchanged")
+		ME.db.routes.cheapPercent = 60
+		R:ApplySettings()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		e.expect(keysOf(R.plan.route) == shown, "A settings change does not change the saved loop")
+		local best
+		for _, v in ipairs(R.plan.variants) do if not v.saved then best = v break end end
+		e.expect(best ~= nil, "The other loops are still on offer")
+		-- Follow it and edit it on the way.
+		R:Start()
+		local n0 = R.HerbStops(R.FollowState().route)
+		local _, next0 = R:Current()
+		R:LeaveOut()
+		local f = R.FollowState()
+		e.expect(R:Following() and R.HerbStops(f.route) == n0 - 1, "Leave stop out: one stop fewer, still following")
+		local gone = true
+		for _, s in ipairs(f.route) do if s.x == next0.x and s.y == next0.y then gone = false end end
+		e.expect(gone and #ME.root.savedLoops[map].s == 2 * (n0 - 1), "That stop is gone from the saved loop too")
+		e.expect(e.chatHas("left out of this loop for good"), "Chat says so")
+		-- Add the spot nearest you (one not in the loop).
+		local inLoop = {}
+		for _, s in ipairs(f.route) do inLoop[("%.4f:%.4f"):format(s.x, s.y)] = true end
+		local target
+		for _, s in ipairs(ME.root.nodes[map]) do
+			if not inLoop[("%.4f:%.4f"):format(s.x, s.y)] then target = s break end
+		end
+		P.mapX, P.mapY = target.x + 0.002, target.y
+		e.wait(0.3)
+		R:AddNearest()
+		f = R.FollowState()
+		e.expect(R.HerbStops(f.route) == n0, "Add spot near me: the spot joins the loop")
+		local has = false
+		for _, s in ipairs(f.route) do if ("%.4f:%.4f"):format(s.x, s.y) == ("%.4f:%.4f"):format(target.x, target.y) then has = true end end
+		e.expect(has, "It is the spot nearest you")
+		R:Stop()
+		win.forget:Click()
+		e.expect(ME.root.savedLoops[map] == nil, "Forget drops the saved loop")
+		e.expect(not R.plan.variants[R.plan.pick].saved, "The best loop is back")
+		e.wait(0.5)
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherregrow", name = "Herb routes learn how fast herbs grow back", group = "Gathering",
+	desc = "Spots seen picked and then up again teach each zone how long herbs take to grow back; regrowing spots and the loop's numbers use that instead of the usual 5 minutes. Walked ground is kept within a total across zones.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		local ME, R, L, O, T = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.LiveNodes, SIMAPI.ns.Overlay, SIMAPI.ns.Terrain
+		local map = 1424
+		W.zone.mapID = map
+		local list = seedSpots(map, 6, { 3818 }, 51, 0.4, 0.6, 0.4, 0.6)
+		ME.root.regrow, ME.root.picked, ME.root.liveUp, ME.root.liveEmpty = nil, nil, nil, nil
+		ME.root.live = { herbs = 0, empties = 0, proven = true }
+		ME.db.overlay.always, ME.db.overlay.enabled = true, true
+		ME.Overlay:Refresh()
+		e.expect(L:Regrow(map) == 300 and not select(2, L:Regrow(map)), "The usual 5 minutes until regrowth is learned")
+		local w, h = ME.HerbMap.MapSize(map)
+		-- Three spots picked 12, 13 and 14 minutes ago, each seen up now.
+		for i = 1, 3 do
+			local s = list[i]
+			ME.root.picked = ME.root.picked or {}
+			ME.root.picked[map] = ME.root.picked[map] or {}
+			ME.root.picked[map][L.Key(s.x, s.y)] = time() - (660 + 60 * i)
+			P.mapX, P.mapY, P.facing = s.x, s.y + 10 / h, 0
+			local node = W.addUnit({ name = "Fadeleaf", kind = "node", node = "herb", herb = 3818, hostile = false, dist = 10, angle = 0 })
+			W.setToken("softinteract", node.guid)
+			W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, node.guid)
+			e.wait(0.3)
+			W.setToken("softinteract", nil)
+			W.fire("PLAYER_SOFT_INTERACT_CHANGED", node.guid, nil)
+			W.removeUnit(node)
+			e.wait(0.2)
+		end
+		local secs, learned, n = L:Regrow(map)
+		e.expect(learned and n == 3 and math.abs(secs - 780) < 2, ("Regrowth learned for the zone: %d s from %d regrowths"):format(secs, n or 0))
+		e.expect(R.RegrowSecs(map) == secs, "Herb routes use it for their numbers")
+		local k = L.Key(list[5].x, list[5].y)
+		ME.root.picked[map][k] = time() - 400
+		e.expect(O.RegrowLeft(map, k) > 300, ("A spot picked 400 s ago still regrows (%d s left)"):format(O.RegrowLeft(map, k)))
+		L:LearnRegrow(map, 20000)
+		e.expect(select(3, L:Regrow(map)) == 3, "A regrowth far too long to mean anything is not learned")
+		for _ = 1, 5 do L:LearnRegrow(map, 2600) end
+		e.expect(L:Regrow(map) <= 1800, "Regrowth is kept to 30 minutes at most")
+		e.expect(L:Regrow(1416) == 300, "Other zones keep the usual time until learned")
+		-- Walked ground: a total across zones (the zones walked longest ago go first).
+		ME.root.ground = {}
+		local function zone(m, cells, at)
+			local g = { drops = {}, stuck = {}, walked = {}, cells = cells, walkedAt = at }
+			for i = 1, cells do g.walked[i] = true end
+			ME.root.ground[m] = g
+		end
+		zone(1416, 300, 100)
+		zone(1417, 300, 200)
+		zone(map, 300, 300)
+		local total = T.TrimWalked(map, 700)
+		e.expect(total <= 700 and ME.root.ground[1416].cells == 0 and ME.root.ground[1417].cells == 300 and ME.root.ground[map].cells == 300,
+			"Over the total, the zone walked longest ago gives up its walked ground")
+		ME.root.ground = nil
+		e.wait(0.3)
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherhistory", name = "Herb route run history", group = "Gathering",
+	desc = "Each run's summary is kept when you stop (zone, minutes, loops, herbs, gold, and the gold an hour expected against what it brought), and the routes details window shows your last runs in the zone. The Herbalism skill is read once a second, not for every stop drawn.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1424
+		W.zone.mapID = map
+		seedSpots(map, 40, { 3818, 3821, 3358 }, 61, 0.3, 0.7, 0.3, 0.7)
+		ME.db.overlay.enabled = false
+		ME.root.runHistory = nil
+		-- Two earlier runs here, for the estimate's score.
+		ME.root.runHistory = {
+			{ map = map, t = time() - 7200, min = 30, loops = 2, herbs = 40, gold = 300000, est = 1000000, stops = 60 },
+			{ map = map, t = time() - 3600, min = 20, loops = 1, herbs = 25, gold = 200000, est = 1000000, stops = 40 },
+		}
+		P.mapX, P.mapY = 0.5, 0.5
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Start()
+		local _, stop = R:Current()
+		P.mapX, P.mapY = stop.x, stop.y
+		ME:Fire("HERB_LOOTED", 3818, 2)
+		e.wait(1)
+		ME:Fire("HERB_LOOTED", 3821, 1)
+		e.wait(1)
+		R:Stop()
+		local h = ME.root.runHistory
+		local last = h[#h]
+		e.expect(#h == 3 and last.map == map and last.herbs == 2 and last.gold > 0, "The run is kept when you stop")
+		e.expect((last.est or 0) > 0, "With the gold an hour the loop was expected to bring")
+		R:ToggleDetails()
+		local det = rawget(_G, "MageEverythingRouteDetails")
+		local found, score = false, false
+		for _, l in ipairs(det.lines) do
+			local t = l.cols[1]:IsShown() and (l.cols[1]:GetText() or "") or ""
+			if t:find("YOUR LAST RUNS HERE") then found = true end
+			if t:find("of the estimate on average") then score = true end
+		end
+		e.expect(found, "The details window shows your last runs here")
+		e.expect(score, "And how they did against the estimate")
+		R:ToggleDetails()
+		local s, n = R:EstimateScore(map)
+		e.expect(n == 2 and math.abs(s - 0.6) < 0.01, ("Runs here brought %d%% of the estimate"):format((s or 0) * 100))
+		for i = 1, 60 do h[#h + 1] = { map = 1416, t = time(), min = 5, loops = 1, herbs = 1, gold = 1, est = 1 } end
+		R:Start()
+		ME:Fire("HERB_LOOTED", 3818, 1)
+		R:Stop()
+		e.expect(#ME.root.runHistory <= 50, "At most 50 runs are kept")
+		-- The skill is read once a second, however often it is asked.
+		e.wait(1.1)
+		local reads = 0
+		local orig = GetProfessions
+		rawset(_G, "GetProfessions", function(...) reads = reads + 1 return orig(...) end)
+		for _ = 1, 200 do ME.Herbs.NodeInfo(3818) end
+		e.expect(reads <= 1, ("The skill is read at most once for 200 asks in a second (%d)"):format(reads))
+		rawset(_G, "GetProfessions", orig)
+		e.wait(0.5)
+	end })

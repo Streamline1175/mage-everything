@@ -126,7 +126,9 @@ local function regrowLeft(map, key)
 	local e = L and L:EmptyLeft(map, key) or 0
 	local t = ME.root.picked and ME.root.picked[map] and ME.root.picked[map][key]
 	if not t then return e end
-	return math.max(e, t + (rdb().respawnMinutes or 5) * 60 - time())
+	-- The zone's learned regrowth (LiveNodes), else the setting.
+	local regrow = L and L.Regrow and L:Regrow(map) or (tonumber(rdb().respawnMinutes) or 5) * 60
+	return math.max(e, t + regrow - time())
 end
 Overlay.RegrowLeft = regrowLeft
 
@@ -420,7 +422,10 @@ function Overlay:Draw(dt)
 	end
 	-- The loop as walked. Clean: the next few stops' legs clear, the rest
 	-- of the loop a faint thread.
-	local route, legs = R_:ShownLegs()
+	-- Only a loop on the map you are on (one in another zone would be drawn
+	-- at the wrong place).
+	local route, legs, rmap = R_:ShownLegs()
+	if rmap ~= map then route, legs = nil, nil end
 	local A = math.max(1, d.aheadStops or 3)
 	local function stepsAhead(i)
 		if not (follow and route) then return 0 end
