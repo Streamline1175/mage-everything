@@ -4,3 +4,4 @@ sim/dist/
 sim/out/
 sim/build/
 luac.out
+.claude/worktrees/
