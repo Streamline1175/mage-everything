@@ -846,15 +846,27 @@ A.GetNumRoutes = function() return 1 end
 ---------------------------------------------------------------------------
 -- Professions and skills
 ---------------------------------------------------------------------------
-A.GetProfessions = function() return 3, nil, nil, nil, 4 end
+A.GetProfessions = function()
+	local a, b = P.skills.herbalism and 3 or nil, P.skills.mining and 5 or nil
+	if not a then a, b = b, nil end
+	return a, b, nil, nil, 4
+end
 A.GetProfessionInfo = function(i)
-	if i == 3 then return "Herbalism", 136246, P.skills.herbalism, 150, 0, 0, 182, 0, 0, 0, "Journeyman Herbalism" end
+	if i == 3 and P.skills.herbalism then return "Herbalism", 136246, P.skills.herbalism, 150, 0, 0, 182, 0, 0, 0, "Journeyman Herbalism" end
+	if i == 5 and P.skills.mining then return "Mining", 136248, P.skills.mining, P.skills.miningCap or 300, 0, 0, 186, 0, 0, 0, "Mining" end
 	if i == 4 then return "Cooking", 133971, 60, 75, 0, 0, 185, 0, 0, 0, "Apprentice Cooking" end
 end
-A.GetNumSkillLines = function() return 2 end
+local function skillLines()
+	local out = {}
+	if P.skills.herbalism then out[#out + 1] = { "Herbalism", P.skills.herbalism, 150 } end
+	if P.skills.mining then out[#out + 1] = { "Mining", P.skills.mining, P.skills.miningCap or 300 } end
+	out[#out + 1] = { "Cooking", 60, 75 }
+	return out
+end
+A.GetNumSkillLines = function() return #skillLines() end
 A.GetSkillLineInfo = function(i)
-	if i == 1 then return "Herbalism", false, false, P.skills.herbalism, 0, 0, 150, false, 1, 1, 0, nil, "" end
-	if i == 2 then return "Cooking", false, false, 60, 0, 0, 75, false, 1, 1, 0, nil, "" end
+	local l = skillLines()[i]
+	if l then return l[1], false, false, l[2], 0, 0, l[3], false, 1, 1, 0, nil, "" end
 end
 
 ---------------------------------------------------------------------------
@@ -909,11 +921,75 @@ A["C_Map.GetMapArtLayerTextures"] = function(map, layer)
 	for i, f in ipairs(a and a.tiles or {}) do out[i] = f end
 	return out
 end
-local MAPNAMES = { [1420] = "Tirisfal Glades", [1424] = "Hillsbrad Foothills", [1434] = "Stranglethorn Vale", [1436] = "Westfall",
-	[1443] = "Desolace", [1446] = "Tanaris", [1419] = "Blasted Lands", [1417] = "Arathi Highlands", [1435] = "Swamp of Sorrows" }
+-- Zone names and continents of the classic maps (1414 Kalimdor, 1415 the
+-- Eastern Kingdoms); any other map is the zone you are in.
+local MAPNAMES = { [1411] = "Durotar", [1412] = "Mulgore", [1413] = "The Barrens", [1416] = "Alterac Mountains", [1417] = "Arathi Highlands", [1418] = "Badlands", [1419] = "Blasted Lands", [1420] = "Tirisfal Glades", [1421] = "Silverpine Forest", [1422] = "Western Plaguelands", [1423] = "Eastern Plaguelands", [1424] = "Hillsbrad Foothills", [1425] = "The Hinterlands", [1426] = "Dun Morogh", [1427] = "Searing Gorge", [1428] = "Burning Steppes", [1429] = "Elwynn Forest", [1430] = "Deadwind Pass", [1431] = "Duskwood", [1432] = "Loch Modan", [1433] = "Redridge Mountains", [1434] = "Stranglethorn Vale", [1435] = "Swamp of Sorrows", [1436] = "Westfall", [1437] = "Wetlands", [1438] = "Teldrassil", [1439] = "Darkshore", [1440] = "Ashenvale", [1441] = "Thousand Needles", [1442] = "Stonetalon Mountains", [1443] = "Desolace", [1444] = "Feralas", [1445] = "Dustwallow Marsh", [1446] = "Tanaris", [1447] = "Azshara", [1448] = "Felwood", [1449] = "Un'Goro Crater", [1450] = "Moonglade", [1451] = "Silithus", [1452] = "Winterspring", [1453] = "Stormwind City", [1454] = "Orgrimmar", [1455] = "Ironforge", [1456] = "Thunder Bluff", [1457] = "Darnassus", [1458] = "Undercity" }
+local KALIMDOR = {}
+for _, id in ipairs({ 1411, 1412, 1413, 1438, 1439, 1440, 1441, 1442, 1443, 1444, 1445, 1446, 1447, 1448, 1449, 1450, 1451, 1452, 1454, 1456, 1457 }) do KALIMDOR[id] = true end
 A["C_Map.GetMapInfo"] = function(id)
+	if id == 1414 then return { mapID = 1414, name = "Kalimdor", mapType = 2, parentMapID = 947 } end
+	if id == 1415 then return { mapID = 1415, name = "Eastern Kingdoms", mapType = 2, parentMapID = 947 } end
+	if id == 947 then return { mapID = 947, name = "Azeroth", mapType = 1, parentMapID = 0 } end
 	local name = (id == W.zone.mapID and W.zone.name) or MAPNAMES[id] or W.zone.name
-	return { mapID = id, name = name, mapType = 3, parentMapID = 1415 }
+	return { mapID = id, name = name, mapType = 3, parentMapID = KALIMDOR[id] and 1414 or 1415 }
+end
+-- Where each classic zone map lies in the world (UiMapAssignment of this
+-- client): continent, world X min/Y min, world X max/Y max. Map x runs west
+-- to east (world Y falling), map y north to south (world X falling).
+local WORLDRECT = {
+	[1411] = { 1, -1716.7, -7250.0, 1808.3, -1962.5 },
+	[1412] = { 1, -3835.4, -3675.0, 266.7, 2479.2 },
+	[1413] = { 1, -5143.8, -7510.4, 1612.5, 2622.9 },
+	[1414] = { 1, -11733.3, -19733.2, 12799.9, 17066.6 },
+	[1415] = { 0, -16000.0, -19199.9, 7466.6, 16000.0 },
+	[1416] = { 0, -366.7, -2016.7, 1500.0, 783.3 },
+	[1417] = { 0, -2533.3, -4466.7, -133.3, -866.7 },
+	[1418] = { 0, -7547.9, -4566.7, -5889.6, -2079.2 },
+	[1419] = { 0, -12800.0, -4591.7, -10566.7, -1241.7 },
+	[1420] = { 0, 825.0, -1485.4, 3837.5, 3033.3 },
+	[1421] = { 0, -1133.3, -750.0, 1666.7, 3450.0 },
+	[1422] = { 0, 500.0, -3883.3, 3366.7, 416.7 },
+	[1423] = { 0, 825.0, -6558.3, 3691.7, -2256.2 },
+	[1424] = { 0, -1733.3, -2133.3, 400.0, 1066.7 },
+	[1425] = { 0, -1100.0, -5425.0, 1466.7, -1575.0 },
+	[1426] = { 0, -7160.4, -3122.9, -3877.1, 1802.1 },
+	[1427] = { 0, -7587.5, -2554.2, -6100.0, -322.9 },
+	[1428] = { 0, -8983.3, -3195.8, -7031.2, -266.7 },
+	[1429] = { 0, -10254.2, -1935.4, -7939.6, 1535.4 },
+	[1430] = { 0, -11533.3, -3333.3, -9866.7, -833.3 },
+	[1431] = { 0, -11516.7, -1866.7, -9716.7, 833.3 },
+	[1432] = { 0, -6327.1, -4752.1, -4487.5, -1993.7 },
+	[1433] = { 0, -10022.9, -3852.1, -8575.0, -1681.2 },
+	[1434] = { 0, -15422.9, -4160.4, -11168.8, 2220.8 },
+	[1435] = { 0, -11150.0, -4516.7, -9620.8, -2222.9 },
+	[1436] = { 0, -11733.3, -483.3, -9400.0, 3016.7 },
+	[1437] = { 0, -4904.2, -4525.0, -2147.9, -389.6 },
+	[1438] = { 1, 8437.5, -1277.1, 11831.2, 3814.6 },
+	[1439] = { 1, 3966.7, -3608.3, 8333.3, 2941.7 },
+	[1440] = { 1, 829.2, -4066.7, 4672.9, 1700.0 },
+	[1441] = { 1, -6900.0, -4833.3, -3966.7, -433.3 },
+	[1442] = { 1, -339.6, -1637.5, 2916.7, 3245.8 },
+	[1443] = { 1, -2545.8, -262.5, 452.1, 4233.3 },
+	[1444] = { 1, -7000.0, -1508.3, -2366.7, 5441.7 },
+	[1445] = { 1, -5533.3, -6225.0, -2033.3, -975.0 },
+	[1446] = { 1, -10475.0, -7118.7, -5875.0, -218.7 },
+	[1447] = { 1, 1960.4, -8347.9, 5341.7, -3277.1 },
+	[1448] = { 1, 3300.0, -4108.3, 7133.3, 1641.7 },
+	[1449] = { 1, -8433.3, -3166.7, -5966.7, 533.3 },
+	[1450] = { 1, 6952.1, -3689.6, 8491.7, -1381.2 },
+	[1451] = { 1, -8281.2, -945.8, -5958.3, 2537.5 },
+	[1452] = { 1, 3800.0, -7416.7, 8533.3, -316.7 },
+	[1453] = { 0, -9154.2, -14.6, -7995.8, 1722.9 },
+	[1454] = { 1, 1338.5, -5083.2, 2273.9, -3680.6 },
+	[1455] = { 0, -5096.8, -1504.2, -4569.2, -713.6 },
+	[1456] = { 1, -1545.8, -527.1, -850.0, 516.7 },
+	[1457] = { 1, 9532.6, 1880.0, 10238.3, 2938.4 },
+	[1458] = { 0, 1237.8, -86.2, 1877.9, 873.2 } }
+A["C_Map.GetWorldPosFromMapPos"] = function(map, pos)
+	local r = WORLDRECT[map]
+	if not r or not pos then return nil end
+	local u, v = pos:GetXY()
+	return r[1], CreateVector2D(r[4] - v * (r[4] - r[2]), r[5] - u * (r[5] - r[3]))
 end
 A["C_Map.CanSetUserWaypointOnMap"] = function() return true end
 A["C_Map.SetUserWaypoint"] = function(p) W.waypoint = p; W.logf("world", "map pin set") end

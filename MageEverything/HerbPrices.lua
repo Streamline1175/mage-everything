@@ -59,7 +59,10 @@ function Prices:Scan()
 		return false
 	end
 	local keys, ids = {}, {}
-	for _, id in ipairs(ME.Herbs.ItemIDs()) do
+	-- Herbs, and ore, stones and gems once Mining is learned.
+	local scan = ME.Herbs.ItemIDs()
+	if ME.Gather.Learned("ore") then for _, id in ipairs(ME.Mining.ItemIDs()) do scan[#scan + 1] = id end end
+	for _, id in ipairs(scan) do
 		local ok, key = pcall(AH.MakeItemKey, id, 0, 0, 0)
 		if ok and key then keys[#keys + 1] = key ids[id] = true end
 	end
@@ -101,11 +104,13 @@ local function finishScan()
 	local got = pending.got
 	pending = nil
 	-- What the herbs you can pick bring now.
-	local skill = ME.Herbs:Skill() or 0
 	local list = {}
-	for _, id in ipairs(ME.Herbs.ItemIDs()) do
+	local ids = ME.Herbs.ItemIDs()
+	if ME.Gather.Learned("ore") then for _, id in ipairs(ME.Mining.ItemIDs()) do ids[#ids + 1] = id end end
+	for _, id in ipairs(ids) do
 		local min = Prices:Get(id)
-		local name, req = ME.Herbs.NodeInfo(id)
+		local name, req = ME.Gather.NodeInfo(id)
+		local skill = ME.Gather.Skill(ME.Gather.KindOf(id)) or 0
 		if min and name and (req or 0) <= skill + 50 then list[#list + 1] = { name = name, min = min } end
 	end
 	table.sort(list, function(a, b) return a.min > b.min end)

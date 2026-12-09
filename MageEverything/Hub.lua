@@ -22,8 +22,9 @@ local function entries()
 		{ "Interface\\Icons\\Spell_Frost_FrostArmor02", "Nameplate editor", function() ME.PlateEditor:Toggle() end, "Styles, colours and sizes with sample plates" },
 		{ "Interface\\Icons\\Spell_Arcane_PortalDalaran", "Portals and teleports", function() ME.Portals:Toggle() end, "Left-click teleports, right-click opens a portal" },
 		{ "Interface\\Icons\\INV_Misc_Flower_02", "Herbalism tracker", function() ME.Herbs:Toggle() end, "Skill, next herb and every node" },
-		{ "Interface\\Icons\\INV_Misc_Map_01", "Herb routes", function() ME.Routes:Toggle() end, "Best herbs in this zone and a farming loop" },
+		{ "Interface\\Icons\\INV_Misc_Map_01", "Gathering routes", function() ME.Routes:Toggle() end, "Best herbs (or ore) in this zone and a farming loop" },
 		{ "Interface\\Icons\\INV_Misc_Spyglass_02", "Gathering overlay", function() ME.Overlay:Toggle() end, "A live map of the herbs round you over the game world" },
+		{ "Interface\\Icons\\INV_Misc_Book_09", "Gathering trainers", function() ME.Trainers:Toggle() end, "Herbalism and Mining trainers, nearest first, and what you can train next" },
 		{ "Interface\\Icons\\INV_Misc_Flower_04", "Where to farm herbs", function() ME.Routes:ToggleFarm() end, "Every zone's best loop for your level, best gold per hour first" },
 		{ "Interface\\Icons\\INV_Misc_Note_01", "Session log", function() ME.Session:Show() end, "Everything since login, ready to copy" },
 		{ "Interface\\Icons\\INV_Misc_Map_01", "Arrow: nearest herb", function() ME.HerbMap:WaypointNearest() end,
@@ -245,6 +246,7 @@ function MageEverything_Bind(what)
 	elseif what == "routebigger" then ME.Routes:Resize(true)
 	elseif what == "routesmaller" then ME.Routes:Resize(false)
 	elseif what == "routestats" then ME.RouteStats:Toggle()
+	elseif what == "trainers" then ME.Trainers:Toggle()
 	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end
 	elseif what == "demo" then ME.Demo:Toggle()
 	elseif what == "focus" then ME.Focus:Toggle()
@@ -271,6 +273,7 @@ BINDING_NAME_MAGEEVERYTHING_LOOT = "Loot and gold window"
 BINDING_NAME_MAGEEVERYTHING_PLATES = "Nameplate editor"
 BINDING_NAME_MAGEEVERYTHING_PORTALS = "Portal menu"
 BINDING_NAME_MAGEEVERYTHING_HERBS = "Herbalism tracker"
+BINDING_NAME_MAGEEVERYTHING_TRAINERS = "Gathering trainers"
 BINDING_NAME_MAGEEVERYTHING_LOCK = "Unlock / lock the frames"
 BINDING_NAME_MAGEEVERYTHING_BAGSFULL = "Bags full: destroy the item offered"
 BINDING_NAME_MAGEEVERYTHING_DEMO = "Demo mode on / off"

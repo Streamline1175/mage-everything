@@ -106,7 +106,7 @@ local WINDOWS = {
 	MageEverythingHerbs = true, MageEverythingRoutes = true, MageEverythingRouteDetails = true, MageEverythingFarmZones = true,
 	MageEverythingLootWindow = true, MageEverythingLootMenu = true, MageEverythingHerbPrices = true, MageEverythingLowRank = true,
 	MageEverythingPlateEditor = true, MageEverythingPlateTest = true, MageEverythingWelcome = true, MageEverythingDemoPanel = true,
-	MageEverythingMenu = true, MageEverythingPortals = true, MageEverythingChanges = true, MageEverythingRouteStats = true,
+	MageEverythingMenu = true, MageEverythingPortals = true, MageEverythingChanges = true, MageEverythingRouteStats = true, MageEverythingTrainers = true,
 }
 -- Never touched: the options and copy windows, this box, and the hidden
 -- key-binding helpers of the sheep button (they draw nothing).

@@ -37,8 +37,12 @@ local function num(x)
 	return ("%.1f"):format(x)
 end
 local function herbInfo(id)
-	local name, _, icon = ME.Herbs.NodeInfo(id)
-	return name or ("item " .. tostring(id)), icon or ME.Herbs.ItemIcon(id)
+	local name, _, icon = ME.Gather.NodeInfo(id)
+	if not name then
+		local n = C_Item and C_Item.GetItemNameByID and ME.Plain((ME.Try(C_Item.GetItemNameByID, id)))
+		if type(n) == "string" and n ~= "" then name = n end
+	end
+	return name or ("item " .. tostring(id)), icon or ME.Gather.ItemIcon(id)
 end
 
 ---------------------------------------------------------------------------
@@ -170,8 +174,8 @@ function RS:Refresh()
 	frame.more.text:SetText(full and "Less" or "More")
 	local zone = run and R.ZoneName and R.ZoneName(run.map) or ""
 	if not run then
-		frame.w.subtitle:SetText("No herb run yet")
-		note("Start a herb route (/mage routes) and this fills in as you go: the loop you are on, loop times, the herbs you pick and what they bring.")
+		frame.w.subtitle:SetText("No gathering run yet")
+		note("Start a route (/mage routes) and this fills in as you go: the loop you are on, loop times, what you gather and what it brings.")
 	else
 		local now = live and GetTime() or (run.ended or GetTime())
 		local secs = math.max(1, now - run.started)
@@ -185,7 +189,8 @@ function RS:Refresh()
 		pairsLine("This loop", lapNow and mmss(lapNow) or "-", "Loops done", #laps)
 		pairsLine("Last loop", mmss(last), "Best loop", best and ("|cffffd100%s|r"):format(mmss(best)) or "-")
 		local gph = perH(run.earned or 0, secs)
-		pairsLine("Herbs", ("%d (%d picks)"):format(run.qty or 0, run.found or 0), "Gold", money(run.earned))
+		local ore = run.mode == "ore"
+		pairsLine(ore and "Ore" or (run.mode == "both" and "Gathered" or "Herbs"), ("%d (%d picks)"):format(run.qty or 0, run.found or 0), "Gold", money(run.earned))
 		pairsLine("Gold / hour", type(gph) == "number" and money(gph) or "-", "Loop gold", money(lap.gold))
 		-- The pick list.
 		head("PICK LIST")
@@ -199,7 +204,7 @@ function RS:Refresh()
 		if #list == 0 then
 			note("Nothing picked yet this run.")
 		else
-			row({ { "", 18 }, { "Herb", 120, "LEFT", 0.6, 0.6, 0.6 }, { "Loop", 40, "RIGHT", 0.6, 0.6, 0.6 }, { "Run", 40, "RIGHT", 0.6, 0.6, 0.6 }, { "Worth", 88, "RIGHT", 0.6, 0.6, 0.6 } }, 10)
+			row({ { "", 18 }, { ore and "Item" or "Herb", 120, "LEFT", 0.6, 0.6, 0.6 }, { "Loop", 40, "RIGHT", 0.6, 0.6, 0.6 }, { "Run", 40, "RIGHT", 0.6, 0.6, 0.6 }, { "Worth", 88, "RIGHT", 0.6, 0.6, 0.6 } }, 10)
 			for _, h in ipairs(list) do
 				local name, tex = herbInfo(h.id)
 				bar(18, W - 42, total > 0 and h.gold / total or 0, ACCENT[1], ACCENT[2], ACCENT[3])
@@ -211,11 +216,11 @@ function RS:Refresh()
 			-- Everything else the run keeps.
 			head("THIS RUN")
 			local passed = run.passed or 0
-			pairsLine("Herbs / hour", num(perH(run.qty or 0, secs)), "Picks / hour", num(perH(run.found or 0, secs)))
+			pairsLine(ore and "Ore / hour" or "Herbs / hour", num(perH(run.qty or 0, secs)), "Picks / hour", num(perH(run.found or 0, secs)))
 			local atStop = 0
 			for _, l in ipairs(laps) do atStop = atStop + (l.atStop or 0) end
 			atStop = atStop + (lap.atStop or 0)
-			pairsLine("Stops passed", passed, "Herb up", pct(atStop, passed))
+			pairsLine("Stops passed", passed, ore and "Vein up" or "Herb up", pct(atStop, passed))
 			pairsLine("Regrowing", ("%d skipped"):format(run.skipped or 0), "From above", run.overlooked or 0)
 			pairsLine("Off route", ("%d picks"):format(run.offRoute or 0), "Re-routed", run.rerouted or 0)
 			local walked = run.walked or 0
@@ -223,7 +228,7 @@ function RS:Refresh()
 			local est = run.est or 0
 			local vs = (type(gph) == "number" and est > 0) and pct(gph, est) or "-"
 			pairsLine("Estimate", est > 0 and (money(est) .. "/h") or "-", "Actual vs est", vs)
-			local gained = live and ((ME.Herbs:Skill() or run.skill0 or 0) - (run.skill0 or 0)) or (run.gained or 0)
+			local gained = live and ((R:SkillSum(run.mode) or run.skill0 or 0) - (run.skill0 or 0)) or (run.gained or 0)
 			local bags = ME.Overlay and ME.Overlay.BagsFree and ME.Overlay.BagsFree()
 			pairsLine("Skill gained", gained > 0 and ("+" .. gained) or "0", "Bags free", bags or "-")
 			if last then
@@ -251,7 +256,7 @@ function RS:Refresh()
 			end
 			if #laps > 8 then note(("...and %d older loops (best in gold; * the loop was changed on the way)."):format(#laps - 8)) end
 			-- Every run saved for this zone.
-			local t = R:Totals(run.map)
+			local t = R:Totals(run.map, run.mode)
 			if t.runs > 0 then
 				head("ALL RUNS HERE")
 				pairsLine("Runs", t.runs, "Loops", t.loops)

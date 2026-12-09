@@ -16,7 +16,12 @@ local MINIMAP_PINS = 14
 -- Minimap radius in yards per zoom level (outdoors).
 local MINIMAP_RADIUS = { [0] = 233.3, 200, 166.7, 133.3, 100, 66.7 }
 
-local function nodes()
+-- Your own spots per kind: herbs in ME.root.nodes, veins in ME.root.oreNodes.
+local function nodes(kind)
+	if kind == "ore" then
+		ME.root.oreNodes = ME.root.oreNodes or {}
+		return ME.root.oreNodes
+	end
 	ME.root.nodes = ME.root.nodes or {}
 	return ME.root.nodes
 end
@@ -74,11 +79,12 @@ function HerbMap.MinimapView(mm)
 	return radius, half, facing, shape == "SQUARE"
 end
 
--- Saves a herb looted where you stand. Returns the node.
-function HerbMap:Record(id)
+-- Saves a herb (or a vein's ore: kind "ore") looted where you stand.
+-- Returns the node.
+function HerbMap:Record(id, kind)
 	local map, x, y = here()
 	if not map then return nil end
-	local list = nodes()
+	local list = nodes(kind)
 	list[map] = list[map] or {}
 	local w, h = mapSize(map)
 	for _, n in ipairs(list[map]) do
@@ -110,14 +116,21 @@ HerbMap.MainHerb = mainHerb
 -- GatherMate2 draws its own herb pins. While it is loaded, the addon's
 -- pins stay off (unless you ask for both), so nothing is drawn twice; its
 -- data is still used for the nearest-herb arrow.
-function HerbMap:GatherMateDraws()
-	return G("GatherMate2") ~= nil and type(G("GatherMate2HerbDB")) == "table"
+function HerbMap:GatherMateDraws(kind)
+	return G("GatherMate2") ~= nil and type(G(kind == "ore" and "GatherMate2MineDB" or "GatherMate2HerbDB")) == "table"
 end
 
-local function pinsWanted(key)
+-- Ore pins only while Mining is learned (and their own options are on).
+local function pinsWanted(key, kind)
 	local d = db()
-	if not d[key] then return false end
-	if HerbMap:GatherMateDraws() and not d.pinsWithGatherMate then return false end
+	if kind == "ore" then
+		if not ME.Gather.Learned("ore") then return false end
+		key = key == "pins" and "orePins" or "oreMinimapPins"
+		if d[key] == false then return false end
+	elseif not d[key] then
+		return false
+	end
+	if HerbMap:GatherMateDraws(kind) and not d.pinsWithGatherMate then return false end
 	return true
 end
 
@@ -132,13 +145,24 @@ local GM_HERB = {
 }
 HerbMap.GM_HERB = GM_HERB
 
-function HerbMap:NodesOn(map)
+local KIND = {
+	herb = { tables = { "GatherMate2HerbDB", "GatherMateData2HerbDB" }, cat = "Herb Gathering",
+		byName = function(n) return ME.Herbs.NodeByName(n) end, numbers = GM_HERB },
+	ore = { tables = { "GatherMate2MineDB", "GatherMateData2MineDB" }, cat = "Mining",
+		byName = function(n) return ME.Mining.NodeByName(n) end, numbers = ME.Mining.GM_ORE },
+}
+
+-- Every known node of a kind on a map ("herb" when not given): yours, then
+-- GatherMate2's (marked .gm). Each node carries its kind.
+function HerbMap:NodesOn(map, kind)
+	kind = kind == "ore" and "ore" or "herb"
+	local K = KIND[kind]
 	local out = {}
-	for _, n in ipairs(nodes()[map] or {}) do out[#out + 1] = n end
+	for _, n in ipairs(nodes(kind)[map] or {}) do n.kind = kind out[#out + 1] = n end
 	if db().gatherMate == false then return out end
 	-- GatherMate2's own table first, then its bundled Forever data set.
 	local zone
-	for _, tname in ipairs({ "GatherMate2HerbDB", "GatherMateData2HerbDB" }) do
+	for _, tname in ipairs(K.tables) do
 		local t = G(tname)
 		if type(t) == "table" and type(t[map]) == "table" and next(t[map]) then zone = t[map] break end
 	end
@@ -151,20 +175,20 @@ function HerbMap:NodesOn(map)
 				local x = math.floor(coord / 1000000) / 10000
 				local y = math.floor(coord % 1000000 / 100) / 10000
 				local dup = false
-				for _, n in ipairs(nodes()[map] or {}) do
+				for _, n in ipairs(nodes(kind)[map] or {}) do
 					local dx, dy = (n.x - x) * w, (n.y - y) * h
 					if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then dup = true break end
 				end
 				if not dup then
 					local name
 					if type(addon) == "table" and addon.GetNameForNode then
-						local ok, nm = pcall(addon.GetNameForNode, addon, "Herb Gathering", nodeID)
+						local ok, nm = pcall(addon.GetNameForNode, addon, K.cat, nodeID)
 						if ok then name = nm end
 					end
 					-- By name (any language the game uses), else by GatherMate2's own
-					-- herb number (also when only its data add-on is loaded).
-					local id = ME.Herbs.NodeByName(name) or GM_HERB[tonumber(nodeID) or 0]
-					out[#out + 1] = { x = x, y = y, n = 0, gm = true, name = name, ids = {}, id = id }
+					-- node number (also when only its data add-on is loaded).
+					local id = K.byName(name) or K.numbers[tonumber(nodeID) or 0]
+					out[#out + 1] = { x = x, y = y, n = 0, gm = true, name = name, ids = {}, id = id, kind = kind }
 				end
 			end
 		end
@@ -172,9 +196,20 @@ function HerbMap:NodesOn(map)
 	return out
 end
 
-function HerbMap:Count()
+-- Nodes of several kinds together: kinds = { herb = true, ore = true }.
+function HerbMap:GatherNodes(map, kinds)
+	local out = {}
+	for _, k in ipairs({ "herb", "ore" }) do
+		if kinds[k] then
+			for _, n in ipairs(self:NodesOn(map, k)) do out[#out + 1] = n end
+		end
+	end
+	return out
+end
+
+function HerbMap:Count(kind)
 	local zones, total = 0, 0
-	for _, list in pairs(nodes()) do
+	for _, list in pairs(nodes(kind)) do
 		zones = zones + 1
 		total = total + #list
 	end
@@ -201,19 +236,20 @@ local function makePin(parent, size)
 		if not n then return end
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		local any = false
+		local ore = n.kind == "ore"
 		for id, c in pairs(n.ids) do
-			local name, skill, _, r, g, b = ME.Herbs.NodeInfo(id)
+			local name, skill, _, r, g, b = ME.Gather.NodeInfo(id)
 			if name then
-				GameTooltip:AddDoubleLine(name, ("skill %d  -  picked %d"):format(skill, c), r, g, b, 1, 1, 1)
+				GameTooltip:AddDoubleLine(name, ("skill %d  -  %s %d"):format(skill, ore and "mined" or "picked", c), r, g, b, 1, 1, 1)
 				any = true
 			end
 		end
 		if not any then
-			local name, skill, _, r, g, b = ME.Herbs.NodeInfo(n.id or 0)
-			if name then GameTooltip:AddDoubleLine(name, ("skill %d"):format(skill), r, g, b, 1, 1, 1)
-			else GameTooltip:AddLine(n.name or "Herb", 0.5, 1, 0.55) end
+			local name, skill, _, r, g, b = ME.Gather.NodeInfo(n.id or 0)
+			if name then GameTooltip:AddDoubleLine(n.gm and n.name or name, ("skill %d"):format(skill), r, g, b, 1, 1, 1)
+			else GameTooltip:AddLine(n.name or (ore and "Ore" or "Herb"), 0.5, 1, 0.55) end
 		end
-		GameTooltip:AddLine(n.gm and "From GatherMate2" or "Mage Everything: you gathered here", 0.6, 0.6, 0.6)
+		GameTooltip:AddLine(n.gm and "From GatherMate2" or (ore and "Mage Everything: you mined here" or "Mage Everything: you gathered here"), 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	p:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -224,8 +260,8 @@ end
 local function dress(p, n)
 	p.node = n
 	local id = n.id or mainHerb(n)
-	local _, _, icon, r, g, b = ME.Herbs.NodeInfo(id or 0)
-	p.tex:SetTexture(icon or (id and ME.Herbs.ItemIcon(id)) or ME.Herbs.GENERIC_ICON)
+	local _, _, icon, r, g, b = ME.Gather.NodeInfo(id or 0)
+	p.tex:SetTexture(icon or (id and ME.Gather.ItemIcon(id)) or ME.Gather.GenericIcon(n.kind))
 	if r then p.ring:SetColorTexture(r, g, b, 1) else p.ring:SetColorTexture(0.3, 0.8, 0.4, 1) end
 	p:SetAlpha(n.gm and 0.6 or 1)
 end
@@ -240,10 +276,10 @@ end
 function HerbMap:RefreshWorld()
 	local canvas, wm = worldCanvas()
 	for _, p in ipairs(worldPins) do p:Hide() end
-	if not canvas or not pinsWanted("pins") or not wm:IsShown() then return end
+	if not canvas or not wm:IsShown() then return end
 	local ok, map = pcall(wm.GetMapID, wm)
 	if not ok or not map then return end
-	local list = self:NodesOn(map)
+	local list = self:GatherNodes(map, { herb = pinsWanted("pins", "herb"), ore = pinsWanted("pins", "ore") })
 	local w, h = canvas:GetWidth(), canvas:GetHeight()
 	-- Keep pins the same size on screen whatever the map zoom.
 	local cs = (canvas.GetScale and canvas:GetScale()) or 1
@@ -267,10 +303,12 @@ end
 function HerbMap:RefreshMinimap()
 	for _, p in ipairs(miniPins) do p:Hide() end
 	local mm = G("Minimap")
-	if type(mm) ~= "table" or not pinsWanted("minimapPins") or not mm:IsVisible() then return end
+	if type(mm) ~= "table" or not mm:IsVisible() then return end
+	local herbs, ores = pinsWanted("minimapPins", "herb"), pinsWanted("minimapPins", "ore")
+	if not (herbs or ores) then return end
 	local map, px, py = here()
 	if not map then return end
-	local list = self.cache and self.cacheMap == map and self.cache or self:NodesOn(map)
+	local list = self.cache and self.cacheMap == map and self.cache or self:GatherNodes(map, { herb = herbs, ore = ores })
 	self.cache, self.cacheMap = list, map
 	if #list == 0 then return end
 	local w, h = mapSize(map)
@@ -308,8 +346,8 @@ end
 
 function HerbMap:ApplySettings() self:Refresh() end
 
-function HerbMap:Clear()
-	ME.root.nodes = {}
+function HerbMap:Clear(kind)
+	if kind == "ore" then ME.root.oreNodes = {} else ME.root.nodes = {} end
 	self:Refresh()
 end
 
@@ -353,7 +391,7 @@ end
 -- GatherMate2 itself has not imported it yet, so the arrow has data.
 function HerbMap:LoadGatherMateData()
 	if db().gatherMate == false or InCombatLockdown() then return end
-	if type(G("GatherMateData2HerbDB")) == "table" then return end
+	if type(G("GatherMateData2HerbDB")) == "table" or type(G("GatherMateData2MineDB")) == "table" then return end
 	local A = G("C_AddOns")
 	local load = (A and A.LoadAddOn) or G("LoadAddOn")
 	local exists = (A and A.GetAddOnInfo) and pcall(A.GetAddOnInfo, "GatherMate2_Data")
@@ -362,8 +400,9 @@ end
 
 function HerbMap:Describe()
 	local total, zones = self:Count()
+	local ores = ME.Gather.Learned("ore") and (", %d vein spots"):format((self:Count("ore"))) or ""
 	local gm = type(G("GatherMate2HerbDB")) == "table"
-	return ("%d herb spots saved in %d zones; GatherMate2: %s%s"):format(total, zones, gm and "found" or "not installed",
+	return ("%d herb spots saved in %d zones%s; GatherMate2: %s%s"):format(total, zones, ores, gm and "found" or "not installed",
 		self:GatherMateDraws() and (db().pinsWithGatherMate and ", both draw pins" or ", it draws the pins (mine stay off)") or "")
 end
 
@@ -372,6 +411,9 @@ function HerbMap:OnLogin()
 		-- Only herbs with a node of their own mark the spot (extras come along).
 		if ME.Herbs.NodeInfo(id) then HerbMap:Record(id) end
 	end)
+	-- A vein's ore marks it too (stones and gems come along).
+	ME:Listen("ORE_LOOTED", function(id) HerbMap:Record(id, "ore") end)
+	ME:Listen("PROFESSIONS_CHANGED", function() HerbMap:Refresh() end)
 	local _, wm = worldCanvas()
 	if wm then
 		pcall(function()

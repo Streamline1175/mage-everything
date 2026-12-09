@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.40.1"
+ME.version = "1.41.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -99,14 +99,15 @@ ME.defaults = {
 		showQuestXP = true, effects = true, questPrompt = true, restNote = true,
 	},
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
-	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, skillUp = false, loopMinutes = 15, cheapPercent = 25, nearMe = false,
+	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, skillUp = false, kind = "herb", loopMinutes = 15, cheapPercent = 25, nearMe = false,
 		farmAbove = 10, enemyZones = false, goldGoal = 0, avoidDanger = true, miniThickness = 1, miniAlpha = 0.55, terrain = true, cutDetours = true, learnGround = true, passYards = 100, arrowScale = 1, scanHours = 12, ahPanel = true,
 		liveNodes = true, skipRegrowing = true, focus = true, focusAlpha = 0.25, focusHover = true, focusTracker = true, focusExtra = {}, upSound = true, bagWarnRun = true,
 		lapChat = true, statsAuto = true, statsFull = false },
 	overlay = { enabled = true, always = false, replaceHud = true, size = 260, yards = 220, autoZoom = true, rotate = true, alpha = 0.9, scale = 1, spots = true,
 		chevrons = true, danger = true, labels = true, header = true, backdrop = true, backdropAlpha = 0.22, hideCombat = false, shape = "round",
 		style = 1, aheadStops = 3, dangerAlpha = 0.35, sizeButtons = true },
-	herbs = { mini = true, miniScale = 1.0, pins = true, minimapPins = true, gatherMate = true, pinsWithGatherMate = false },
+	herbs = { mini = true, miniScale = 1.0, pins = true, minimapPins = true, gatherMate = true, pinsWithGatherMate = false, orePins = true, oreMinimapPins = true,
+		trainerPins = true, trainerMinimap = true },
 	plates = { enabled = true, replace = true, scale = 1.0, names = true, debuffs = true, castbar = true, finish = true,
 		container = true, threat = true, fade = true, style = 1, texture = 1, width = 128, height = 11,
 		marker = 3, healthText = true, fontScale = 1.0, healthMode = 3,

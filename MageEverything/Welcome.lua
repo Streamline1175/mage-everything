@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.41.0"] = {
+		"Mining, once you have learned it (nothing about ore shows before): every vein you mine is saved and shown with its ore's icon on the world map and the minimap, edged in its skill-up colour for you (GatherMate2's mining data too). The stones and gems that come with ore are learned per kind of vein and add to what a vein is worth. Each part has its own option under Gathering.",
+		"Mining routes: with Mining learned the routes window rates the ores in the zone and builds loops of veins, with Find Minerals for tracking, its own saved loop, run history and route stats (ore per vein, veins up). With Herbalism and Mining both learned, a button switches between Herbs, Ore and Herbs + ore (also /mage routes ore | herbs | both).",
+		"Gathering trainers (/mage trainers, the menu or a key binding): every Herbalism and Mining trainer of your side on both continents, for the professions you have learned, nearest first, with what each teaches and what you can train next; click one for a waypoint. Pins on the world map and on the minimap near you (options). Opening a trainer's window remembers what it really teaches, the Herbalism tracker names the nearest trainer for your next rank, and a capped skill tells you where to train.",
+		"Fixed: a herb picked at the stop that ends a loop now counts for that loop instead of the next one.",
+	},
 	["1.40.1"] = {
 		"Herb icons fixed: a saved or edited loop lost track of a stop's herb once the spot it was made from was replaced by your own pick a few yards away (common with GatherMate2 spots), and showed Peacebloom's flower and no value for it. Stops now take the herbs of the nearest spot within 25 yd. Every herb also carries its own icon from this client's data for when the game has not loaded it, an unknown herb shows the Herbalism icon instead of Peacebloom's, and GatherMate2's herb numbers map to the right herb even with only its data add-on loaded.",
 	},

@@ -116,7 +116,8 @@ function W.resetPlayer(o)
 	P.bagSize = { [0] = 16, 10, 10, 10, 10 }
 	P.quests = {}
 	P.completed = {}
-	P.skills = { herbalism = o.herbalism or 112 }
+	-- Herbalism unless o.herbalism is false; Mining only when o.mining is given.
+	P.skills = { herbalism = (o.herbalism ~= false) and (o.herbalism or 112) or nil, mining = o.mining, miningCap = o.miningCap }
 	P.durability = 0.92
 	P.wand = true
 	W.applyLevel()

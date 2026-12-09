@@ -352,6 +352,17 @@ local function define()
 		"Off by default: GatherMate2 already puts herb pins on both maps, so mine stay off to avoid doubles.")
 	button("Arrow to the nearest useful herb", "Nearest known herb that still gives you skill-ups (/mage way herb). Uses TomTom or Polestar when installed, the game's map pin otherwise.",
 		function() ME.HerbMap:WaypointNearest() end)
+	head("Mining (shows only once Mining is learned)")
+	check(db.herbs, "orePins", "Vein spots on the world map", "Every vein you have mined, and GatherMate2's when installed, with the ore's own icon, coloured by its skill-up chance for you now.")
+	check(db.herbs, "oreMinimapPins", "Vein spots on the minimap", nil)
+	button("Routes: herbs, ore, or both (click for the next)",
+		"With Herbalism and Mining both learned, routes can gather herbs, ore, or both in one loop. Each keeps its own saved loops and numbers. The routes window has the same button.",
+		function() ME.Routes:CycleKind() end)
+	head("Trainers (only the professions you have learned)")
+	check(db.herbs, "trainerPins", "Herbalism and Mining trainers on the world map", "Gold ring: teaches past your rank. Click a pin for a waypoint.")
+	check(db.herbs, "trainerMinimap", "Trainers on the minimap when near", nil)
+	button("Trainer list", "Every Herbalism and Mining trainer on both continents, nearest first, with what each teaches and what you can train next (/mage trainers).",
+		function() ME.Trainers:Toggle() end)
 	head("Icon over the herb or ore in front of you")
 	check(db.qol, "nodeIcons", "Show an icon over herbs and ore in front of you",
 		"Uses the game's Interact Key system (it also enables the Interact Key). Turning this off restores your previous settings.")
@@ -1784,7 +1795,8 @@ local function help()
 	print("  /mage profile - per-character settings: list, share, copy, new, delete, export, import, reset (/mage profiles opens the Profiles page)")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
-	print("  /mage routes - Herb routes: most profitable herbs in this zone and the best loop to farm them")
+	print("  /mage routes - Gathering routes: most profitable herbs (or ore, with Mining) in this zone and the best loop to farm them; /mage routes ore | herbs | both - what the routes gather")
+	print("  /mage trainers - Herbalism and Mining trainers on both continents, nearest first, and what you can train next")
 	print("  /mage farm - Where to farm herbs: every zone's best loop for your level, best gold per hour first")
 	print("  /mage farm best - print the best zone to farm herbs now; /mage routes best - print this zone's best loop")
 	print("  /mage routes save | forget - keep this zone's loop as it is, or forget it; /mage routes leaveout | addspot - leave the next stop out, or add the spot nearest you; /mage routes skill - rate routes by skill points or gold; /mage routes bigger | smaller - grow or shrink the loop shown; /mage routes stats - live run stats and pick list")
@@ -1851,6 +1863,11 @@ local function slash(msg)
 		Options:Diagnose()
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "trainers" or msg == "trainer" or msg == "train" then
+		ME.Trainers:Toggle()
+	elseif msg == "routes ore" or msg == "routes mining" or msg == "routes herbs" or msg == "routes both" then
+		local want = msg:match("routes (%a+)")
+		ME.Routes:SetKind((want == "mining" or want == "ore") and "ore" or (want == "herbs" and "herb" or want))
 	elseif msg == "farm" or msg == "where" or msg == "farm herbs" or msg == "where to farm" then
 		ME.Routes:ToggleFarm()
 	elseif msg == "overlay" or msg == "radar" or msg == "gather" then

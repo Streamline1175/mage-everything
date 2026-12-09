@@ -329,7 +329,7 @@ local function build()
 	-- Next unlock card.
 	nextCard = CreateFrame("Frame", nil, win)
 	nextCard:SetSize(W - 24, 52)
-	nextCard:SetPoint("TOPLEFT", skillBar, "BOTTOMLEFT", 0, -22)
+	nextCard:SetPoint("TOPLEFT", win.rankText, "BOTTOMLEFT", 0, -6)
 	local cbg = nextCard:CreateTexture(nil, "BACKGROUND")
 	cbg:SetAllPoints()
 	FX.Gradient(cbg, "HORIZONTAL", 0.35, 0.8, 0.45, 0.16, 0.35, 0.8, 0.45, 0.03)
@@ -556,10 +556,16 @@ function Herbs:Refresh()
 		local lvl = UnitLevel("player") or 1
 		win.rankText:SetText(("|cffffd100Train %s Herbalism|r (cap %d): needs skill %d and level %d%s"):format(
 			rank[1], rank[4], rank[2], rank[3], lvl >= rank[3] and " - |cff59ff73you can train it now|r" or ""))
+		-- The nearest trainer that teaches it.
+		local n = ME.Trainers and ME.Trainers:Next("herb")
+		if n and n.at then
+			win.rankText:SetText(win.rankText:GetText() .. ("\nNearest: %s, %s%s"):format(n.at.t[2], n.at.zone,
+				n.at.yards and (", " .. ME.Trainers.DistText(n.at.yards)) or ""))
+		end
 	elseif cap and cap > 0 then
 		win.rankText:SetText(("Training cap: %d"):format(cap))
 	else
-		win.rankText:SetText("Learn Herbalism from a trainer in any capital city.")
+		win.rankText:SetText("Learn Herbalism from a trainer in any capital city, or a Junior trainer in a starting zone.")
 	end
 
 	-- Next unlock.
@@ -638,6 +644,7 @@ function Herbs:OnLogin()
 	local function skillChanged()
 		Herbs.ForgetSkill()
 		local now = Herbs:Skill()
+		if (now ~= nil) ~= (last ~= nil) then ME:Fire("PROFESSIONS_CHANGED") end
 		if now and last and now > last and ME.db.alerts.herbs ~= false then
 			for _, n in ipairs(NODES) do
 				if n[3] > last and n[3] <= now and n[3] > 1 and ME.Alerts then

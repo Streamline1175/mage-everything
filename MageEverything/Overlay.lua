@@ -86,13 +86,16 @@ local function spotKey(n) return ("%.4f:%.4f"):format(n.x, n.y) end
 
 local function spots(map)
 	local now = GetTime()
-	if spotsCache.map ~= map or now - spotsCache.at > 5 then
+	local kind = ME.Routes:Mode()
+	if spotsCache.map ~= map or spotsCache.kind ~= kind or now - spotsCache.at > 5 then
+		spotsCache.kind = kind
 		local list = {}
-		for _, n in ipairs(ME.HerbMap:NodesOn(map)) do
+		-- The kinds the routes gather (herbs, ore or both; ore only with Mining).
+		for _, n in ipairs(ME.HerbMap:GatherNodes(map, ME.Routes:Kinds())) do
 			local best, bc = n.id, 0
 			for id, c in pairs(n.ids or {}) do if c > bc then best, bc = id, c end end
 			if best then
-				local _, _, icon, r, g, b = ME.Herbs.NodeInfo(best)
+				local _, _, icon, r, g, b = ME.Gather.NodeInfo(best)
 				list[#list + 1] = { x = n.x, y = n.y, id = best, icon = icon, r = r or 0.7, g = g or 0.7, b = b or 0.7, key = spotKey(n) }
 			end
 		end
@@ -103,7 +106,7 @@ end
 
 -- A pick: the spot you stand at starts regrowing.
 local function onPick(id)
-	if not ME.Herbs.NodeInfo(id) then return end
+	if not ME.Gather.KindOf(id) then return end
 	local map, x, y = ME.HerbMap.Here()
 	if not map then return end
 	local w, h = ME.HerbMap.MapSize(map)
@@ -658,7 +661,7 @@ function Overlay:Draw(dt)
 		line("ahead", 0, 0, px, py, 4, 0.3, 1, 0.4, 1)
 		if inView(px, py, 10) then
 			tex("halo", MEDIA .. "ArrowRing", 30 + pulse * 12, px, py, 0.3, 1, 0.4, 0.6 + 0.4 * pulse)
-			local _, _, icon = ME.Herbs.NodeInfo(c.id or 0)
+			local _, _, icon = ME.Gather.NodeInfo(c.id or 0)
 			if icon then
 				local t = tex("icon", icon, 22, px, py, 1, 1, 1, 1)
 				t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -731,7 +734,7 @@ function Overlay:Header(follow, map, yards)
 			end
 		end
 		f.head:SetText("|cff73ff80Gathering radar|r")
-		f.sub:SetText(("%d herb spots within %d yd (%d not picked lately)%s"):format(near, yards + 0.5, up, bags))
+		f.sub:SetText(("%d %s spots within %d yd (%d not gathered lately)%s"):format(near, ME.Routes.Noun(), yards + 0.5, up, bags))
 	end
 end
 
@@ -746,6 +749,8 @@ function Overlay:OnLogin()
 		d.sizeMoved = true
 	end
 	ME:Listen("HERB_LOOTED", onPick)
+	ME:Listen("ORE_LOOTED", onPick)
+	ME:Listen("PROFESSIONS_CHANGED", function() spotsCache.at = -1e9 end)
 	C_Timer.NewTicker(0.5, function() ME.Call("overlay refresh", Overlay.Refresh, Overlay) end)
 	ME:On("PLAYER_REGEN_DISABLED", function() Overlay:Refresh() end)
 	ME:On("PLAYER_REGEN_ENABLED", function() Overlay:Refresh() end)

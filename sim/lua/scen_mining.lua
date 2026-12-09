@@ -1,0 +1,336 @@
+-- Mage Everything simulator: ore, mining routes and gathering trainers.
+local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
+
+-- Spots of one kind on a map ("herb" or "ore"), a fixed pseudo-random spread.
+local function seed(kind, map, n, ids, s, x0, x1, y0, y1)
+	local function rnd() s = (s * 1103515245 + 12345) % 2147483648 return s / 2147483648 end
+	local list = {}
+	for i = 1, n do
+		list[#list + 1] = { x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0), n = 2, ids = { [ids[i % #ids + 1]] = 2 } }
+	end
+	local ME = SIMAPI.ns
+	local key = kind == "ore" and "oreNodes" or "nodes"
+	ME.root[key] = ME.root[key] or {}
+	ME.root[key][map] = list
+	return list
+end
+local function link(id) return W.item(id).link end
+local function loot(id, qty)
+	if (qty or 1) > 1 then W.chatEvent("CHAT_MSG_LOOT", LOOT_ITEM_SELF_MULTIPLE:format(link(id), qty))
+	else W.chatEvent("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(link(id))) end
+end
+local function learnMining(skill, cap)
+	P.skills.mining, P.skills.miningCap = skill, cap
+	local ME = SIMAPI.ns
+	ME.Mining.ForgetSkill()
+	ME.Herbs.ForgetSkill()
+	W.fire("SKILL_LINES_CHANGED")
+end
+local function minimapIcons()
+	local got = {}
+	for _, c in ipairs({ Minimap:GetChildren() }) do
+		if c:IsShown() and c.tex then got[#got + 1] = tostring(c.tex:GetTexture()):gsub("^fileID:", "") end
+	end
+	return got
+end
+local function has(list, v) for _, x in ipairs(list) do if x == tostring(v) then return true end end return false end
+
+---------------------------------------------------------------------------
+add({ key = "orenodes", name = "Ore: veins only once Mining is learned", group = "Gathering",
+	desc = "Without Mining nothing about ore shows: no vein pins, routes gather herbs, no Mining trainers. Once Mining is learned vein pins show with each ore's own icon (also from GatherMate2's numbers), skill-up colours follow your Mining skill, a vein's loot marks the spot, and the stones and gems that come with ore are learned per vein and add to what it is worth.",
+	zone = { "Loch Modan", "Thelsamar" },
+	player = { level = 24, herbalism = 120 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R, M, T = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.Mining, SIMAPI.ns.Trainers
+		local map = 1432
+		W.zone.mapID = map
+		rawset(_G, "GatherMate2HerbDB", nil)
+		seed("herb", map, 10, { 785, 2450 }, 3, 0.3, 0.7, 0.3, 0.7)
+		seed("ore", map, 12, { 2770, 2771 }, 7, 0.45, 0.55, 0.45, 0.55)
+		ME.root.oreExtras = nil
+		P.mapX, P.mapY = 0.5, 0.5
+		-- 1. No Mining.
+		e.expect(M:Skill() == nil and not ME.Gather.Learned("ore"), "Mining is not learned")
+		e.expect(R:Mode() == "herb" and not R:CanChoose(), "Routes gather herbs and offer no choice")
+		ME.HerbMap:Refresh()
+		local icons = minimapIcons()
+		e.expect(not has(icons, 134566) and not has(icons, 134579), "No vein pins on the minimap without Mining (" .. #icons .. " pins)")
+		local kinds = T.Kinds()
+		e.expect(#kinds == 1 and kinds[1] == "herb", "Only Herbalism trainers")
+		local anyOre = false
+		for _, x in ipairs((T:List())) do if x.kind == "ore" then anyOre = true end end
+		e.expect(not anyOre, "No Mining trainer in the list")
+		-- 2. Mining learned (skill 120).
+		learnMining(120, 150)
+		e.expect(M:Skill() == 120 and ME.Gather.Learned("ore"), "Mining learned: skill 120")
+		e.expect(R:CanChoose(), "Routes can now gather herbs, ore or both")
+		ME.HerbMap:Refresh()
+		icons = minimapIcons()
+		e.expect(has(icons, 134566) and has(icons, 134579), "Vein pins with the ores' own icons on the minimap: " .. table.concat(icons, ","))
+		-- Every ore's own icon, even when the game has not loaded it.
+		local C = rawget(_G, "C_Item")
+		local real = C.GetItemIconByID
+		local ores = { 2770, 2771, 3340, 2775, 4278, 2772, 5833, 2776, 3858, 7911, 11370, 10620 }
+		local function iconsOK(label)
+			local bad = {}
+			for _, id in ipairs(ores) do
+				local _, _, icon = M.NodeInfo(id)
+				if icon ~= real(id) then bad[#bad + 1] = id .. "=" .. tostring(icon) end
+			end
+			e.expect(#bad == 0, label .. table.concat(bad, ", "))
+		end
+		iconsOK("Every ore shows its icon ")
+		C.GetItemIconByID = function() return nil end
+		iconsOK("No icon from the game: every ore still shows its own ")
+		C.GetItemIconByID = function() return 134400 end
+		iconsOK("The game's question mark: every ore still shows its own ")
+		C.GetItemIconByID = real
+		-- Skill-up colours from Mining.
+		local cp, cc = M.PointsPerPick(2770)
+		local tp, tc = M.PointsPerPick(2771)
+		local ip, ic = M.PointsPerPick(2772)
+		e.expect(cp == 0 and cc == "grey", "Copper is grey at Mining 120")
+		e.expect(tc == "yellow" and tp > 0.5 and tp < 1, ("Tin is yellow (%.2f a vein)"):format(tp))
+		e.expect(ip == 0 and ic == "locked", "Iron needs 125: locked")
+		-- GatherMate2's mining numbers, only its data add-on loaded.
+		rawset(_G, "GatherMate2", nil)
+		rawset(_G, "GatherMateData2MineDB", { [map] = { [2000020000] = 201, [2100021000] = 202, [2200022000] = 203, [2300023000] = 212,
+			[2400024000] = 215, [2500025000] = 217, [2600026000] = 218, [2700027000] = 219 } })
+		local got = {}
+		for _, n in ipairs(ME.HerbMap:NodesOn(map, "ore")) do if n.gm then got[#got + 1] = n.id end end
+		table.sort(got)
+		e.expect(table.concat(got, ",") == "2770,2771,2772,3340,4278,10620,10620,11370",
+			"GatherMate2's 201-203, 212, 215, 217-219 are Copper, Tin, Iron, Thorium, Thorium, Dark Iron, Lesser Bloodstone, Incendicite: " .. table.concat(got, ","))
+		e.expect(#ME.HerbMap:NodesOn(map) == 10, "Herb spots stay herb spots (" .. #ME.HerbMap:NodesOn(map) .. ")")
+		rawset(_G, "GatherMateData2MineDB", nil)
+		-- A vein's loot: ore marks the spot; stones and gems count against the vein.
+		local before = #(ME.root.oreNodes[map])
+		local ores0, extras0 = 0, 0
+		local u1 = ME:Listen("ORE_LOOTED", function() ores0 = ores0 + 1 end)
+		local u2 = ME:Listen("ORE_EXTRA", function() extras0 = extras0 + 1 end)
+		P.mapX, P.mapY = 0.2, 0.8
+		for k = 1, 5 do
+			loot(2771, 2)
+			loot(2836, 1)
+			if k == 3 then loot(1210, 1) end
+			e.wait(2)
+		end
+		e.expect(ores0 == 5 and extras0 == 6, ("Five veins: ore 5 times, stones and gems 6 (%d, %d)"):format(ores0, extras0))
+		e.expect(#ME.root.oreNodes[map] == before + 1, "The vein mined is saved as a spot (once, not five times)")
+		local ex = ME.root.oreExtras and ME.root.oreExtras[2771]
+		e.expect(ex and ex.picks == 5 and ex.got[2836] == 5 and ex.got[1210] == 1, "Tin veins: 5 mined, 5 Coarse Stone and a Shadowgem with them")
+		local extra = M.ExtraValue(2771, function(i) return (R:Price(i)) end)
+		e.expect(extra > 0, ("Stones and gems add to what a Tin vein is worth (%d copper a vein)"):format(extra))
+		local counts = M.Counts()
+		e.expect(counts[2771] == 10 and counts[2836] == 5, "Ore gathered is counted per character")
+		-- Trainers for both now.
+		kinds = T.Kinds()
+		e.expect(#kinds == 2, "Herbalism and Mining trainers both listed now")
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "mineroute", name = "Mining routes, and herbs and ore together", group = "Gathering",
+	desc = "With Herbalism and Mining both learned the routes window offers Herbs, Ore or Herbs + ore. A mining loop has only veins you can mine, its own title and heading, Find Minerals for tracking, its own saved loop and run history; a vein's stones and gems add to the run's gold without counting as picks, and herbs picked on a mining run do not count. Herbs + ore mixes both in one loop.",
+	zone = { "Arathi Highlands", "" },
+	player = { level = 40, herbalism = 230, mining = 200 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local map = 1417
+		W.zone.mapID = map
+		rawset(_G, "GatherMate2HerbDB", nil)
+		rawset(_G, "GatherMate2MineDB", nil)
+		seed("herb", map, 30, { 3818, 3821, 3358 }, 11, 0.4, 0.6, 0.4, 0.6)
+		seed("ore", map, 30, { 2772, 2776, 3858 }, 23, 0.4, 0.6, 0.4, 0.6)
+		ME.db.routes.kind, ME.db.routes.loopMinutes, ME.db.routes.skipRegrowing = "herb", 4, false
+		ME.db.overlay.enabled = false
+		ME.root.savedLoops, ME.root.savedLoopsOre, ME.root.savedLoopsBoth, ME.root.runHistory = nil, nil, nil, nil
+		P.mapX, P.mapY = 0.5, 0.5
+		local function plan()
+			e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+			return R.plan
+		end
+		R:Toggle()
+		local p = plan()
+		local win = rawget(_G, "MageEverythingRoutes")
+		e.expect(win.kind:IsShown() and (win.kind.text:GetText() or "") == "Herbs", "Both learned: the window offers what to gather, on Herbs")
+		local oreRows = 0
+		for _, row in ipairs(p.z.herbs) do if row.kind == "ore" then oreRows = oreRows + 1 end end
+		e.expect(#p.z.herbs > 0 and oreRows == 0, "Herb mode lists herbs only")
+		-- Ore.
+		UI.Click(win.kind, "LeftButton", false)
+		p = plan()
+		e.expect(R:Mode() == "ore" and (win.kind.text:GetText() or "") == "Ore", "One click: Ore")
+		local herbRows, mithril = 0, nil
+		for _, row in ipairs(p.z.herbs) do
+			if row.kind ~= "ore" then herbRows = herbRows + 1 end
+			if row.id == 3858 then mithril = row end
+		end
+		e.expect(#p.z.herbs == 3 and herbRows == 0, "Mining mode lists the ores here: Iron, Gold, Mithril (" .. #p.z.herbs .. ")")
+		e.expect(mithril and mithril.canPick, "Mithril (175) can be mined at 200")
+		e.expect((win.w.title:GetText() or "") == "Mining routes" and (win.head:GetText() or ""):find("ORE") ~= nil, "Title Mining routes, heading about ore")
+		local stops, wrong = 0, 0
+		for _, s in ipairs(p.route or {}) do
+			if not s.via then
+				stops = stops + 1
+				for id in pairs(s.probs) do if ME.Gather.KindOf(id) ~= "ore" then wrong = wrong + 1 end end
+			end
+		end
+		e.expect(stops >= 3 and wrong == 0, ("The loop has only veins (%d stops)"):format(stops))
+		local icon = R.StopIcon(p.route[1].via and p.route[2] or p.route[1])
+		e.expect(icon == 134572 or icon == 134571 or icon == 134576, "Stops show the ore's icon (" .. tostring(icon) .. ")")
+		-- Save and follow it.
+		R:SaveLoop()
+		e.expect(ME.root.savedLoopsOre and ME.root.savedLoopsOre[map] and not (ME.root.savedLoops and ME.root.savedLoops[map]), "The mining loop is saved apart from herb loops")
+		R:Start()
+		e.wait(0.3)
+		e.expect(e.chatHas("Mining route started"), "Chat: Mining route started")
+		e.expect(not win.kind:IsEnabled(), "What to gather cannot change while following")
+		local _, s = R:Current()
+		P.mapX, P.mapY = s.x, s.y
+		e.wait(0.1)
+		local f = R.FollowState()
+		local found0 = f.found
+		ME:Fire("ORE_LOOTED", 2772, 2)
+		ME:Fire("ORE_EXTRA", 2838, 1)
+		ME:Fire("ORE_EXTRA", 1529, 1)
+		f = R.FollowState()
+		e.expect(f.found == found0 + 1 and f.lap.picks == 1, "A vein is one pick; its stone and gem are not picks")
+		e.expect(f.herbs[2838] == 1 and f.herbs[1529] == 1 and f.lap.gold > (R:Price(2772)) * 2, "...but they add to the run's gold and pick list")
+		ME:Fire("HERB_LOOTED", 3821, 2)
+		e.expect(R.FollowState().found == found0 + 1, "A herb picked on a mining run does not count")
+		R:Stop()
+		local h = ME.root.runHistory
+		e.expect(h and h[#h].kind == "ore", "The run is kept as a mining run")
+		e.expect(R:Totals(map).runs == 1 and R:Totals(map, "herb").runs == 0, "All mining runs here: 1; herb runs here: 0")
+		-- Both.
+		UI.Click(win.kind, "LeftButton", false)
+		p = plan()
+		e.expect(R:Mode() == "both" and (win.kind.text:GetText() or "") == "Herbs + ore", "Next click: Herbs + ore")
+		local kindsIn = {}
+		for _, row in ipairs(p.z.herbs) do kindsIn[row.kind] = true end
+		e.expect(kindsIn.herb and kindsIn.ore, "Both herbs and ores are rated together")
+		local seen = {}
+		for _, st in ipairs(p.z.spots or {}) do
+			for id in pairs(st.probs or {}) do seen[ME.Gather.KindOf(id) or "?"] = true end
+		end
+		e.expect(seen.herb and seen.ore and #p.z.spots >= 60, ("The loop is planned over herb and vein spots together (%d)"):format(#p.z.spots))
+		e.expect(R:Totals(map).runs == 0, "Mining runs are not counted as herbs + ore runs")
+		e.expect((win.w.title:GetText() or "") == "Gathering routes", "Title Gathering routes")
+		-- Back to herbs: the herb tracking and loop again.
+		UI.Click(win.kind, "LeftButton", false)
+		plan()
+		e.expect(R:Mode() == "herb", "Next click: Herbs again")
+		-- Mining forgotten: herbs only, no choice.
+		learnMining(nil)
+		ME.db.routes.kind = "ore"
+		e.expect(R:Mode() == "herb" and not R:CanChoose(), "Without Mining, routes gather herbs whatever was chosen")
+		R:Refresh()
+		e.expect(not win.kind:IsShown(), "...and the choice is hidden")
+		learnMining(200, 225)
+		ME.db.routes.kind = "ore"
+		R:Plan(map)
+		plan()
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "trainers", name = "Herbalism and Mining trainers", group = "Gathering",
+	desc = "The trainer list shows your side's Herbalism and Mining trainers on both continents (only the professions you know), nearest first, what each teaches, what you can train next and the nearest trainer that teaches it; pins on the minimap near you and on the world map; opening a trainer's window remembers what it teaches; a capped skill says where to train.",
+	zone = { "Durotar", "Razor Hill" },
+	player = { level = 22, herbalism = 140, mining = 70, miningCap = 75, faction = "Horde" },
+	script = function(e)
+		local ME, T = SIMAPI.ns, SIMAPI.ns.Trainers
+		local map = 1411
+		W.zone.mapID = map
+		ME.root.trainerSeen = nil
+		P.mapX, P.mapY = 0.52, 0.42
+		local list = T:List()
+		local sides, kinds, alliance = {}, {}, 0
+		for _, x in ipairs(list) do
+			kinds[x.kind] = true
+			if not x.t[4]:find("H") then alliance = alliance + 1 end
+		end
+		e.expect(kinds.herb and kinds.ore and alliance == 0, ("Your side's Herbalism and Mining trainers (%d, none Alliance-only)"):format(#list))
+		e.expect(list[1] and list[1].t[2] == "Krunn" and list[1].here, "Nearest first: Krunn, here in Razor Hill (" .. tostring(list[1] and list[1].t[2]) .. ")")
+		local conts = {}
+		for _, x in ipairs(list) do conts[x.cont] = true end
+		e.expect(conts["Kalimdor"] and conts["Eastern Kingdoms"], "Both continents are listed")
+		local all = T:List(nil, true)
+		e.expect(#all > #list, "Both sides: the other side's trainers too")
+		-- What to train next.
+		local nh, no = T:Next("herb"), T:Next("ore")
+		e.expect(nh and nh.rank == "Expert" and nh.ready, "Herbalism 140/150: Expert next, and you can train it")
+		e.expect(nh.at and nh.at.t[5] == 1454 and nh.at.yards and nh.at.yards > 1000, "The nearest that teaches Expert is in Orgrimmar, a walk away: " .. tostring(nh.at and (nh.at.t[2] .. ", " .. nh.at.zone .. ", " .. T.DistText(nh.at.yards))))
+		e.expect(no and no.rank == "Journeyman" and no.ready and not no.capped, "Mining 70/75: Journeyman next, trainable, not yet at the cap")
+		e.expect(no.at and no.at.top >= 2 and no.at.t[3]:find("Junior") == nil, "The nearest trainer for it teaches Journeyman (not a Junior trainer): " .. tostring(no.at and no.at.t[2]))
+		-- The window.
+		T:Toggle()
+		local win = rawget(_G, "MageEverythingTrainers")
+		e.expect(win and win:IsShown(), "The trainer list opens")
+		local txt = win.next:GetText() or ""
+		e.expect(txt:find("Herbalism 140/150") and txt:find("Mining 70/75"), "It says what you can train next in each")
+		local rowsShown, first = 0, nil
+		for _, c in ipairs({ win.child:GetChildren() }) do
+			if c:IsShown() and c.e then rowsShown = rowsShown + 1 first = first or c end
+		end
+		e.expect(rowsShown == #list, ("A row per trainer (%d)"):format(rowsShown))
+		UI.Click(first, "LeftButton", false)
+		e.expect(e.chatHas("Waypoint: "), "Clicking a trainer sets a waypoint")
+		-- Minimap pins near you.
+		T:RefreshMinimap()
+		local mm = 0
+		for _, c in ipairs({ Minimap:GetChildren() }) do
+			if c:IsShown() and c.e and c.e.t[2] == "Krunn" then mm = mm + 1 end
+		end
+		e.expect(mm == 1, "Krunn shows on the minimap")
+		-- World map pins (a stand-in world map).
+		local wm = CreateFrame("Frame", "WorldMapFrame", UIParent)
+		wm:SetSize(1000, 667)
+		local canvas = CreateFrame("Frame", nil, wm)
+		canvas:SetAllPoints()
+		wm.GetCanvas = function() return canvas end
+		wm.GetMapID = function() return 1454 end
+		wm:Show()
+		T:RefreshWorld()
+		local pins = 0
+		for _, c in ipairs({ canvas:GetChildren() }) do if c:IsShown() and c.e then pins = pins + 1 end end
+		e.expect(pins == 2, ("Orgrimmar's map: its Herbalism and Mining trainers (%d pins)"):format(pins))
+		wm:Hide()
+		-- The training window: what Krunn teaches is remembered.
+		local oldGUID, oldN, oldI = UnitGUID, rawget(_G, "GetNumTrainerServices"), rawget(_G, "GetTrainerServiceInfo")
+		rawset(_G, "UnitGUID", function(u) if u == "npc" then return "Creature-0-1-2-3-3175-0000ABCD" end return oldGUID(u) end)
+		rawset(_G, "GetNumTrainerServices", function() return 3 end)
+		rawset(_G, "GetTrainerServiceInfo", function(i)
+			return ({ { "Mining", "Journeyman" }, { "Mining", "Expert" }, { "Smelt Tin", "" } })[i][1], ({ "Journeyman", "Expert", "" })[i], "available"
+		end)
+		W.fire("TRAINER_SHOW")
+		e.wait(0.1)
+		rawset(_G, "UnitGUID", oldGUID)
+		rawset(_G, "GetNumTrainerServices", oldN)
+		rawset(_G, "GetTrainerServiceInfo", oldI)
+		local krunn
+		for _, t in ipairs(T.LIST) do if t[1] == 3175 then krunn = t end end
+		local top, known = T.Rank(krunn)
+		e.expect(top == 3 and known, "Krunn's window seen: teaches up to Expert, known")
+		e.expect(e.chatHas("Krunn teaches Mining up to Expert"), "Chat says so once")
+		-- Capped: told where to train.
+		P.skills.mining = 75
+		ME.Mining.ForgetSkill()
+		T:CheckCapped()
+		e.expect(e.chatHas("Mining is at its cap %(75%): train Journeyman"), "At the cap: told to train Journeyman, with the nearest trainer")
+		-- Mining dropped: its trainers go.
+		P.skills.mining = nil
+		ME.Mining.ForgetSkill()
+		ME:Fire("PROFESSIONS_CHANGED")
+		local anyOre = false
+		for _, x in ipairs((T:List())) do if x.kind == "ore" then anyOre = true end end
+		e.expect(not anyOre, "Without Mining no Mining trainer is listed")
+		P.skills.mining = 70
+		ME.Mining.ForgetSkill()
+		T:Refresh()
+		e.wait(0.3)
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
