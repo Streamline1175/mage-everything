@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.7"] = {
+		"Lag spikes found with the new panel: the reminder row refreshes every time your buffs, bags or cooldowns change, and with spells waiting at the trainer it rebuilt the Trainer button's tooltip each time, including the cost line, for which What's Training? works out its whole spell list. That could take 50 to 100 ms, hundreds of times a session. The tooltip is now built only when you point at the button, and the costs are kept for a minute or until you level or learn a spell. Each part of the reminder check is now timed separately, so /mage perf names the slow part if one remains.",
+		"Performance panel: the freeze and memory lines no longer run into each other, and the slowest-part rows are no longer cut off.",
+	},
 	["1.42.6"] = {
 		"New performance panel (/mage perf): frame rate and how much of each frame is add-on code, a 30 second graph of the slowest frame in each half second (freezes show red), add-on memory, the five busiest add-ons from the game's own profiler with how often each one took over 50 and 100 ms in a frame, this add-on's slowest parts, and the last freeze with how much of it was this add-on. It does nothing while closed and updates twice a second while open. Memory per add-on is only measured when you press Measure memory, since the game pauses briefly to count it. At logout the add-ons with the worst peaks go in the session log. /mage perf report prints the old text version.",
 	},

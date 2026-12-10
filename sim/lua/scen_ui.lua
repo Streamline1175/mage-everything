@@ -542,6 +542,36 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 			"Logout writes the add-ons with the worst peaks to the session log")
 		e.expect(log:find("PERF%s+game freezes over 150 ms"), "and this add-on's own timings")
 		SlashCmdList.MAGEEVERYTHING("perf")
+		-- The trainer reminder asks What's Training? (slow to answer) only when pointed at.
+		local asked = 0
+		rawset(_G, "WT_API", { Status = { AVAILABLE = 1, NEXTLEVEL = 2 }, IsReady = function() return true end,
+			GetSpells = function()
+				asked = asked + 1
+				return { { name = "Frostbolt", subText = "Rank 5", level = 24, cost = 4500, status = 1 } }
+			end })
+		local realMissing = ME.Training.Missing
+		local missingList = { { name = "Frostbolt", rank = 5, level = 24, isNew = false, ranks = 11 } }
+		ME.Training.Missing = function() return missingList end
+		ME.db.reminders.trainer = true
+		for _ = 1, 5 do ME.Reminders:Update() end
+		local trainer
+		for i = 1, 24 do
+			local b = rawget(_G, "MageEverythingReminder" .. i)
+			if b and b:IsShown() and (b.label:GetText() or ""):find("^Trainer") then trainer = b end
+		end
+		e.expect(trainer ~= nil, "The trainer reminder shows")
+		e.expect(asked == 0, ("Refreshing the reminder row does not ask What's Training? (%d)"):format(asked))
+		if trainer then
+			trainer:GetScript("OnEnter")(trainer)
+			trainer:GetScript("OnLeave")(trainer)
+			e.expect(asked == 1, ("Pointing at it asks once (%d)"):format(asked))
+			trainer:GetScript("OnEnter")(trainer); trainer:GetScript("OnLeave")(trainer)
+			e.expect(asked == 1, "and the answer is kept")
+		end
+		local places = ME.perf.places
+		e.expect(places["reminders: trainer"] and places["reminders: buffs"], "Each part of the reminder check is timed")
+		rawset(_G, "WT_API", nil)
+		ME.Training.Missing = realMissing
 	end })
 
 add({ key = "perfspike", name = "Lag tracker: slow calls and game freezes are logged", group = "Setup",

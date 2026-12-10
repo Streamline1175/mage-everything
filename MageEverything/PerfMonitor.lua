@@ -148,7 +148,7 @@ end
 
 local function build()
 	frame = CreateFrame("Frame", "MageEverythingPerf", UIParent)
-	frame:SetSize(W, 450)
+	frame:SetSize(W, 480)
 	frame:SetFrameStrata("HIGH")
 	frame:SetToplevel(true)
 	frame:SetClampedToScreen(true)
@@ -175,7 +175,7 @@ local function build()
 		"All add-ons together, last 30 seconds. A climb followed by a drop is the game collecting garbage; a steep climb means some add-on makes a lot of it.")
 	y = y - 32
 
-	frame.addonHead = heading(frame, "Add-ons (the game's profiler)", y)
+	frame.addonHead = heading(frame, "Busiest add-ons", y)
 	frame.colHead = text(frame, 9, 0.6, 0.6, 0.65, "RIGHT")
 	frame.colHead:SetPoint("TOPRIGHT", -PAD, y - 1)
 	frame.colHead:SetText("now     peak   >50ms  >100ms")
@@ -209,10 +209,10 @@ local function build()
 		local r = {}
 		r.name = text(frame, 10, 0.85, 0.85, 0.85)
 		r.name:SetPoint("TOPLEFT", PAD + 8, y)
-		r.name:SetWidth(160)
+		r.name:SetWidth(172)
 		r.vals = text(frame, 10, 0.85, 0.85, 0.85, "RIGHT")
 		r.vals:SetPoint("TOPRIGHT", -PAD, y)
-		r.vals:SetWidth(W - 2 * PAD - 168)
+		r.vals:SetWidth(W - 2 * PAD - 180)
 		own[i] = r
 		y = y - 14
 	end
@@ -223,7 +223,7 @@ local function build()
 	y = y - 30
 
 	frame.memResult = text(frame, 10, 0.8, 0.8, 0.85)
-	frame.memResult:SetPoint("TOPLEFT", PAD, y)
+	frame.memResult:SetPoint("TOPLEFT", frame.freeze, "BOTTOMLEFT", 0, -6)
 	frame.memResult:SetPoint("RIGHT", -PAD, 0)
 	frame.memResult:SetWordWrap(true)
 	frame.memResult:SetText("|cff888888Per add-on memory: press Measure memory.|r")
@@ -385,8 +385,8 @@ function PM:Update()
 		local r = own[i]
 		local label, p = nextOwn()
 		if label then
-			r.name:SetText(label)
-			r.vals:SetFormattedText("slowest %.1f ms, %d calls", p.max, p.n)
+			r.name:SetText(#label > 26 and label:sub(1, 25) .. "..." or label)
+			r.vals:SetFormattedText("worst %.0f ms, %d runs", p.max, p.n)
 			if p.max >= perf.SPIKE_MS then r.vals:SetTextColor(1, 0.45, 0.35) else r.vals:SetTextColor(0.85, 0.85, 0.85) end
 			r.name:Show(); r.vals:Show()
 		else

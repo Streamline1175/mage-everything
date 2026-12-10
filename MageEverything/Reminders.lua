@@ -141,6 +141,43 @@ local function aboutToFight()
 		and not ME.Bool(UnitIsDead("target"))
 end
 
+-- Tooltip of the trainer reminder, built when it is pointed at.
+local function trainerTip()
+	local missing = ME.Training:Missing()
+	local tip = { "Available at the mage trainer:" }
+	for i = 1, math.min(#missing, 12) do
+		tip[#tip + 1] = (missing[i].isNew and "|cff55ff55New:|r " or "") .. ME.Training:Describe(missing[i])
+	end
+	if #missing > 12 then tip[#tip + 1] = ("...and %d more"):format(#missing - 12) end
+	-- Spells from books are not counted: the trainer cannot clear them.
+	for _, b in ipairs(ME.Training.Books and ME.Training:Books() or {}) do
+		tip[#tip + 1] = "|cff888888Not at the trainer:|r " .. ME.Training:DescribeBook(b)
+	end
+	-- What it costs, from What's Training? when installed.
+	local wt = ME.Providers and ME.Providers:Training()
+	if wt then
+		local gold = GetMoney() or 0
+		if wt.nowCost > 0 then
+			tip[#tip + 1] = ("Cost now: %s (you have %s)%s"):format(ME.Value.Money(wt.nowCost), ME.Value.Money(gold),
+				gold < wt.nowCost and "  |cffff6655short|r" or "")
+		end
+		if #wt.next > 0 then
+			tip[#tip + 1] = ("Next level: %d more, %s"):format(#wt.next, ME.Value.Money(wt.nextCost))
+		end
+	end
+	return tip
+end
+Rem.TrainerTip = trainerTip
+
+-- Each part of the check is timed on its own (/mage perf names the slow one).
+local clock = rawget(_G, "debugprofilestop")
+local function lap(label, t0)
+	if not t0 then return nil end
+	local t = clock()
+	ME.PerfNote(label, t - t0)
+	return t
+end
+
 -- Returns a list of reminders. Each has: key (spell key for the icon),
 -- label, and one of: nothing (click casts the spell), item = id (click uses
 -- the item), info = true (not clickable). `tip` adds tooltip lines.
@@ -157,6 +194,7 @@ local function evaluate()
 		return list
 	end
 
+	local t0 = clock and clock()
 	if db.curse and ME.Known("RemoveCurse") and cursed() then
 		list[#list + 1] = { key = "RemoveCurse", label = "Curse", unit = "player" }
 	end
@@ -170,8 +208,10 @@ local function evaluate()
 		if key then list[#list + 1] = { key = key, label = "Armor" } end
 	end
 
+	t0 = lap("reminders: buffs", t0)
 	-- Party members without Intellect or with a curse.
 	if ME.Group then ME.Group:Reminders(list) end
+	t0 = lap("reminders: group", t0)
 
 	local water, food = bestItem(WATER), bestItem(FOOD)
 	if db.conjure then
@@ -182,6 +222,7 @@ local function evaluate()
 		conjureReminder(list, db, "ConjureFood", FOOD, FOOD_RANKS, "Food", "food",
 			(tonumber(db.foodLow) or 10) * more, why)
 	end
+	t0 = lap("reminders: conjure", t0)
 	if db.gem then
 		if db.gemAll ~= false then
 			-- One of each gem can be carried: remind for every known one missing.
@@ -204,8 +245,7 @@ local function evaluate()
 		end
 	end
 
-	-- Drink / eat: click to use the best conjured water or food.
-
+	t0 = lap("reminders: gems", t0)
 	if db.wand and (UnitLevel("player") or 1) >= 5 and not ME.HasWand() then
 		list[#list + 1] = { key = "Shoot", label = "No wand", info = true, icon = "Interface\\Icons\\INV_Wand_01",
 			tip = { "No wand equipped.", "A wand finishes low enemies for free and keeps you fighting when out of mana." } }
@@ -232,34 +272,17 @@ local function evaluate()
 		end
 	end
 
+	t0 = lap("reminders: wand, plates, reagents", t0)
 	if db.trainer and ME.Training then
 		local missing = ME.Training:Missing()
 		if #missing > 0 then
-			local tip = { "Available at the mage trainer:" }
-			for i = 1, math.min(#missing, 12) do
-				tip[#tip + 1] = (missing[i].isNew and "|cff55ff55New:|r " or "") .. ME.Training:Describe(missing[i])
-			end
-			if #missing > 12 then tip[#tip + 1] = ("...and %d more"):format(#missing - 12) end
-			-- Spells from books are not counted: the trainer cannot clear them.
-			for _, b in ipairs(ME.Training.Books and ME.Training:Books() or {}) do
-				tip[#tip + 1] = "|cff888888Not at the trainer:|r " .. ME.Training:DescribeBook(b)
-			end
-			-- What it costs, from What's Training? when installed.
-			local wt = ME.Providers and ME.Providers:Training()
-			if wt then
-				local gold = GetMoney() or 0
-				if wt.nowCost > 0 then
-					tip[#tip + 1] = ("Cost now: %s (you have %s)%s"):format(ME.Value.Money(wt.nowCost), ME.Value.Money(gold),
-						gold < wt.nowCost and "  |cffff6655short|r" or "")
-				end
-				if #wt.next > 0 then
-					tip[#tip + 1] = ("Next level: %d more, %s"):format(#wt.next, ME.Value.Money(wt.nextCost))
-				end
-			end
+			-- The tooltip (with What's Training?'s costs, which take it a
+			-- while to work out) is only built when you point at the button.
 			list[#list + 1] = { key = "Polymorph", label = ("Trainer (%d)"):format(#missing), info = true,
-				icon = "Interface\\Icons\\INV_Misc_Book_09", tip = tip }
+				icon = "Interface\\Icons\\INV_Misc_Book_09", tipFn = trainerTip }
 		end
 	end
+	t0 = lap("reminders: trainer", t0)
 	-- Drink / eat buttons go last so the row does not shift. This client
 	-- hides health and mana from addons even out of combat, so the buttons
 	-- are always in the row and the game fades them in only when you are low.
@@ -288,6 +311,7 @@ local function evaluate()
 				tip = { "Click to drink." } }
 		end
 	end
+	t0 = lap("reminders: drink", t0)
 	-- Healing buttons. Health is hidden from addons, so these can only be
 	-- faded in by the game, and an invisible button still takes clicks. To
 	-- keep that from mattering they exist only for a short while after a
@@ -309,6 +333,7 @@ local function evaluate()
 		list[#list + 1] = { key = "ConjureFood", label = "Eat", item = food, need = "health",
 			tip = { "Click to eat." } }
 	end
+	lap("reminders: eat", t0)
 	return list
 end
 
@@ -374,7 +399,7 @@ local function showNeedTip(b)
 		needTip.body:SetWidth(210)
 	end
 	needTip.title:SetText(b.title or "")
-	needTip.body:SetText(table.concat(b.tipLines or {}, "\n"))
+	needTip.body:SetText(table.concat((b.tipFn and b.tipFn()) or b.tipLines or {}, "\n"))
 	needTip:SetSize(226, 26 + (ME.Plain(needTip.body:GetStringHeight(), 14) or 14))
 	needTip:ClearAllPoints()
 	needTip:SetPoint("BOTTOM", b, "TOP", 0, 6)
@@ -409,8 +434,8 @@ local function acquire(i)
 		GameTooltip:AddLine(self.title or "")
 		if ME.demo then
 			GameTooltip:AddLine("Sample reminder (demo mode).", 1, 1, 1)
-		elseif self.tipLines then
-			for _, line in ipairs(self.tipLines) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+		elseif self.tipFn or self.tipLines then
+			for _, line in ipairs((self.tipFn and self.tipFn()) or self.tipLines) do GameTooltip:AddLine(line, 1, 1, 1, true) end
 		else
 			GameTooltip:AddLine("Click to cast.", 1, 1, 1)
 		end
@@ -435,7 +460,7 @@ function Rem:Update()
 	for i, item in ipairs(list) do
 		local b = acquire(i)
 		b.info = item.info
-		b.tipLines = item.tip
+		b.tipLines, b.tipFn = item.tip, item.tipFn
 		b.title = item.item and item.label or (item.info and item.label or ME.SpellLabel(item.key))
 		b.tex:SetTexture(item.icon or (item.item and ME.SpellIcon("item:" .. item.item)) or ME.SpellIcon(item.key))
 		b.label:SetText(item.label)

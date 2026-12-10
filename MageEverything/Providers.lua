@@ -490,9 +490,20 @@ end
 ---------------------------------------------------------------------------
 -- Spells you can train now and at your next level: { now = {...}, next = {...},
 -- nowCost, nextCost } (each spell: { name, rank, level, cost, icon }).
+-- Its spell list takes What's Training? a while to build, so the answer is
+-- kept for a minute, or until you level or learn a spell.
+local trainingMemo, trainingAt, trainingLevel = nil, -1e9, nil
+ME:Listen("SPELLS_UPDATED", function() trainingMemo = nil end)
 function P:Training()
 	local wt = G("WT_API")
 	if type(wt) ~= "table" or (wt.IsReady and not try(wt.IsReady)) then return nil end
+	local now, level = GetTime(), UnitLevel("player")
+	if trainingMemo and level == trainingLevel and now - trainingAt < 60 and now >= trainingAt then return trainingMemo end
+	local out = self:BuildTraining(wt)
+	trainingMemo, trainingAt, trainingLevel = out, now, level
+	return out
+end
+function P:BuildTraining(wt)
 	local st = wt.Status or {}
 	local out = { now = {}, next = {}, nowCost = 0, nextCost = 0 }
 	for _, s in ipairs(try(wt.GetSpells) or {}) do
