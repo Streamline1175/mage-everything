@@ -365,7 +365,9 @@ local function define()
 		function() ME.Trainers:Toggle() end)
 	head("Icon over the herb or ore in front of you")
 	check(db.qol, "nodeIcons", "Show an icon over herbs and ore in front of you",
-		"Uses the game's Interact Key system (it also enables the Interact Key). Turning this off restores your previous settings.")
+		"Uses the game's Interact Key system (it also enables the Interact Key). That system also picks the nearest NPC you could talk to as a soft target, so it is only on while you are out gathering: in rest areas (towns, flight masters), instances and on flights your own settings are back. Turning this off restores your previous settings for good.")
+	check(db.qol, "nodeIconsEverywhere", "Keep the interact icons on everywhere (towns and instances too)",
+		"Off: paused in rest areas, instances and on flights, so NPCs near you are not soft-targeted there.")
 	slider(db.qol, "nodeRange", "Herb / ore icon range (yards)", "How far ahead the game looks for a node to mark.", 5, 30, 1, "%d")
 	check(db.qol, "nodeFX", "Sparkle effects on the herb / ore icon",
 		"A bigger icon with a turning starburst and rising sparkles; gold until you are close enough to gather, then green.")

@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.2"] = {
+		"Fixed: NPCs near you were picked as a hidden \"soft\" target (not on the target frame, not cleared by Escape, dropped once you walk away), so a friendly spell like Arcane Intellect could go to them. The herb and ore icons option turns on the game's Interact Key system, which marks the nearest NPC as well as herbs and ore, and its all-around range made it pick NPCs behind you too. Now it is only on while you are out gathering: in rest areas (towns, inns, flight masters), instances, on flights and without Herbalism or Mining your own game settings are back, and the all-around range is used only while you follow a route. An option keeps it on everywhere if you prefer; /mage diag says when it is paused and why.",
+	},
 	["1.42.1"] = {
 		"Raids: in a raid group the Arcane Intellect and Remove Curse buttons now check all 40 raid members instead of only your own subgroup (curses first, at most six buttons at a time), as do the low-mana water check and the list of mana users with no water from you yet (shortened to eight names in the loot window). Raid runs are tracked like dungeon runs.",
 		"Minimap pins no longer stutter while you move: trainer, herb and vein pins now follow you every frame (they used to jump along twice or four times a second), turning with a rotating minimap too.",

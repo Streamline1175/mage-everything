@@ -1637,6 +1637,7 @@ function Routes:Start()
 	ME:Print(("%s route started: %d stops, about %s a loop. Follow the arrow; a stop counts once you are within %d yd (%ss that are up show on your minimap). Click the arrow to skip a stop, right-click to stop."):format(
 		label(m), herbStops(p.route), minutes(p.T), reach(), noun(m)))
 	if v and (v.safety == "risky" or v.safety == "unchecked") then ME:Print(self:SafetyText(p.z, v)) end
+	if ME.QoL and ME.QoL.ApplyNodeIcons and ME.db.qol.nodeIcons then ME.QoL:ApplyNodeIcons() end -- route arc on
 	if ME.LiveNodes then ME.LiveNodes:RouteStarted() end
 	ME:Fire("ROUTE_STARTED")
 	self:CheckFindHerbs()

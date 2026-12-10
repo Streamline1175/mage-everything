@@ -381,6 +381,7 @@ add({ key = "econlevel", name = "Level history, rested plan, quest XP", group = 
 add({ key = "econcvars", name = "Node icon settings: set once, not fought over", group = "Gathering",
 	desc = "With herb and ore icons on, the game's interact settings are set once; when something else changes one afterwards it is left alone and noted for /mage diag.",
 	zone = TARREN,
+	player = { herbalism = 120 },
 	settings = { qol = { nodeIcons = true } },
 	script = function(e)
 		local Q = ME().QoL
@@ -400,4 +401,49 @@ add({ key = "econcvars", name = "Node icon settings: set once, not fought over",
 		ME().db.qol.nodeIcons = false
 		Q:ApplyNodeIcons()
 		e.expect(ME().db.qol.savedNodeCVars == nil, "Turning it off puts the old values back")
+	end })
+
+add({ key = "econsoftpause", name = "Node icons pause where NPCs would be soft-targeted", group = "Gathering",
+	desc = "The game's interact system that marks herbs also makes the nearest NPC your soft target (not on the target frame, not cleared by Escape). So the add-on's interact settings are on only out gathering: in a rest area (a town or flight master), an instance, on a flight or without Herbalism or Mining your own settings come back, and the all-around arc is used only while you follow a route.",
+	zone = TARREN,
+	player = { herbalism = 120 },
+	settings = { qol = { nodeIcons = true } },
+	script = function(e)
+		local ME = ME()
+		local Q = ME.QoL
+		C_CVar.SetCVar("softTargetInteract", "1")
+		ME.db.qol.savedNodeCVars = nil
+		W.zone.resting = false
+		Q:ApplyNodeIcons(true)
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "3" and C_CVar.GetCVar("SoftTargetIconGameObject") == "1", "Out in the world with Herbalism: interact icons on")
+		e.expect(C_CVar.GetCVar("SoftTargetInteractArc") == "0", "...with your own arc while no route is followed (front only)")
+		-- Landing at a flight master in town.
+		W.zone.resting = true
+		W.fire("PLAYER_UPDATE_RESTING")
+		e.wait(0.5)
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "1" and C_CVar.GetCVar("SoftTargetIconInteract") == "0", "In a rest area your own settings are back: NPCs are not soft-targeted")
+		e.expect(Q:NodeCVarReport():find("paused: in a rest area", 1, true), "/mage diag says it is paused and why")
+		W.zone.resting = false
+		W.fire("PLAYER_UPDATE_RESTING")
+		e.wait(0.5)
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "3", "Out of town again: on")
+		-- On a flight.
+		P.onTaxi = { arrive = W.now + 3600 }
+		e.wait(2.5)
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "1", "On a flight: paused")
+		P.onTaxi = nil
+		e.wait(2.5)
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "3", "Landed out in the world: on again")
+		-- Everywhere, by choice.
+		ME.db.qol.nodeIconsEverywhere = true
+		W.zone.resting = true
+		Q:ApplyNodeIcons()
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "3", "With 'everywhere' ticked it stays on in town")
+		ME.db.qol.nodeIconsEverywhere = false
+		Q:ApplyNodeIcons()
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "1", "...and pauses again when unticked")
+		W.zone.resting = false
+		ME.db.qol.nodeIcons = false
+		Q:ApplyNodeIcons()
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "1" and ME.db.qol.savedNodeCVars == nil, "Option off: your settings for good")
 	end })

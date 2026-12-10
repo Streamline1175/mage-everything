@@ -1042,11 +1042,21 @@ A["C_LossOfControl.GetActiveLossOfControlData"] = function() return nil end
 -- CVars.
 W.cvars = { nameplateShowEnemies = "1", nameplateShowFriends = "0", nameplateMotion = "1", autoLootDefault = "1", SoftTargetInteract = "1",
 	SoftTargetIconGameObject = "0", SoftTargetInteractRange = "10", SoftTargetEnemy = "1", scriptErrors = "1", nameplateMaxDistance = "41",
-	nameplateShowAll = "1", ActionButtonUseKeyDown = "1", UnitNameEnemyGuardianName = "1", alwaysCompareItems = "0", showTargetOfTarget = "1", lootUnderMouse = "0" }
-A["C_CVar.GetCVar"] = function(n) return W.cvars[n] end
-A["C_CVar.GetCVarBool"] = function(n) return W.cvars[n] == "1" end
-A["C_CVar.GetCVarDefault"] = function(n) return W.cvars[n] end
+	nameplateShowAll = "1", ActionButtonUseKeyDown = "1", UnitNameEnemyGuardianName = "1", alwaysCompareItems = "0", showTargetOfTarget = "1", lootUnderMouse = "0",
+	SoftTargetIconInteract = "0", SoftTargetLowPriorityIcons = "0", SoftTargetInteractArc = "0" }
+-- CVar names are not case-sensitive in the game.
+local function cvarKey(n)
+	n = tostring(n)
+	if W.cvars[n] ~= nil then return n end
+	local low = n:lower()
+	for k in pairs(W.cvars) do if k:lower() == low then return k end end
+	return n
+end
+A["C_CVar.GetCVar"] = function(n) return W.cvars[cvarKey(n)] end
+A["C_CVar.GetCVarBool"] = function(n) return W.cvars[cvarKey(n)] == "1" end
+A["C_CVar.GetCVarDefault"] = function(n) return W.cvars[cvarKey(n)] end
 A["C_CVar.SetCVar"] = function(n, v)
+	n = cvarKey(n)
 	if P.combat and (n:find("^nameplate") or n == "SoftTargetEnemy") then UI.Violation("protected", "SetCVar(" .. n .. ") in combat (blocked)") return false end
 	W.cvars[n] = tostring(v == true and "1" or v == false and "0" or v)
 	W.fire("CVAR_UPDATE", n, W.cvars[n])

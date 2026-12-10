@@ -1353,6 +1353,7 @@ add({ key = "livenodes", name = "Live herb detection", group = "Gathering",
 		ME.root.nodes[map] = list
 		rawset(_G, "GatherMate2HerbDB", nil)
 		W.cvars.SoftTargetInteractRange = "20"
+		W.cvars.SoftTargetInteract = "3" -- the game's Interact Key on (needed to mark herbs)
 		ME.root.live, ME.root.liveUp, ME.root.liveEmpty, ME.root.liveSeen, ME.root.picked = nil, nil, nil, nil, nil
 		P.mapX, P.mapY = 0.5, 0.5
 		R:Toggle()

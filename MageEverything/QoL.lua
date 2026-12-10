@@ -301,6 +301,36 @@ local function setOurs(name, value)
 	setCVar(name, value)
 end
 
+-- The interact system marks NPCs as well as nodes (the nearest one you
+-- could talk to becomes your "soft" target: not shown on the target frame,
+-- not cleared by Escape). So ours is on only where nodes are the point: out
+-- in the world with Herbalism or Mining learned, not in a rest area (towns,
+-- inns, flight masters) or an instance unless you follow a route. Elsewhere
+-- your own settings are back. The all-around arc is for live herb detection
+-- and is used only while you follow a route.
+function QoL.NodeIconsWanted()
+	local db = ME.db.qol
+	if not db.nodeIcons then return false, "off" end
+	if db.nodeIconsEverywhere then return true end
+	local G = ME.Gather
+	if G and G.Learned and not (G.Learned("herb") or G.Learned("ore")) then return false, "no Herbalism or Mining" end
+	local inside, kind = IsInInstance()
+	if ME.Bool(inside) and ME.Plain(kind) ~= "none" then return false, "in an instance" end
+	local following = ME.Routes and ME.Routes.Following and ME.Routes:Following()
+	if not following and ME.Bool(IsResting()) then return false, "in a rest area" end
+	if ME.Bool(UnitOnTaxi("player")) then return false, "on a flight" end
+	return true
+end
+local function arcWanted()
+	return ME.db.routes.liveNodes ~= false and ME.Routes and ME.Routes.Following and ME.Routes:Following() and true or false
+end
+
+local function restoreSaved(db)
+	for name, value in pairs(db.savedNodeCVars) do
+		if value ~= nil then setOurs(name, value) end
+	end
+end
+
 -- force: set everything again (/mage herbicons).
 function QoL:ApplyNodeIcons(force)
 	local db = ME.db.qol
@@ -311,7 +341,16 @@ function QoL:ApplyNodeIcons(force)
 	-- OneForAll's node glow chosen for this job: leave the settings to it.
 	if db.nodeIcons and ME.Providers:Yield("nodeIcons") then return end
 	if force then wipe(applied) outside = nil end
-	if db.nodeIcons then
+	local wanted, why = QoL.NodeIconsWanted()
+	QoL.nodePaused = db.nodeIcons and not wanted and why or nil
+	if db.nodeIcons and not wanted then
+		-- Paused here: your own settings, until you are out gathering again.
+		-- (Also at login: the game keeps our values from the last session.)
+		if db.savedNodeCVars and QoL.nodeState ~= "paused" then restoreSaved(db) end
+		QoL.nodeState = "paused"
+		wipe(applied)
+	elseif db.nodeIcons then
+		QoL.nodeState = "on"
 		if not db.savedNodeCVars then
 			db.savedNodeCVars = {}
 			for _, name in ipairs(NODE_CVARS) do db.savedNodeCVars[name] = getCVar(name) end
@@ -331,7 +370,7 @@ function QoL:ApplyNodeIcons(force)
 		end
 		-- Live herb detection: herbs beside the path are marked too, not
 		-- only straight ahead. Set when it is turned on; put back when off.
-		local live = ME.db.routes.liveNodes ~= false
+		local live = arcWanted()
 		if live and not applied.arc then
 			setOurs("SoftTargetInteractArc", 2)
 			applied.arc = true
@@ -341,10 +380,9 @@ function QoL:ApplyNodeIcons(force)
 			applied.arc = nil
 		end
 	elseif db.savedNodeCVars then
-		for name, value in pairs(db.savedNodeCVars) do
-			if value ~= nil then setOurs(name, value) end
-		end
+		restoreSaved(db)
 		db.savedNodeCVars = nil
+		QoL.nodeState = nil
 		wipe(applied)
 	end
 end
@@ -358,6 +396,7 @@ function QoL:NodeCVarReport()
 	local parts = {}
 	for _, name in ipairs(NODE_CVARS) do parts[#parts + 1] = name .. "=" .. tostring(getCVar(name)) end
 	if outside then parts[#parts + 1] = ("(%s was changed by something else since; left as it is, /mage herbicons sets ours again)"):format(outside) end
+	if QoL.nodePaused then parts[#parts + 1] = ("(ours paused: %s, your own settings are in use)"):format(QoL.nodePaused) end
 	return table.concat(parts, " ")
 end
 
@@ -365,6 +404,12 @@ local login = QoL.OnLogin
 function QoL:OnLogin()
 	login(self)
 	if ME.db.qol.nodeIcons then self:ApplyNodeIcons() end
+	-- On and off as you come and go (rest areas, instances, flights, routes).
+	local function again() if ME.db.qol.nodeIcons then QoL:ApplyNodeIcons() end end
+	for _, ev in ipairs({ "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST", "SKILL_LINES_CHANGED" }) do
+		ME:On(ev, again)
+	end
+	C_Timer.NewTicker(2, function() ME.Call("node icons", again) end)
 	local watched = {}
 	for _, n in ipairs(NODE_CVARS) do watched[n:lower()] = n end
 	ME:On("CVAR_UPDATE", function(name)
