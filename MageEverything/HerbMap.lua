@@ -50,16 +50,34 @@ local function mapSize(map)
 end
 
 -- Current zone map and your position on it (0-1), or nil (instances).
+-- Many timers ask for this, and reading the map position makes a new table
+-- each time, so the answer is kept until you move: UnitPosition (no garbage)
+-- tells when you did. Where it gives nothing, the answer is kept for the
+-- rest of the frame.
+local hereCache = {}
 local function here()
 	local C_Map = G("C_Map")
 	if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
 	local map = ME.Plain(ME.Try(C_Map.GetBestMapForUnit, "player"))
 	if not map then return nil end
+	local c = hereCache
+	local wy, wx
+	local up = G("UnitPosition")
+	if up then
+		local ok, a, b = pcall(up, "player")
+		if ok then wy, wx = ME.Plain(a), ME.Plain(b) end
+	end
+	local now = GetTime()
+	if c.map == map and c.x then
+		if wy and wx and wy == c.wy and wx == c.wx then return map, c.x, c.y end
+		if not (wy and wx) and now == c.at then return map, c.x, c.y end
+	end
 	local pos = ME.Try(C_Map.GetPlayerMapPosition, map, "player")
-	if not pos or not pos.GetXY then return nil end
+	if not pos or not pos.GetXY then c.map = nil return nil end
 	local x, y = pos:GetXY()
 	x, y = ME.Plain(x), ME.Plain(y)
-	if not x or not y or (x == 0 and y == 0) then return nil end
+	if not x or not y or (x == 0 and y == 0) then c.map = nil return nil end
+	c.map, c.x, c.y, c.wy, c.wx, c.at = map, x, y, wy, wx, now
 	return map, x, y
 end
 HerbMap.Here = here
@@ -304,25 +322,61 @@ end
 -- show (a few times a second); this only moves the ones shown, from the map
 -- position each keeps (p.mmMap, p.mmX, p.mmY), and only when you have moved,
 -- turned or zoomed. Without it they jumped along in steps while you ran.
+-- Kept cheap: nothing at all runs while no pin is shown, movement is noticed
+-- with UnitPosition (no garbage), and the map position (which makes a new
+-- table each time it is read) is only read after you moved.
 local followed, last = {}, {}
+local rotateCVar, rotateAt = false, -10
 function HerbMap.FollowPins(list)
 	for _, l in ipairs(followed) do if l == list then return end end
 	followed[#followed + 1] = list
 end
+local function anyShown()
+	for i = 1, #followed do
+		local list = followed[i]
+		for j = 1, #list do if list[j].mmMap and list[j]:IsShown() then return true end end
+	end
+	return false
+end
+local unitPos = G("UnitPosition")
 function HerbMap.FollowTick()
+	if not anyShown() then last.map = nil return end
+	local now = GetTime()
+	if last.map and now - (last.at or 0) < 0.03 then return end -- about 30 times a second is smooth
 	local mm = G("Minimap")
 	if type(mm) ~= "table" or not mm:IsVisible() then return end
+	-- What the view depends on, read without making garbage.
+	if now - rotateAt > 1 then
+		rotateAt = now
+		local get = (G("C_CVar") and C_CVar.GetCVar) or G("GetCVar")
+		rotateCVar = get and ME.Try(get, "rotateMinimap") == "1" or false
+	end
+	local facing = rotateCVar and G("GetPlayerFacing") and ME.Plain(GetPlayerFacing()) or nil
+	local zoom = mm.GetZoom and ME.Plain(mm:GetZoom()) or 0
+	local half = (mm:GetWidth() or 140) / 2
+	local wy, wx
+	if unitPos then
+		local ok, a, b = pcall(unitPos, "player")
+		if ok then wy, wx = ME.Plain(a), ME.Plain(b) end
+	end
+	if wy and wx then
+		if wy == last.wy and wx == last.wx and facing == last.f and zoom == last.z and half == last.h and last.map then return end
+	elseif now - (last.at or 0) < 0.1 then
+		return -- no world position here: ten times a second is enough
+	end
+	last.wy, last.wx, last.f, last.z, last.h, last.at = wy, wx, facing, zoom, half, now
 	local map, px, py = here()
 	if not map then return end
-	local radius, half, facing = HerbMap.MinimapView(mm)
-	if map == last.map and px == last.x and py == last.y and facing == last.f and radius == last.r and half == last.h then return end
-	last.map, last.x, last.y, last.f, last.r, last.h = map, px, py, facing, radius, half
+	last.map = map
+	local radius = MINIMAP_RADIUS[zoom] or MINIMAP_RADIUS[0]
 	local w, h = mapSize(map)
 	local cf, sf = 1, 0
 	if facing then cf, sf = math.cos(facing), math.sin(facing) end
 	local k, edge = half / radius, (radius * 0.92) ^ 2
-	for _, list in ipairs(followed) do
-		for _, p in ipairs(list) do
+	for i = 1, #followed do
+		local list = followed[i]
+		for j = 1, #list do
+			local p = list[j]
 			if p.mmMap == map and p:IsShown() then
 				local e, n = (p.mmX - px) * w, -(p.mmY - py) * h
 				if e * e + n * n < edge then
@@ -335,6 +389,8 @@ function HerbMap.FollowTick()
 		end
 	end
 end
+-- The refresh tickers moved the pins themselves: let the next frame redo it.
+function HerbMap.FollowReset() last.map = nil end
 
 function HerbMap:RefreshMinimap()
 	for _, p in ipairs(miniPins) do p:Hide() end

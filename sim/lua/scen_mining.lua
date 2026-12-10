@@ -298,10 +298,15 @@ add({ key = "trainers", name = "Herbalism and Mining trainers", group = "Gatheri
 		local _, _, _, x2, y2 = pin:GetPoint()
 		e.expect(x2 < x1 - 0.01 and math.abs(y2 - y1) < 1e-6, ("Walking east moves Krunn's pin west at once (%.2f -> %.2f)"):format(x1, x2))
 		P.mapX = (P.mapX or 0.52) + 0.0005
-		e.wait(0.05)
+		e.wait(0.2)
 		local _, _, _, x3 = pin:GetPoint()
 		e.expect(x3 < x2 - 0.01, ("...from the next frame on, between refreshes (%.2f -> %.2f)"):format(x2, x3))
 		P.mapX = oldX
+		-- Standing still: the map position (a new table each read) is not read again.
+		e.wait(0.5)
+		local reads = W.mapReads or 0
+		e.wait(3)
+		e.expect((W.mapReads or 0) == reads, ("Standing still for 3 s: %d map position reads (the answer is kept until you move)"):format((W.mapReads or 0) - reads))
 		-- World map pins (a stand-in world map).
 		local wm = CreateFrame("Frame", "WorldMapFrame", UIParent)
 		wm:SetSize(1000, 667)

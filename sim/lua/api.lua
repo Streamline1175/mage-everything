@@ -203,7 +203,15 @@ A.UnitXPMax = function(t) return t == "player" and W.xpMax() or 0 end
 A.UnitInParty = function(t) local u = U(t) return u ~= nil and (u == P and P.group or u.party) or false end
 A.UnitInRaid = function() return nil end
 A.UnitIsGroupLeader = function(t) return t == "player" end
-A.UnitPosition = function(t) local u = U(t) if not u then return nil end if u == P then return 0, 0, 0, 0 end return u.dist * math.cos(u.angle), u.dist * math.sin(u.angle), 0, 0 end
+-- The player's world position follows the map position (yards); others sit
+-- around the player, so distances between units are unchanged.
+A.UnitPosition = function(t)
+	local u = U(t)
+	if not u then return nil end
+	local oy, ox = -(P.mapY or 0.48) * 3000, -(P.mapX or 0.52) * 4000
+	if u == P then return oy, ox, 0, 0 end
+	return oy + u.dist * math.cos(u.angle), ox + u.dist * math.sin(u.angle), 0, 0
+end
 A.UnitDistanceSquared = function(t) local u = U(t) if not u then return nil, false end return u == P and 0 or u.dist * u.dist, true end
 A.UnitShouldDisplaySpellTargetName = function(t) local u = U(t) return u ~= nil and u.cast ~= nil end
 A.UnitSpellTargetName = function(t) local u = U(t) if u and u.cast then return P.name end end
@@ -942,7 +950,7 @@ A.GetTradePlayerItemLink = function() return nil end
 
 -- Maps.
 A["C_Map.GetBestMapForUnit"] = function() return W.zone.mapID or 1424 end
-A["C_Map.GetPlayerMapPosition"] = function() return CreateVector2D(P.mapX or 0.52, P.mapY or 0.48) end
+A["C_Map.GetPlayerMapPosition"] = function() W.mapReads = (W.mapReads or 0) + 1 return CreateVector2D(P.mapX or 0.52, P.mapY or 0.48) end
 -- Zone map art: the client's own tiles (sim/data/mapart.json, from UiMapArt*).
 A["C_Map.GetMapArtLayers"] = function(map)
 	local a = SIMMAPART and SIMMAPART[map]
@@ -1054,7 +1062,9 @@ local function cvarKey(n)
 end
 A["C_CVar.GetCVar"] = function(n) return W.cvars[cvarKey(n)] end
 A["C_CVar.GetCVarBool"] = function(n) return W.cvars[cvarKey(n)] == "1" end
-A["C_CVar.GetCVarDefault"] = function(n) return W.cvars[cvarKey(n)] end
+W.cvarDefaults = {}
+for k, v in pairs(W.cvars) do W.cvarDefaults[k] = v end
+A["C_CVar.GetCVarDefault"] = function(n) local k = cvarKey(n) local d = W.cvarDefaults[k] if d == nil then d = W.cvars[k] end return d end
 A["C_CVar.SetCVar"] = function(n, v)
 	n = cvarKey(n)
 	if P.combat and (n:find("^nameplate") or n == "SoftTargetEnemy") then UI.Violation("protected", "SetCVar(" .. n .. ") in combat (blocked)") return false end

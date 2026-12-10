@@ -417,6 +417,11 @@ add({ key = "econsoftpause", name = "Node icons pause where NPCs would be soft-t
 		Q:ApplyNodeIcons(true)
 		e.expect(C_CVar.GetCVar("softTargetInteract") == "3" and C_CVar.GetCVar("SoftTargetIconGameObject") == "1", "Out in the world with Herbalism: interact icons on")
 		e.expect(C_CVar.GetCVar("SoftTargetInteractArc") == "0", "...with your own arc while no route is followed (front only)")
+		-- Saved by an older version: no arc kept, and ours (all around) left set.
+		C_CVar.SetCVar("SoftTargetInteractArc", "2")
+		ME.db.qol.savedNodeCVars.SoftTargetInteractArc = nil
+		Q:ApplyNodeIcons(true)
+		e.expect(C_CVar.GetCVar("SoftTargetInteractArc") == "0", "A left-over all-around arc from an older version is put back to the game's default")
 		-- Landing at a flight master in town.
 		W.zone.resting = true
 		W.fire("PLAYER_UPDATE_RESTING")

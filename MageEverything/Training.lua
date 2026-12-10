@@ -89,8 +89,26 @@ end
 
 -- Spells or ranks the trainer would sell at the player's level that are not
 -- learned yet. Returns a list of { name, rank, level, isNew }.
+-- Missing() and Books() are asked for by the reminder row every second; the
+-- answer only changes when you learn a spell or level up, so it is kept
+-- until then (and for a minute at most).
+local memo = {}
+local function memoized(key, level, build)
+	local m = memo[key]
+	local now = GetTime()
+	if m and m.level == level and now - m.at < 60 and now >= m.at then return m.list end
+	local list = build(level)
+	memo[key] = { level = level, at = now, list = list }
+	return list
+end
+function Training.Forget() wipe(memo) end
+ME:Listen("SPELLS_UPDATED", function() wipe(memo) end)
+
 function Training:Missing()
 	local level = UnitLevel("player") or 1
+	return memoized("missing", level, Training.BuildMissing)
+end
+function Training.BuildMissing(level)
 	-- Only the first return (the English token): the second is the localised name.
 	local faction = UnitFactionGroup and ME.Plain((UnitFactionGroup("player"))) or nil
 	local list = {}
@@ -118,6 +136,9 @@ end
 -- this level but does not know: { name, book, where, level }.
 function Training:Books(level)
 	level = level or UnitLevel("player") or 1
+	return memoized(level, level, Training.BuildBooks)
+end
+function Training.BuildBooks(level)
 	local list = {}
 	for _, entry in ipairs(SPELLS) do
 		if entry.book and entry[2][1] <= level and knownRank(entry) == 0 then
@@ -162,6 +183,7 @@ end
 
 function Training:OnLogin()
 	ME:On("PLAYER_LEVEL_UP", function(level)
+		wipe(memo)
 		if not ME.db.reminders.trainer or type(level) ~= "number" then return end
 		-- The spellbook updates a moment after the level-up event.
 		C_Timer.After(1.5, function()

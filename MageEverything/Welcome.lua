@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.3"] = {
+		"Less memory churn and CPU: the smooth minimap pins from 1.42.1 read your map position every frame, and the game makes a new table for each read, so memory climbed fast and dropped in spikes. Now nothing runs while no pin of ours is on the minimap, moving pins update about 30 times a second, and your map position is read again only once you have moved (every part of the add-on that asks shares the answer). The trainer check behind the reminder row is kept until you learn a spell or level up instead of being worked out every second.",
+		"Fixed: the all-around interact range could stay on after a route (or from an older version), so NPCs behind you were still picked as soft targets. It is put back to your own setting, or the game's default when an older version did not save yours.",
+	},
 	["1.42.2"] = {
 		"Fixed: NPCs near you were picked as a hidden \"soft\" target (not on the target frame, not cleared by Escape, dropped once you walk away), so a friendly spell like Arcane Intellect could go to them. The herb and ore icons option turns on the game's Interact Key system, which marks the nearest NPC as well as herbs and ore, and its all-around range made it pick NPCs behind you too. Now it is only on while you are out gathering: in rest areas (towns, inns, flight masters), instances, on flights and without Herbalism or Mining your own game settings are back, and the all-around range is used only while you follow a route. An option keeps it on everywhere if you prefer; /mage diag says when it is paused and why.",
 	},

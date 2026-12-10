@@ -325,7 +325,18 @@ local function arcWanted()
 	return ME.db.routes.liveNodes ~= false and ME.Routes and ME.Routes.Following and ME.Routes:Following() and true or false
 end
 
+-- Your own values, saved when the option was first turned on. Older
+-- versions saved fewer settings: what is missing comes back as the game's
+-- default (the current value may be ours from a past session).
+local function fillSaved(db)
+	local def = (C_CVar and C_CVar.GetCVarDefault) or G("GetCVarDefault")
+	for _, name in ipairs(NODE_CVARS) do
+		if db.savedNodeCVars[name] == nil and def then db.savedNodeCVars[name] = ME.Try(def, name) end
+	end
+end
+
 local function restoreSaved(db)
+	fillSaved(db)
 	for name, value in pairs(db.savedNodeCVars) do
 		if value ~= nil then setOurs(name, value) end
 	end
@@ -374,11 +385,14 @@ function QoL:ApplyNodeIcons(force)
 		if live and not applied.arc then
 			setOurs("SoftTargetInteractArc", 2)
 			applied.arc = true
-		elseif not live and applied.arc then
+		elseif not live and (applied.arc or not applied.arcChecked) then
+			-- Also once per session: our all-around arc may be left from before.
+			fillSaved(db)
 			local was = db.savedNodeCVars.SoftTargetInteractArc
-			if was ~= nil then setOurs("SoftTargetInteractArc", was) end
+			if was ~= nil and tostring(getCVar("SoftTargetInteractArc")) ~= tostring(was) then setOurs("SoftTargetInteractArc", was) end
 			applied.arc = nil
 		end
+		applied.arcChecked = true
 	elseif db.savedNodeCVars then
 		restoreSaved(db)
 		db.savedNodeCVars = nil
