@@ -650,8 +650,7 @@ function Dungeon:Thirsty()
 	local out = {}
 	local l = ledger()
 	if not ME.Bool(IsInGroup()) then return out end
-	for i = 1, 4 do
-		local unit = "party" .. i
+	for _, unit in ipairs(ME.GroupUnits()) do
 		if ME.Bool(UnitExists(unit)) and ME.Plain(ME.Try(UnitPowerType, unit)) == 0 then
 			local name = ME.Plain((UnitName(unit)))
 			if name and not l.given[name] then out[#out + 1] = name end
@@ -679,9 +678,9 @@ function Dungeon:Shares(run)
 		if key == YOU then class = select(2, UnitClass("player")) end
 		if not class then
 			-- Not rolled on anything yet: find them in the party by name.
-			for i = 1, 4 do
-				local n = ME.Plain(G("GetUnitName") and GetUnitName("party" .. i, true) or UnitName("party" .. i))
-				if n and keyOf(n) == key then class = ME.Plain(select(2, UnitClass("party" .. i))) break end
+			for _, unit in ipairs(ME.GroupUnits()) do
+				local n = ME.Plain(G("GetUnitName") and GetUnitName(unit, true) or UnitName(unit))
+				if n and keyOf(n) == key then class = ME.Plain(select(2, UnitClass(unit))) break end
 			end
 			m.class = class
 		end

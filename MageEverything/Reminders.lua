@@ -98,8 +98,7 @@ end
 -- values can be hidden, and then nobody counts as low).
 local function partyLowOnMana()
 	if not ME.Bool(IsInGroup and IsInGroup()) then return nil end
-	for i = 1, 4 do
-		local unit = "party" .. i
+	for _, unit in ipairs(ME.GroupUnits()) do
 		if ME.Bool(UnitExists(unit)) and not ME.Bool(UnitIsDeadOrGhost(unit)) and ME.Plain((UnitPowerType(unit))) == 0 then
 			local cur, max = ME.Plain(UnitPower(unit, 0)), ME.Plain(UnitPowerMax(unit, 0))
 			if type(cur) == "number" and type(max) == "number" and max > 0 and cur / max < 0.3 then

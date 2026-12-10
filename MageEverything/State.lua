@@ -476,6 +476,23 @@ function ME.TargetIsCaster()
 	return pType == 0 or token == "MANA"
 end
 
+-- Unit tokens of everyone else in your group: raid1..raid40 in a raid
+-- (yourself left out), party1..party4 in a party, none alone.
+function ME.GroupUnits()
+	local out = {}
+	if not (IsInGroup and Bool(IsInGroup())) then return out end
+	if IsInRaid and Bool(IsInRaid()) then
+		local n = Plain(GetNumGroupMembers and GetNumGroupMembers()) or 40
+		for i = 1, math.min(40, n) do
+			local unit = "raid" .. i
+			if not Bool(UnitIsUnit(unit, "player")) then out[#out + 1] = unit end
+		end
+	else
+		for i = 1, 4 do out[#out + 1] = "party" .. i end
+	end
+	return out
+end
+
 local HEALERS = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
 -- A healing class in the group (Amplify Magic boosts their heals on you).
 function ME.HealerInGroup()

@@ -16,7 +16,6 @@ local FX = ME.FX
 local function db() return ME.db.group end
 local function G(name) return rawget(_G, name) end
 
-local PARTY = { "party1", "party2", "party3", "party4" }
 
 ---------------------------------------------------------------------------
 -- Reading party auras (out of combat; hidden values count as "unknown")
@@ -56,21 +55,33 @@ function Group:Reminders(list)
 	local intKey = d.intellect and ME.FirstKnown("ArcaneIntellect")
 	local ai, ab = spellName("ArcaneIntellect"), spellName("ArcaneBrilliance") or "Arcane Brilliance"
 	local canDecurse = d.curse and ME.Known("RemoveCurse")
-	for _, unit in ipairs(PARTY) do
+	-- In a raid everyone is checked, but only a few buttons show at once
+	-- (curses first); the next ones appear as you go.
+	local curses, intellect = {}, {}
+	for _, unit in ipairs(ME.GroupUnits()) do
 		if reachable(unit) then
 			if canDecurse and hasAura(unit, "HARMFUL", function(_, dispel) return dispel == "Curse" end) then
-				list[#list + 1] = { key = "RemoveCurse", label = shortName(unit), unit = unit,
+				curses[#curses + 1] = { key = "RemoveCurse", label = shortName(unit), unit = unit,
 					tip = { ("%s is cursed."):format(ME.Plain((UnitName(unit))) or unit), "Click to cast Remove Curse on them." } }
 			end
 			-- Intellect only helps mana users, unless "everyone" is ticked.
 			local wants = d.intellectAll or ME.Plain(ME.Try(UnitPowerType, unit)) == 0
 			if intKey and ai and wants and hasAura(unit, "HELPFUL", function(name) return name == ai or name == ab end) == false then
-				list[#list + 1] = { key = intKey, label = shortName(unit), unit = unit,
+				intellect[#intellect + 1] = { key = intKey, label = shortName(unit), unit = unit,
 					tip = { ("%s has no Arcane Intellect."):format(ME.Plain((UnitName(unit))) or unit), "Click to cast it on them." } }
 			end
 		end
 	end
+	local room = Group.MAX_BUTTONS
+	for _, set in ipairs({ curses, intellect }) do
+		for _, entry in ipairs(set) do
+			if room <= 0 then return end
+			list[#list + 1] = entry
+			room = room - 1
+		end
+	end
 end
+Group.MAX_BUTTONS = 6
 
 ---------------------------------------------------------------------------
 -- Decurse bar

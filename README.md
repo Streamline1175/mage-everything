@@ -170,7 +170,8 @@ WoW Forever runs on the modern client, which restricts combat addons. This shape
 ## Status
 
 Spell IDs, ranks, cooldowns, durations, proc buffs, teleports and conjured items were checked
-against the datamined tables for Forever build 1.60.1.70938 (wago.tools) and Wowhead's Forever
+against the datamined tables for Forever build 1.60.1.70938 (wago.tools; re-checked unchanged in
+build 1.60.1.71346 of 9 December 2026) and Wowhead's Forever
 tooltips. The API usage was checked against Blizzard's published UI source for the same build.
 The priority lists follow the confirmed spell mechanics; guide advice (Icy Veins, Wowhead guides)
 could only be read as search snippets because those pages block automated access.

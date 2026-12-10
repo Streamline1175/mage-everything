@@ -317,7 +317,12 @@ build[5] = function(out)
 		out[#out + 1] = { " " }
 		out[#out + 1] = { "Mage services", "", 1, 0.82, 0 }
 		if #givenTo > 0 then out[#out + 1] = { "  Water and food handed out: " .. table.concat(givenTo, ", "), "", icon = ICON.water } end
-		if #thirsty > 0 then out[#out + 1] = { "  Mana users with nothing from you yet: " .. table.concat(thirsty, ", "), "", 1, 0.7, 0.3 } end
+		if #thirsty > 0 then
+			local shown = {}
+			for i = 1, math.min(8, #thirsty) do shown[i] = thirsty[i] end
+			local more = #thirsty > 8 and (" and %d more"):format(#thirsty - 8) or ""
+			out[#out + 1] = { "  Mana users with nothing from you yet: " .. table.concat(shown, ", ") .. more, "", 1, 0.7, 0.3 }
+		end
 		if sv.portals > 0 then out[#out + 1] = { "  Portals cast", tostring(sv.portals) } end
 		if sv.tips > 0 then out[#out + 1] = { "  Tips received", money(sv.tips) } end
 	end

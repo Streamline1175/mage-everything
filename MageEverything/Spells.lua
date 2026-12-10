@@ -9,7 +9,8 @@ local _, ME = ...
 local Spells = ME:NewModule("Spells")
 
 -- key = { English name, candidate IDs (rank 1 / known variants) }
--- IDs checked against the datamined tables for Forever build 1.60.1.70938.
+-- IDs checked against the datamined tables for Forever build 1.60.1.70938,
+-- and re-checked unchanged in build 1.60.1.71346 (9 December 2026).
 local DEFS = {
 	-- Nukes
 	Fireball        = { "Fireball", 133 },

@@ -300,6 +300,42 @@ function HerbMap:RefreshWorld()
 	end
 end
 
+-- Minimap pins follow you every frame. The refresh tickers pick which pins
+-- show (a few times a second); this only moves the ones shown, from the map
+-- position each keeps (p.mmMap, p.mmX, p.mmY), and only when you have moved,
+-- turned or zoomed. Without it they jumped along in steps while you ran.
+local followed, last = {}, {}
+function HerbMap.FollowPins(list)
+	for _, l in ipairs(followed) do if l == list then return end end
+	followed[#followed + 1] = list
+end
+function HerbMap.FollowTick()
+	local mm = G("Minimap")
+	if type(mm) ~= "table" or not mm:IsVisible() then return end
+	local map, px, py = here()
+	if not map then return end
+	local radius, half, facing = HerbMap.MinimapView(mm)
+	if map == last.map and px == last.x and py == last.y and facing == last.f and radius == last.r and half == last.h then return end
+	last.map, last.x, last.y, last.f, last.r, last.h = map, px, py, facing, radius, half
+	local w, h = mapSize(map)
+	local cf, sf = 1, 0
+	if facing then cf, sf = math.cos(facing), math.sin(facing) end
+	local k, edge = half / radius, (radius * 0.92) ^ 2
+	for _, list in ipairs(followed) do
+		for _, p in ipairs(list) do
+			if p.mmMap == map and p:IsShown() then
+				local e, n = (p.mmX - px) * w, -(p.mmY - py) * h
+				if e * e + n * n < edge then
+					p:ClearAllPoints()
+					p:SetPoint("CENTER", mm, "CENTER", (e * cf + n * sf) * k, (-e * sf + n * cf) * k)
+				else
+					p:Hide()
+				end
+			end
+		end
+	end
+end
+
 function HerbMap:RefreshMinimap()
 	for _, p in ipairs(miniPins) do p:Hide() end
 	local mm = G("Minimap")
@@ -331,6 +367,7 @@ function HerbMap:RefreshMinimap()
 				miniPins[shown] = p
 			end
 			dress(p, n)
+			p.mmMap, p.mmX, p.mmY = map, n.x, n.y
 			p:ClearAllPoints()
 			p:SetPoint("CENTER", mm, "CENTER", sx / radius * half, sy / radius * half)
 			p:Show()
@@ -423,6 +460,9 @@ function HerbMap:OnLogin()
 		end)
 	end
 	C_Timer.NewTicker(0.25, function() ME.Call("herb minimap", HerbMap.RefreshMinimap, HerbMap) end)
+	HerbMap.FollowPins(miniPins)
+	local follower = CreateFrame("Frame")
+	follower:SetScript("OnUpdate", function() ME.Call("minimap pins", HerbMap.FollowTick) end)
 	C_Timer.After(15, function() HerbMap:LoadGatherMateData() end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function() HerbMap.cache = nil end)
 	ME:On("SKILL_LINES_CHANGED", function() HerbMap.cache = nil end)

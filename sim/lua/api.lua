@@ -917,8 +917,8 @@ A.GetInstanceInfo = function()
 	return i.name or W.zone.name, i.type, 1, "Normal", 5, 0, false, i.id or 36, 5
 end
 A.IsInGroup = function() return P.group or false end
-A.IsInRaid = function() return false end
-A.GetNumGroupMembers = function() return P.group and (1 + #(P.party or {})) or 0 end
+A.IsInRaid = function() return P.raid and true or false end
+A.GetNumGroupMembers = function() return P.group and (P.raid and P.raidSize or (1 + #(P.party or {}))) or 0 end
 A.GetNumSubgroupMembers = function() return P.group and #(P.party or {}) or 0 end
 A.IsPartyLFG = function() return false end
 A["C_PartyInfo.IsPartyFull"] = function() return false end

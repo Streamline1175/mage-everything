@@ -245,3 +245,58 @@ add({ key = "prepevocate", name = "Evocation instead of drinking", group = "Prep
 		e.wait(1.5)
 		e.expect(not reminders().Evocate, "Evocation on cooldown: no Evocate")
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "raidgroup", name = "Raid group: buffs, curses and water for everyone", group = "Prep",
+	desc = "In a raid the group checks look at all 40 raid slots, not only your own subgroup: a cursed member in another group gets a Remove Curse button, missing Arcane Intellect is found on anyone, the reminder row shows at most six group buttons at once (curses first), and the list of mana users with no water from you covers the whole raid (shortened in the loot window).",
+	zone = TARREN,
+	player = { level = 40 },
+	script = function(e)
+		local ME = SIMAPI.ns
+		e.wait(1)
+		P.group, P.raid, P.raidSize = true, true, 14
+		W.setToken("raid1", P.guid)
+		local CLASSES = { "PRIEST", "WARRIOR", "DRUID", "MAGE", "ROGUE", "WARLOCK", "PALADIN", "SHAMAN", "PRIEST", "HUNTER", "MAGE", "WARRIOR", "PRIEST" }
+		local mana, members = 0, {}
+		for i, class in ipairs(CLASSES) do
+			local usesMana = class ~= "WARRIOR" and class ~= "ROGUE"
+			if usesMana then mana = mana + 1 end
+			local u = W.addUnit({ name = "Raider" .. string.char(64 + i), hostile = false, isPlayer = true, class = class, level = 40,
+				dist = 10, angle = i * 0.4, kind = "player", reaction = 5, mana = usesMana and 1500 or 0 })
+			W.setToken("raid" .. (i + 1), u.guid)
+			if i <= 4 then W.setToken("party" .. i, u.guid) end
+			members[i] = u
+		end
+		-- RaiderK (raid12, another subgroup) carries a curse.
+		local k = members[11]
+		k.auras[#k.auras + 1] = { id = 9001, name = "Curse of Tongues", spellId = 1714, harmful = true, dispelName = "Curse", duration = 30, start = GetTime(), icon = 136140 }
+		W.fire("GROUP_ROSTER_UPDATE")
+		e.wait(2)
+		local units = ME.GroupUnits()
+		e.expect(#units == 13, ("Group units cover the whole raid without you: %d of 13"):format(#units))
+		local list = {}
+		ME.Group:Reminders(list)
+		e.expect(#list == ME.Group.MAX_BUTTONS, ("At most %d group buttons at once (%d)"):format(ME.Group.MAX_BUTTONS, #list))
+		-- With hidden values the curse's type is a secret: nobody counts as cursed.
+		local hidden = W.mode.secrets == "strict"
+		if hidden then
+			e.expect(list[1] and list[1].key ~= "RemoveCurse", "Hidden debuff types: no Remove Curse guesses")
+		else
+			e.expect(list[1] and list[1].key == "RemoveCurse" and list[1].label == "RaiderK", "The cursed raider in another subgroup comes first: " .. tostring(list[1] and list[1].label))
+		end
+		local outside = false
+		for _, x in ipairs(list) do if x.unit and x.unit:match("^raid") then outside = true end end
+		e.expect(outside, "Buttons target raid units, not only party1-4")
+		local thirsty = ME.Dungeon:Thirsty()
+		e.expect(#thirsty == mana, ("Mana users with no water from you: the whole raid (%d of %d)"):format(#thirsty, mana))
+		local has = false
+		for _, n in ipairs(thirsty) do if n == "RaiderM" then has = true end end
+		e.expect(has, "...including RaiderM in another subgroup")
+		local r = reminders()
+		e.expect(hidden or r["RaiderK"] ~= nil, "The reminder row shows RaiderK's Remove Curse button")
+		-- Back to a five-player party: only party1-4.
+		P.raid = nil
+		e.expect(#ME.GroupUnits() == 4, "In a party: party1-4 only")
+		P.group = nil
+	end,
+})

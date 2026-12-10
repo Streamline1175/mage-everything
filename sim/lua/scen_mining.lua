@@ -286,6 +286,22 @@ add({ key = "trainers", name = "Herbalism and Mining trainers", group = "Gatheri
 			if c:IsShown() and c.e and c.e.t[2] == "Krunn" then mm = mm + 1 end
 		end
 		e.expect(mm == 1, "Krunn shows on the minimap")
+		-- The pin follows you every frame, not only on the twice-a-second refresh.
+		local pin
+		for _, c in ipairs({ Minimap:GetChildren() }) do
+			if c:IsShown() and c.e and c.e.t[2] == "Krunn" then pin = c end
+		end
+		local _, _, _, x1, y1 = pin:GetPoint()
+		local oldX = P.mapX
+		P.mapX = (P.mapX or 0.52) + 0.0005
+		ME.HerbMap.FollowTick()
+		local _, _, _, x2, y2 = pin:GetPoint()
+		e.expect(x2 < x1 - 0.01 and math.abs(y2 - y1) < 1e-6, ("Walking east moves Krunn's pin west at once (%.2f -> %.2f)"):format(x1, x2))
+		P.mapX = (P.mapX or 0.52) + 0.0005
+		e.wait(0.05)
+		local _, _, _, x3 = pin:GetPoint()
+		e.expect(x3 < x2 - 0.01, ("...from the next frame on, between refreshes (%.2f -> %.2f)"):format(x2, x3))
+		P.mapX = oldX
 		-- World map pins (a stand-in world map).
 		local wm = CreateFrame("Frame", "WorldMapFrame", UIParent)
 		wm:SetSize(1000, 667)

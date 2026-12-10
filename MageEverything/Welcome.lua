@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.1"] = {
+		"Raids: in a raid group the Arcane Intellect and Remove Curse buttons now check all 40 raid members instead of only your own subgroup (curses first, at most six buttons at a time), as do the low-mana water check and the list of mana users with no water from you yet (shortened to eight names in the loot window). Raid runs are tracked like dungeon runs.",
+		"Minimap pins no longer stutter while you move: trainer, herb and vein pins now follow you every frame (they used to jump along twice or four times a second), turning with a rotating minimap too.",
+		"Checked against the 9 December client (build 1.60.1.71346): the spells, talents, conjured items, herbs, ore and nodes the add-on uses are unchanged, and the interface number is still 16001.",
+	},
 	["1.42.0"] = {
 		"Auction tab in the loot window (/mage auction): everything the Bags tab marks Auction, merged per item, with the price to post at (your own price, a fresh scan, else 1c under the cheapest listing unless that is far under market), TSM's sale rate and sales a day, the deposit (exact at the auction house), the 5% cut and the expected net and profit over a vendor. Items that sell too rarely to be worth the deposits are listed apart. Listing length (2, 8 or 24 h) and how many times you relist (3, 5, 10 or until sold, then the rest goes to a vendor) are buttons.",
 		"Auction charts (Charts on the Auction tab, click any row, or /mage auction charts): where the money goes, demand against profit, and sell-through for the whole pile; per item a price ladder of every source, expected net if it sells less often with the break-even rate, a price history (a point a day from now on) and full stats for nerds.",

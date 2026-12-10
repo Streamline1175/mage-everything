@@ -415,6 +415,7 @@ function Trainers:RefreshMinimap()
 				local top, known = Trainers.Rank(t)
 				local _, _, mine = standing(t[8])
 				dress(p, { t = t, kind = t[8], top = top, known = known, more = mine and top > mine, yards = d, zone = zoneName(map) })
+				p.mmMap, p.mmX, p.mmY = map, t[6], t[7]
 				p:ClearAllPoints()
 				p:SetPoint("CENTER", mm, "CENTER", sx / radius * half, sy / radius * half)
 				p:Show()
@@ -605,6 +606,7 @@ function Trainers:OnLogin()
 		end)
 	end
 	C_Timer.NewTicker(0.5, function() ME.Call("trainer minimap", Trainers.RefreshMinimap, Trainers) end)
+	ME.HerbMap.FollowPins(miniPins) -- moved every frame with the herb pins
 	ME:On("TRAINER_SHOW", function() ME.Call("trainer seen", Trainers.OnTrainerShow, Trainers) end)
 	ME:Listen("PROFESSIONS_CHANGED", function() Trainers:Refresh() end)
 	local function skill() C_Timer.After(0.5, function() ME.Call("trainer cap", Trainers.CheckCapped, Trainers) Trainers:Refresh() end) end
