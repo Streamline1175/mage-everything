@@ -88,15 +88,18 @@ local function setExternal(f, m)
 	if math.abs(cur - want) > 0.01 then pcall(f.SetAlpha, f, want) end
 end
 
+-- Reused every update (four times a second); read straight away.
+local frameList, listedSet, NONE = {}, {}, {}
 local function externalFrames()
-	local list = {}
+	local list = frameList
+	for i = #list, 1, -1 do list[i] = nil end
 	if db().focusTracker ~= false then
 		for _, name in ipairs(Focus.TRACKERS) do
 			local f = G(name)
 			if type(f) == "table" and f.SetAlpha then list[#list + 1] = f end
 		end
 	end
-	for _, name in ipairs(db().focusExtra or {}) do
+	for _, name in ipairs(db().focusExtra or NONE) do
 		local f = G(name)
 		if type(f) == "table" and f.SetAlpha then list[#list + 1] = f end
 	end
@@ -108,18 +111,18 @@ function Focus:Update()
 	local active = self:Active()
 	local a = math.max(0, math.min(1, tonumber(db().focusAlpha) or 0.25))
 	local hover = db().focusHover ~= false and G("MouseIsOver")
+	local listed = listedSet
+	for f in pairs(listed) do listed[f] = nil end
 	for _, f in ipairs(externalFrames()) do
+		listed[f] = true
 		local m = 1
 		if active and not (hover and ME.Try(MouseIsOver, f)) then m = a end
 		setExternal(f, m)
 	end
 	-- One taken off the list, or the tracker option turned off: back to normal.
-	local own = {}
-	for _, key in ipairs(Focus.FADE) do local f = ME.movableByKey[key] if f then own[f] = true end end
+	for _, key in ipairs(Focus.FADE) do local f = ME.movableByKey[key] if f then listed[f] = true end end
 	for f in pairs(ext) do
-		local listed = own[f] or false
-		for _, g in ipairs(externalFrames()) do if g == f then listed = true break end end
-		if not listed then setExternal(f, 1) end
+		if not listed[f] then setExternal(f, 1) end
 	end
 	local locked = G("InCombatLockdown") and InCombatLockdown()
 	for _, key in ipairs(Focus.FADE) do

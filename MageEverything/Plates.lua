@@ -895,6 +895,14 @@ end
 
 -- Bar colour by the colour mode. L.unit (real plates) or L.health (samples)
 -- feeds the gradient.
+-- Named functions for pcall: an inline function() is a new closure per call.
+local function curveBarColor(o, unit)
+	o.health:SetStatusBarColor(UnitHealthPercent(unit, true, gradientCurve):GetRGB())
+end
+local function curveNameColor(o, unit)
+	o.name:SetTextColor(UnitHealthPercent(unit, true, gradientCurve):GetRGB())
+end
+
 local function paintColor(o, L)
 	local d = db()
 	local st = o.st or Plates.Style()
@@ -907,9 +915,7 @@ local function paintColor(o, L)
 		o.bg:SetColorTexture(r * 0.85, g * 0.85, b * 0.85, 0.95)
 	elseif mode == 2 and not why then
 		if L.unit then
-			if not (gradientCurve and pcall(function()
-				o.health:SetStatusBarColor(UnitHealthPercent(L.unit, true, gradientCurve):GetRGB())
-			end)) then
+			if not (gradientCurve and pcall(curveBarColor, o, L.unit)) then
 				o.health:SetStatusBarColor(r, g, b)
 			end
 		else
@@ -929,9 +935,7 @@ local function paintColor(o, L)
 	elseif nc == "spec" then local t = FX.Theme(); o.name:SetTextColor(t.r, t.g, t.b)
 	elseif nc == "health" then
 		if L.unit then
-			if not (gradientCurve and pcall(function()
-				o.name:SetTextColor(UnitHealthPercent(L.unit, true, gradientCurve):GetRGB())
-			end)) then o.name:SetTextColor(1, 1, 1) end
+			if not (gradientCurve and pcall(curveNameColor, o, L.unit)) then o.name:SetTextColor(1, 1, 1) end
 		else
 			o.name:SetTextColor(gradientRGB(L.health or 1))
 		end
@@ -949,7 +953,12 @@ local function paintLook(o, L)
 	paintColor(o, L)
 	local onYou = L.threat ~= nil and L.threat >= 2
 	if o.st.sheen then
-		o.sheen:SetGradient("VERTICAL", CreateColor(t.r, t.g, t.b, 0), CreateColor(t.r, t.g, t.b, L.target and 0.35 or 0.18))
+		-- CreateColor makes two tables, so only when the colour changes.
+		local a = L.target and 0.35 or 0.18
+		if o.sheenR ~= t.r or o.sheenG ~= t.g or o.sheenB ~= t.b or o.sheenA ~= a or o.sheenSt ~= o.st then
+			o.sheenR, o.sheenG, o.sheenB, o.sheenA, o.sheenSt = t.r, t.g, t.b, a, o.st
+			o.sheen:SetGradient("VERTICAL", CreateColor(t.r, t.g, t.b, 0), CreateColor(t.r, t.g, t.b, a))
+		end
 	end
 	o.neon:SetVertexColor(t.r, t.g, t.b, L.target and 0.55 or 0.3)
 	-- Ring colour: aggro red, target in spec colour, focus purple, else style.
@@ -1054,17 +1063,26 @@ function Plates.UpdateKick(o)
 end
 
 -- Interruptible or not: colour, shield. notInt may be hidden from addons.
+-- Colour objects for the hidden-flag path, made once per colour (this
+-- runs several times a second for every casting plate).
+local castGrey
+local function hiddenInterruptible(c, ni, r, g, b)
+	castGrey = castGrey or CreateColor(0.55, 0.55, 0.55, 1)
+	if not c.colObj or c.colR ~= r or c.colG ~= g or c.colB ~= b then
+		c.colObj, c.colR, c.colG, c.colB = CreateColor(r, g, b, 1), r, g, b
+	end
+	local col = C_CurveUtil.EvaluateColorFromBoolean(ni, castGrey, c.colObj)
+	c.bar:SetStatusBarColor(col:GetRGBA())
+	c.shield:SetAlphaFromBoolean(ni, 1, 0)
+end
+
 local function paintInterruptible(o, channel)
 	local c = o.cast
 	local r, g, b = castColor(channel)
 	local ni = c.notInt
 	local ok = false
 	if ME.issecret(ni) and C_CurveUtil and C_CurveUtil.EvaluateColorFromBoolean then
-		ok = pcall(function()
-			local col = C_CurveUtil.EvaluateColorFromBoolean(ni, CreateColor(0.55, 0.55, 0.55, 1), CreateColor(r, g, b, 1))
-			c.bar:SetStatusBarColor(col:GetRGBA())
-			c.shield:SetAlphaFromBoolean(ni, 1, 0)
-		end)
+		ok = pcall(hiddenInterruptible, c, ni, r, g, b)
 	end
 	if not ok then
 		local blocked = ME.Bool(ni)
@@ -1089,14 +1107,24 @@ end
 -- shortest-range spell you can cast at that distance. lo nil hides it.
 local function paintRange(o, lo, hi, key, exact, estimate)
 	if lo == nil then
-		o.range:SetText("")
-		o.rangeIcon:SetAlpha(0)
+		if o.rLo ~= false then
+			o.rLo = false
+			o.range:SetText("")
+			o.rangeIcon:SetAlpha(0)
+		end
 		o.rangeKey = false
 		return
 	end
-	local text, r, g, b = ME.Range:Format(lo, hi, exact, estimate)
-	o.range:SetText(text)
-	o.range:SetTextColor(r, g, b)
+	-- Text and colour only when what they show changed.
+	local ex = exact and math.floor(exact + 0.5) or nil
+	local es = (not exact and estimate) and math.floor(estimate + 0.5) or nil
+	local gen = ME.Range.gen
+	if o.rLo ~= lo or o.rHi ~= hi or o.rEx ~= ex or o.rEs ~= es or o.rGen ~= gen then
+		o.rLo, o.rHi, o.rEx, o.rEs, o.rGen = lo, hi, ex, es, gen
+		local text, r, g, b = ME.Range:Format(lo, hi, exact, estimate)
+		o.range:SetText(text)
+		o.range:SetTextColor(r, g, b)
+	end
 	if key ~= o.rangeKey then
 		o.rangeKey = key or false
 		if key then o.rangeIcon:SetTexture(ME.SpellIcon(key)) end
@@ -1123,23 +1151,34 @@ local function trailTo(o, v)
 	end)
 end
 
+-- The pieces of setHealth / setAbsorb that may error, as named functions:
+-- an inline function() would be new closures on every health event.
+local function healthBar(o, unit, d)
+	local v = UnitHealthPercent(unit, true, zeroToOne)
+	barValue(o.health, v, d.smooth)
+	if d.trail then trailTo(o, v) else o.trail:SetValue(0) end
+end
+local function healthText(o, unit, d)
+	local missing = 0
+	if d.healthMode == 5 and G("UnitHealthMissing") then missing = UnitHealthMissing(unit) end
+	setHealthText(o, UnitHealth(unit), UnitHealthMax(unit), UnitHealthPercent(unit, true, toHundred), missing)
+end
+local function healthPct(o, unit)
+	o.pct:SetFormattedText("%d%%", UnitHealthPercent(unit, true, toHundred))
+end
+local function finishAlpha(o, unit)
+	o.finish:SetAlpha(UnitHealthPercent(unit, true, finishCurve))
+end
+
 local function setHealth(o, unit)
 	if not (UnitHealthPercent and zeroToOne) then return end
 	local d = db()
-	pcall(function()
-		local v = UnitHealthPercent(unit, true, zeroToOne)
-		barValue(o.health, v, d.smooth)
-		if d.trail then trailTo(o, v) else o.trail:SetValue(0) end
-	end)
-	if o.pct:IsShown() and not pcall(function()
-		local missing = 0
-		if db().healthMode == 5 and G("UnitHealthMissing") then missing = UnitHealthMissing(unit) end
-		setHealthText(o, UnitHealth(unit), UnitHealthMax(unit), UnitHealthPercent(unit, true, toHundred), missing)
-	end) then
-		pcall(function() o.pct:SetFormattedText("%d%%", UnitHealthPercent(unit, true, toHundred)) end)
+	pcall(healthBar, o, unit, d)
+	if o.pct:IsShown() and not pcall(healthText, o, unit, d) then
+		pcall(healthPct, o, unit)
 	end
 	if finishCurve and d.finish then
-		pcall(function() o.finish:SetAlpha(UnitHealthPercent(unit, true, finishCurve)) end)
+		pcall(finishAlpha, o, unit)
 	else
 		o.finish:SetAlpha(0)
 	end
@@ -1148,22 +1187,24 @@ local function setHealth(o, unit)
 end
 
 local healCalc
+local function absorbBar(o, unit)
+	if not healCalc then
+		healCalc = CreateUnitHealPredictionCalculator()
+		local mode = enum("UnitDamageAbsorbClampMode", "MaximumHealth", nil)
+		if mode ~= nil then healCalc:SetDamageAbsorbClampMode(mode) end
+	end
+	UnitGetDetailedHealPrediction(unit, "player", healCalc)
+	local amount = healCalc:GetDamageAbsorbs()
+	o.absorb:SetMinMaxValues(0, UnitHealthMax(unit))
+	o.absorb:SetValue(amount)
+end
+
 local function setAbsorb(o, unit)
 	if not db().absorbs or not (G("CreateUnitHealPredictionCalculator") and G("UnitGetDetailedHealPrediction")) then
 		o.absorb:Hide()
 		return
 	end
-	local ok = pcall(function()
-		if not healCalc then
-			healCalc = CreateUnitHealPredictionCalculator()
-			local mode = enum("UnitDamageAbsorbClampMode", "MaximumHealth", nil)
-			if mode ~= nil then healCalc:SetDamageAbsorbClampMode(mode) end
-		end
-		UnitGetDetailedHealPrediction(unit, "player", healCalc)
-		local amount = healCalc:GetDamageAbsorbs()
-		o.absorb:SetMinMaxValues(0, UnitHealthMax(unit))
-		o.absorb:SetValue(amount)
-	end)
+	local ok = pcall(absorbBar, o, unit)
 	o.absorb:SetShown(ok)
 end
 
@@ -1410,6 +1451,13 @@ end
 
 -- Cast timer text, a few times a second for plates that are casting; the
 -- target's distance at the same rate.
+local function castTimeText(o, dur)
+	o.cast.time:SetText(dur:FormatRemainingDuration(castFormatter))
+end
+local function castTimeNumber(o, dur)
+	o.cast.time:SetFormattedText("%.1f", dur:GetRemainingDuration())
+end
+
 local function castTimers()
 	for unit, o in pairs(overlays) do
 		if o.isTarget then setRange(o, unit) end
@@ -1418,8 +1466,8 @@ local function castTimers()
 	for _, o in pairs(overlays) do
 		local dur = o.casting and o.castDur
 		if dur then
-			if not (castFormatter and pcall(function() o.cast.time:SetText(dur:FormatRemainingDuration(castFormatter)) end)) then
-				if not pcall(function() o.cast.time:SetFormattedText("%.1f", dur:GetRemainingDuration()) end) then
+			if not (castFormatter and pcall(castTimeText, o, dur)) then
+				if not pcall(castTimeNumber, o, dur) then
 					o.cast.time:SetText("")
 				end
 			end
@@ -1428,8 +1476,9 @@ local function castTimers()
 end
 
 -- States the addon tracks itself (not readable from the game in combat).
+local parts = {} -- reused by setStates
 local function setStates(o, unit)
-	local parts = {}
+	for i = #parts, 1, -1 do parts[i] = nil end
 	if o.isTarget then
 		if ME.Proc("Frozen") then parts[#parts + 1] = "|cff7fd4ffFROZEN|r" end
 		local wc = ME.WintersChill()
@@ -1458,13 +1507,22 @@ local function setStates(o, unit)
 	end
 	o.frost:SetShown(o.isTarget and ME.Proc("Frozen"))
 	if o.frost:IsShown() then o.frost:SetAlpha(0.35) end
-	o.state:SetText(table.concat(parts, " "))
+	local text = #parts == 0 and "" or (#parts == 1 and parts[1]) or table.concat(parts, " ")
+	if o.stateText ~= text then
+		o.stateText = text
+		o.state:SetText(text)
+	end
 	-- Polymorph countdown on the sheep.
 	local left = ME.SheepRemaining()
 	if left > 0 and S.sheepUnit == unit then
-		o.sheep.time:SetText(("|cffe28cff%d|r"):format(math.ceil(left)))
+		local secs = math.ceil(left)
+		if o.sheepSecs ~= secs then
+			o.sheepSecs = secs
+			o.sheep.time:SetText(("|cffe28cff%d|r"):format(secs))
+		end
 		o.sheep:Show()
 	else
+		o.sheepSecs = nil
 		o.sheep:Hide()
 	end
 end
@@ -1544,6 +1602,8 @@ local function release(unit)
 	o.plate, o.unit, o.look = false, false, false
 	o.trailValue = false
 	o.rangeState = false
+	-- Forget what was last painted, so the next unit paints in full.
+	o.stateText, o.sheepSecs, o.rLo, o.sheenSt = nil, nil, nil, nil
 	pool[#pool + 1] = o
 end
 
@@ -1740,7 +1800,8 @@ local function fillSample(o, s, i)
 	o.finish:SetAlpha(s.finish and d.finish and 0.45 or 0)
 	o.frost:SetShown(s.states and s.states:find("FROZEN") and true or false)
 	o.frost:SetAlpha(0.35)
-	o.state:SetText(s.states or "")
+	o.stateText = s.states or ""
+	o.state:SetText(o.stateText)
 	if ME.QuestMarks then
 		if s.quest and ME.QuestMarks:Active() then
 			ME.QuestMarks:PaintSample(o, s.quest[1], s.quest[2])
@@ -1811,6 +1872,7 @@ local function fillSample(o, s, i)
 		end
 	end
 	if s.sheep then
+		o.sheepSecs = s.sheep
 		o.sheep.time:SetText(("|cffe28cff%d|r"):format(s.sheep))
 		o.sheep:Show()
 	else

@@ -420,3 +420,33 @@ add({ key = "fopts", name = "Options: suggestions without a target, sheep banner
 		e.expect(e.SC.broke.v >= 1 and e.SC.banners == 0, "Sheep broke with the timer off: no banner")
 		e.killAll()
 	end })
+
+add({ key = "fcache", name = "HUD: spell reads shared and kept briefly, never stale", group = "Fight",
+	desc = "The HUD, the cooldown bar and the reminders ask about the same spells many times a second, and each game answer is a new table. The answers are now shared and kept for a moment, so the game is asked far less often, yet a cooldown still shows the moment it starts and the moment it ends.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.a = SC.spawn("footman", { dist = 18, angle = 0 })
+	end,
+	script = function(e)
+		local a = e.SC.a
+		local M = ME()
+		e.target(a)
+		W.aggro(a)
+		a.rooted = true
+		e.wait(1)
+		local R = M.SpellReads
+		local c0, m0 = R.cooldown, R.cost
+		e.wait(3)
+		local cps, mps = (R.cooldown - c0) / 3, (R.cost - m0) / 3
+		e.expect(cps < 60, ("In a fight with the HUD up: %.0f cooldown reads a second"):format(cps))
+		e.expect(mps < 15, ("In a fight with the HUD up: %.0f mana-cost reads a second"):format(mps))
+		e.castWait("Fire Blast")
+		e.expect(M.OnCooldown("FireBlast"), "Fire Blast cast: on cooldown straight away")
+		e.expect(not M.Ready("FireBlast"), "Fire Blast cast: not suggested as ready")
+		local cd = M.SpellCooldown(M.Spell("FireBlast"))
+		local dur = cd and not M.issecret(cd.duration) and cd.duration or nil
+		local left = (dur and dur > 0) and (cd.startTime + dur - W.now) or 8
+		e.wait(left + 0.25)
+		e.expect(not M.OnCooldown("FireBlast"), ("Fire Blast ready again: shown within a quarter second (%.1f s cooldown)"):format(left))
+		e.killAll()
+	end })

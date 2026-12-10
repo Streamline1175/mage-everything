@@ -232,7 +232,17 @@ end
 -- Duration objects are the only cooldown input addons may use in combat.
 function FX.SetSpellCooldown(icon, spellID, ignoreGCD)
 	local cd = icon.cd
-	if not spellID then pcall(cd.Clear, cd) return end
+	if not spellID then
+		icon.cdSpell = nil
+		pcall(cd.Clear, cd)
+		return
+	end
+	-- The swipe runs on its own once set, so it only needs setting again
+	-- when the spell changes or the game reports a cooldown change.
+	local gen = ME.CooldownGen and ME.CooldownGen()
+	ignoreGCD = ignoreGCD and true or false
+	if gen and icon.cdSpell == spellID and icon.cdGen == gen and icon.cdGCD == ignoreGCD then return end
+	icon.cdSpell, icon.cdGen, icon.cdGCD = spellID, gen, ignoreGCD
 	if C_Spell.GetSpellCooldownDuration and cd.SetCooldownFromDurationObject then
 		local ok, d = pcall(C_Spell.GetSpellCooldownDuration, spellID, ignoreGCD and true or false)
 		if ok and d then
@@ -240,7 +250,9 @@ function FX.SetSpellCooldown(icon, spellID, ignoreGCD)
 		end
 	end
 	-- Fallback for when the numbers are readable (out of combat).
-	local ok, info = pcall(C_Spell.GetSpellCooldown, spellID)
+	local ok, info
+	if ME.SpellCooldown then ok, info = true, ME.SpellCooldown(spellID)
+	else ok, info = pcall(C_Spell.GetSpellCooldown, spellID) end
 	if ok and info and not ME.issecret(info.startTime) and not ME.issecret(info.duration) then
 		if info.duration and info.duration > 0 then
 			pcall(cd.SetCooldown, cd, info.startTime, info.duration)

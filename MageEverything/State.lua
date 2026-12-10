@@ -37,6 +37,12 @@ end
 
 local function now() return GetTime() end
 
+-- "nameplate1".."nameplate40", built once (joining them on every scan
+-- makes fresh strings for the collector).
+local PLATE_UNITS = {}
+for i = 1, 40 do PLATE_UNITS[i] = "nameplate" .. i end
+ME.PLATE_UNITS = PLATE_UNITS
+
 -- Long buffs you cast are also saved (real clock time), so they survive a
 -- /reload or logging out and back in.
 local PERSIST = { Dampen = true, Amplify = true, Armor = true, ChillArmor = true, Intellect = true }
@@ -152,6 +158,70 @@ local function stacksOf(aura)
 end
 
 ---------------------------------------------------------------------------
+-- Cached spell reads
+-- GetSpellCooldown, GetSpellPowerCost and GetSpellInfo build new tables on
+-- every call, and the HUD, cooldown bar, plates and reminders ask about the
+-- same spells many times a second. Each answer is kept for a moment and
+-- dropped early by the events that change it (a generation number per kind,
+-- so nothing is allocated to forget them).
+---------------------------------------------------------------------------
+-- Costs and cast times only change with auras, casts, ranks, gear and
+-- level, which all clear them below; the time limit is a safety net.
+local CD_TTL, COST_TTL = 0.2, 5
+local cdGen, costGen = 1, 1
+local cdAt, cdTill, cdData = {}, {}, {}
+local costAt, costTill, costData = {}, {}, {}
+local castAt, castTill, castData = {}, {}, {}
+local reads = { cooldown = 0, cost = 0, info = 0 }
+ME.SpellReads = reads
+
+-- C_Spell.GetSpellCooldown(id), shared by every caller. Do not change the
+-- returned table.
+function ME.SpellCooldown(id)
+	if not id then return nil end
+	local t = now()
+	if cdAt[id] == cdGen and t < cdTill[id] then return cdData[id] or nil end
+	reads.cooldown = reads.cooldown + 1
+	local cd = Try(C_Spell.GetSpellCooldown, id)
+	local till = t + CD_TTL
+	if type(cd) == "table" then
+		-- Readable numbers (out of combat): a cooldown only starts with an
+		-- event, which clears this, and its end is known, so keep it longer
+		-- but re-read the moment it ends.
+		local st, dur = cd.startTime, cd.duration
+		if st ~= nil and dur ~= nil and not issecret(st) and not issecret(dur) then
+			till = t + 1
+			local e = st + dur
+			if dur > 0 and e > t and e < till then till = e end
+		end
+	else
+		cd = nil
+	end
+	cdData[id], cdAt[id], cdTill[id] = cd or false, cdGen, till
+	return cd
+end
+
+-- Changes whenever the game reports a cooldown change.
+function ME.CooldownGen() return cdGen end
+
+-- Forget every cached spell read (events below, and tests).
+function ME.ForgetSpellReads(cooldowns, costs)
+	if cooldowns ~= false then cdGen = cdGen + 1 end
+	if costs ~= false then costGen = costGen + 1 end
+end
+
+ME:On("SPELL_UPDATE_COOLDOWN", function() cdGen = cdGen + 1 end)
+-- Clearcasting, Arcane Blast stacks and Heating Up change costs and cast
+-- times through auras; a cast or a new rank can change them too.
+ME:On("UNIT_AURA", function(unit) if unit == "player" then costGen = costGen + 1 end end)
+ME:On("UNIT_SPELLCAST_SUCCEEDED", function(unit)
+	if unit == "player" then cdGen, costGen = cdGen + 1, costGen + 1 end
+end)
+ME:On("PLAYER_EQUIPMENT_CHANGED", function() costGen = costGen + 1 end)
+ME:On("PLAYER_LEVEL_UP", function() costGen = costGen + 1 end)
+ME:Listen("SPELLS_UPDATED", function() cdGen, costGen = cdGen + 1, costGen + 1 end)
+
+---------------------------------------------------------------------------
 -- Spell readiness
 ---------------------------------------------------------------------------
 -- Returns ready(bool), reason ("mana" | "cooldown" | "unknown" | "unusable").
@@ -162,7 +232,7 @@ function ME.Ready(key)
 	if not Bool(usable) then
 		return false, Bool(noMana) and "mana" or "unusable"
 	end
-	local cd = Try(C_Spell.GetSpellCooldown, id)
+	local cd = ME.SpellCooldown(id)
 	if cd then
 		local active = cd.isActive
 		if active ~= nil and not issecret(active) then
@@ -202,9 +272,8 @@ end
 -- cost (Clearcasting / Missile Barrage make spells free; Arcane Blast stacks
 -- double its cost) and its current cast time (Heating Up shortens Pyroblast).
 ---------------------------------------------------------------------------
-local function manaCost(key)
-	local id = ME.Spell(key)
-	if not id or not C_Spell.GetSpellPowerCost then return nil end
+local function readManaCost(id)
+	reads.cost = reads.cost + 1
 	local costs = Try(C_Spell.GetSpellPowerCost, id)
 	if type(costs) ~= "table" then return nil end
 	for _, c in ipairs(costs) do
@@ -213,13 +282,28 @@ local function manaCost(key)
 	end
 	return nil
 end
+
+local function manaCost(key)
+	local id = ME.Spell(key)
+	if not id or not C_Spell.GetSpellPowerCost then return nil end
+	local t = now()
+	if costAt[id] == costGen and t < costTill[id] then return costData[id] or nil end
+	local v = readManaCost(id)
+	costData[id], costAt[id], costTill[id] = v or false, costGen, t + COST_TTL
+	return v
+end
 ME.ManaCost = manaCost
 
 local function castTime(key)
 	local id = ME.Spell(key)
 	if not id or not C_Spell.GetSpellInfo then return nil end
+	local t = now()
+	if castAt[id] == costGen and t < castTill[id] then return castData[id] or nil end
+	reads.info = reads.info + 1
 	local info = Try(C_Spell.GetSpellInfo, id)
-	return type(info) == "table" and Plain(info.castTime) or nil
+	local v = type(info) == "table" and Plain(info.castTime) or nil
+	castData[id], castAt[id], castTill[id] = v or false, costGen, t + COST_TTL
+	return v
 end
 
 -- Is mana below `fraction` of maximum? Mana itself is hidden, but maximum
@@ -376,7 +460,7 @@ ME.EndSheep = endSheep
 local function nameplateFor(token)
 	if not Bool(UnitExists(token)) then return nil end
 	for i = 1, 40 do
-		local unit = "nameplate" .. i
+		local unit = PLATE_UNITS[i]
 		if Bool(UnitExists(unit)) and Bool(UnitIsUnit(unit, token)) then return unit end
 	end
 end
@@ -724,7 +808,7 @@ end
 -- Can any enemy in the fight other than your target be polymorphed?
 function ME.SheepableAdd()
 	for i = 1, 40 do
-		local unit = "nameplate" .. i
+		local unit = PLATE_UNITS[i]
 		if Bool(UnitExists(unit)) and not Bool(UnitIsUnit(unit, "target")) and Bool(UnitCanAttack("player", unit))
 			and not Bool(UnitIsDead(unit)) and Bool(UnitAffectingCombat(unit)) and ME.CanSheep(unit) ~= false then
 			return true
@@ -787,7 +871,7 @@ function State:Refresh(force)
 	local close, closeKnown = 0, false
 	local R = ME.Range
 	for i = 1, 40 do
-		local unit = "nameplate" .. i
+		local unit = PLATE_UNITS[i]
 		if hostile(unit) and Bool(UnitAffectingCombat(unit)) then
 			n = n + 1
 			if Bool(UnitIsUnit(unit, "target")) then targetCounted = true end

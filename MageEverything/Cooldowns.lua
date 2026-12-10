@@ -70,7 +70,7 @@ function CDs:Update()
 		local id = ME.Spell(icon.key)
 		if id then
 			FX.SetSpellCooldown(icon, id, true)
-			local cd = ME.Try(C_Spell.GetSpellCooldown, id)
+			local cd = ME.SpellCooldown(id)
 			local active = false
 			if cd then
 				local a = cd.isActive

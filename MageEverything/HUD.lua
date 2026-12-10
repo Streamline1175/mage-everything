@@ -291,15 +291,32 @@ local function setSlot(slot, entry, isMain)
 	slot:Show()
 end
 
+-- Named functions for the pcalls below: an inline function() would be a
+-- new closure on every render.
+local function updateBars()
+	bars.health:SetMinMaxValues(0, UnitHealthMax("player"))
+	bars.health:SetValue(UnitHealth("player"))
+	local mana = Enum.PowerType and Enum.PowerType.Mana or 0
+	bars.mana:SetMinMaxValues(0, UnitPowerMax("player", mana))
+	bars.mana:SetValue(UnitPower("player", mana))
+end
+
+-- frame:SetAlpha(fn(...)), for the client's curve-evaluated percentages.
+local function curveAlpha(frame, fn, ...)
+	frame:SetAlpha(fn(...))
+end
+
+-- SetText only when the text changed (saves the layout work and the string).
+local function setText(fs, text)
+	if fs.meText ~= text then
+		fs.meText = text
+		fs:SetText(text)
+	end
+end
+
 local function updateVitals()
 	if ME.db.hud.showBars then
-		pcall(function()
-			bars.health:SetMinMaxValues(0, UnitHealthMax("player"))
-			bars.health:SetValue(UnitHealth("player"))
-			local mana = Enum.PowerType and Enum.PowerType.Mana or 0
-			bars.mana:SetMinMaxValues(0, UnitPowerMax("player", mana))
-			bars.mana:SetValue(UnitPower("player", mana))
-		end)
+		pcall(updateBars)
 	end
 
 	local p = ME.db.panic
@@ -318,7 +335,7 @@ local function updateVitals()
 	else
 		local ok = false
 		if wandCurve and UnitHealthPercent then
-			ok = pcall(function() wand:SetAlpha(UnitHealthPercent("target", true, wandCurve)) end)
+			ok = pcall(curveAlpha, wand, UnitHealthPercent, "target", true, wandCurve)
 		end
 		if not ok then
 			local hp, max = ME.Plain(UnitHealth("target")), ME.Plain(UnitHealthMax("target"))
@@ -333,7 +350,7 @@ local function updateVitals()
 	-- Curve path: the client evaluates the threshold and hands back an alpha.
 	local done = false
 	if healthCurve and UnitHealthPercent then
-		done = pcall(function() panicFrame:SetAlpha(UnitHealthPercent("player", true, healthCurve)) end)
+		done = pcall(curveAlpha, panicFrame, UnitHealthPercent, "player", true, healthCurve)
 	end
 	if not done then
 		local hp, max = ME.Plain(UnitHealth("player")), ME.Plain(UnitHealthMax("player"))
@@ -342,7 +359,7 @@ local function updateVitals()
 	done = false
 	if manaCurve and UnitPowerPercent then
 		local mana = Enum.PowerType and Enum.PowerType.Mana or 0
-		done = pcall(function() lowMana:SetAlpha(UnitPowerPercent("player", mana, false, manaCurve)) end)
+		done = pcall(curveAlpha, lowMana, UnitPowerPercent, "player", mana, false, manaCurve)
 	end
 	if not done then
 		local mp, max = ME.Plain(UnitPower("player", 0)), ME.Plain(UnitPowerMax("player", 0))
@@ -373,11 +390,22 @@ local function render()
 	if main.ring then main.ring:SetShown(show and db.showRing) end
 
 	if show then
-		main.situation:SetText(r.situation or "")
-		main.reason:SetText(db.showReason and (ME.SpellLabel(q[1].key) .. " - " .. (q[1].reason or "")) or "")
+		setText(main.situation, r.situation or "")
+		if db.showReason then
+			-- Joined only when the suggestion changes.
+			local k, why = q[1].key, q[1].reason or ""
+			if main.reasonKey ~= k or main.reasonWhy ~= why then
+				main.reasonKey, main.reasonWhy = k, why
+				setText(main.reason, ME.SpellLabel(k) .. " - " .. why)
+			end
+		else
+			main.reasonKey = nil
+			setText(main.reason, "")
+		end
 	else
-		main.situation:SetText("")
-		main.reason:SetText("")
+		main.reasonKey = nil
+		setText(main.situation, "")
+		setText(main.reason, "")
 	end
 
 	-- Reaction slot
@@ -385,14 +413,19 @@ local function render()
 	if re then
 		local was = react.key
 		setSlot(react, re)
-		react.label:SetText(ME.SpellLabel(re.key) .. ": " .. (re.reason or ""))
+		local why = re.reason or ""
+		if was ~= re.key or react.labelWhy ~= why then
+			react.labelWhy = why
+			setText(react.label, ME.SpellLabel(re.key) .. ": " .. why)
+		end
 		if was ~= re.key then
 			react.shake:Stop()
 			react.shake:Play()
 		end
 	else
 		setSlot(react, nil)
-		react.label:SetText("")
+		react.labelWhy = nil
+		setText(react.label, "")
 	end
 
 	-- Low-health alert icon (visibility handled in updateVitals)
@@ -408,13 +441,18 @@ local function render()
 	if ME.demo then wst = { want = "DampenMagic", reason = "Caster" } end
 	if wst then
 		local key = wst.want or "DampenMagic"
+		local look = (not wst.want and 1) or (wst.unknown and 2) or (wst.have == wst.want and 3) or 4
+		local repaint = ward.key ~= key or ward.look ~= look
 		if ward.key ~= key then
 			ward.key = key
 			ward.icon.tex:SetTexture(ME.SpellIcon(key))
 			ward.icon.keybind:SetText(ME.Keybind(key) or "")
 		end
+		ward.look = look
 		local short = (key == "DampenMagic") and "Dampen" or "Amplify"
-		if not wst.want then
+		if not repaint then
+			-- Unchanged since the last render.
+		elseif not wst.want then
 			-- Neither helps: say so, quietly.
 			ward.icon.tex:SetDesaturated(true)
 			ward:SetAlpha(0.45)
@@ -449,11 +487,12 @@ local function render()
 		ward:Show()
 	elseif ward:IsShown() then
 		ward.pulse:Stop()
+		ward.look = nil
 		ward:Hide()
 	end
 
 	if wand.icon.kb ~= true then
-		wand.icon.keybind:SetText(ME.Keybind("Shoot") or "")
+		setText(wand.icon.keybind, ME.Keybind("Shoot") or "")
 	end
 
 	updateVitals()
@@ -481,6 +520,7 @@ function HUD:OnLogin()
 			bindPending = false
 			rebuildBinds()
 			main.key, queue[1].key, queue[2].key, react.key, panicFrame.icon.key = nil, nil, nil, nil, nil
+			main.reasonKey, ward.key = nil, nil
 		end)
 	end
 	ME:On("UPDATE_BINDINGS", queueBinds)

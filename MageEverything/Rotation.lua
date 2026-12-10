@@ -14,6 +14,16 @@ local S = ME.state
 -- while Fireball is fine is not "out of mana").
 local out, oom, situation
 
+-- The queue and its entries are reused from build to build (the HUD asks
+-- ten times a second); callers read them straight away and keep only keys.
+local outBuf, pool = {}, {}
+local function entry(i, key, reason, glow)
+	local e = pool[i]
+	if not e then e = {}; pool[i] = e end
+	e.key, e.reason, e.glow = key, reason, glow
+	return e
+end
+
 local function add(key, reason, glow, once)
 	if #out >= 3 or not key or not ME.Known(key) then return false end
 	for i = 1, #out do
@@ -21,7 +31,7 @@ local function add(key, reason, glow, once)
 	end
 	if not ME.Ready(key) then return false end
 	if once and S.casting == key then return false end
-	out[#out + 1] = { key = key, reason = reason, glow = glow }
+	out[#out + 1] = entry(#out + 1, key, reason, glow)
 	return true
 end
 
@@ -476,12 +486,15 @@ end
 --   want: "DampenMagic", "AmplifyMagic" or nil (neither helps)
 --   have: the one that is up, or nil
 --   reason: short explanation
+local wardState = {}
 function ME.MagicWardState()
 	if not S.hasTarget or not (ME.Known("DampenMagic") or ME.Known("AmplifyMagic")) then return nil end
 	local dHas, aHas = ME.HasBuff("DampenMagic"), ME.HasBuff("AmplifyMagic")
 	local dampen = ME.Remembered("Dampen") or dHas == true
 	local amplify = ME.Remembered("Amplify") or aHas == true
-	local st = { have = (dampen and "DampenMagic") or (amplify and "AmplifyMagic") or nil }
+	local st = wardState -- reused: callers read it straight away
+	st.want, st.reason = nil, nil
+	st.have = (dampen and "DampenMagic") or (amplify and "AmplifyMagic") or nil
 	-- Neither seen nor remembered, and the game will not say: unknown.
 	st.unknown = not st.have and (dHas == nil or aHas == nil)
 	if ME.TargetIsCaster() then
@@ -524,12 +537,13 @@ local result = { queue = {}, reaction = nil, panic = nil, situation = "", oom = 
 
 function Rotation:Build()
 	ME.State:Refresh()
-	out, oom, situation = {}, false, S.inCombat and "COMBAT" or ""
+	out, oom, situation = outBuf, false, S.inCombat and "COMBAT" or ""
+	for i = #out, 1, -1 do out[i] = nil end
 
 	if S.hasTarget then
 		-- Never suggest clipping a channel the player has just started.
 		if S.channeling and ME.Known(S.channeling) then
-			out[1] = { key = S.channeling, reason = "Channelling - don't clip" }
+			out[1] = entry(1, S.channeling, "Channelling - don't clip")
 		end
 
 		-- Optional: Blizzard's own assistant, on clients that offer it.

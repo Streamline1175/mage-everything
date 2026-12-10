@@ -79,6 +79,7 @@ local function followYards()
 end
 
 function Range:Rebuild()
+	Range.gen = (Range.gen or 0) + 1 -- plates repaint their colours
 	local byRange = {}
 	-- Spells first: they are exact for your own character.
 	fillerRange, fireBlastRange = nil, nil
@@ -252,10 +253,14 @@ local function speedOf(unit)
 	return type(v) == "number" and v or nil
 end
 
+-- Keeps an estimate inside its band, a little in from either edge.
+local function clampIn(d, lo, hi, margin)
+	return math.max(lo + margin, math.min(hi - margin, d))
+end
+
 function Range:Estimate(st, lo, hi, now, unit)
 	if not hi or hi - lo > 15 then st.lo, st.hi, st.est = lo, hi, nil return nil end
 	local margin = math.min(0.5, (hi - lo) / 4)
-	local function clamp(d) return math.max(lo + margin, math.min(hi - margin, d)) end
 	-- Closing speed limit from both movement speeds (nil if unreadable).
 	local mine, theirs = speedOf("player"), unit and speedOf(unit)
 	local cap = (mine and theirs) and (mine + theirs) or nil
@@ -280,7 +285,7 @@ function Range:Estimate(st, lo, hi, now, unit)
 			st.est = (lo + hi) / 2
 		end
 		st.lo, st.hi, st.t = lo, hi, now
-		return clamp(st.est)
+		return clampIn(st.est, lo, hi, margin)
 	end
 	local dt = now - (st.t or now)
 	st.t = now
@@ -289,7 +294,7 @@ function Range:Estimate(st, lo, hi, now, unit)
 		if cap then v = math.min(v, cap) end
 		st.est = st.est + st.dir * v * dt
 	end
-	st.est = clamp(st.est or (lo + hi) / 2)
+	st.est = clampIn(st.est or (lo + hi) / 2, lo, hi, margin)
 	return st.est
 end
 
@@ -312,9 +317,10 @@ end
 -- Fire Blast range, green in casting range, red beyond it. With an exact
 -- distance the text is that number; the colour still comes from the band.
 function Range:Format(lo, hi, exact, estimate)
-	local text = hi and (lo > 0 and ("%d-%d"):format(lo, hi) or ("<%d"):format(hi)) or ("%d+"):format(lo)
+	local text
 	if exact then text = ("%d"):format(math.floor(exact + 0.5))
-	elseif estimate then text = ("~%d"):format(math.floor(estimate + 0.5)) end
+	elseif estimate then text = ("~%d"):format(math.floor(estimate + 0.5))
+	else text = hi and (lo > 0 and ("%d-%d"):format(lo, hi) or ("<%d"):format(hi)) or ("%d+"):format(lo) end
 	local r, g, b
 	if not hi or hi > fillerRange then r, g, b = 1, 0.3, 0.25
 	elseif hi <= Range.CLOSE_YARDS then r, g, b = 1, 0.55, 0.2

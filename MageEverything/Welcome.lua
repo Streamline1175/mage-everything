@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.4"] = {
+		"Less memory churn and CPU in fights: the HUD, the cooldown bar and the reminders asked the game for the same spell cooldowns and mana costs many times a second, and every answer is a new table. The answers are now shared and kept for a moment (a cooldown still shows the moment it starts and ends), the suggestion queue reuses its tables, and text is only redrawn when it changes. Nameplates no longer build new tables, colours or functions for every plate several times a second, and the Focus fader reuses its frame list.",
+	},
 	["1.42.3"] = {
 		"Less memory churn and CPU: the smooth minimap pins from 1.42.1 read your map position every frame, and the game makes a new table for each read, so memory climbed fast and dropped in spikes. Now nothing runs while no pin of ours is on the minimap, moving pins update about 30 times a second, and your map position is read again only once you have moved (every part of the add-on that asks shares the answer). The trainer check behind the reminder row is kept until you learn a spell or level up instead of being worked out every second.",
 		"Fixed: the all-around interact range could stay on after a route (or from an older version), so NPCs behind you were still picked as soft targets. It is put back to your own setting, or the game's default when an older version did not save yours.",
