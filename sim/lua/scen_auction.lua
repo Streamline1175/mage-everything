@@ -350,7 +350,7 @@ for tab, tname in ipairs(TAB_NAMES) do
 				{ name = "Boulderfist Ogre", coin = 1234, value = 5310, items = { { link = "item:4306", qty = 3, value = 5310 } } },
 				{ name = "Witherbark Troll", coin = 87, value = 160000, items = { { link = "item:818", qty = 1, value = 160000 } } },
 			}
-			local mob = "Boulderfist Ogre"
+			ME.Loot.session.drops = { { link = "item:818", qty = 1, value = 160000, source = "Witherbark Troll" }, { link = "item:4306", qty = 3, value = 5310, source = "Boulderfist Ogre" } }
 			ME.LootWindow:Toggle(tab)
 			local win = rawget(_G, "MageEverythingLootWindow")
 			e.expect(win and win:IsShown(), "The loot window opens on " .. tname)

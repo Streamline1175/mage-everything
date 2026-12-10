@@ -212,7 +212,7 @@ add({ key = "uiwelcome", name = "Welcome window fits any amount of news", group 
 		_, size = body:GetFont()
 		local level = Wl.whatsNewLevel
 		e.expect(size < 12 and size >= 10, ("Long news shrinks the text, but not below 10 px (%s px, detail level %s)"):format(tostring(size), tostring(level)))
-		e.expect(body:GetText():find("1.30.0", 1, true) ~= nil, "Older versions since the last one seen are listed too")
+		e.expect(body:GetText():find("1.42.10", 1, true) ~= nil, "Older versions since the last one seen are listed too")
 		local probs = layoutProblems(win)
 		e.expect(#probs == 0, "What's new fits the window with nothing on top of anything" .. (#probs > 0 and (": " .. probs[1]) or ""))
 		-- Much more: it shortens what it shows instead of overflowing.

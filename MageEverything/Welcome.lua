@@ -664,7 +664,9 @@ local function whatsNew(versions, level, keep)
 		if total > keep then lines[#lines + 1] = ("  ...and %d more (Full changelog)"):format(total - keep) end
 		if #versions > 1 then
 			local older = {}
-			for i = 2, #versions do older[#older + 1] = ("%s (%d)"):format(versions[i], #(CHANGES[versions[i]] or {})) end
+			local shown = math.min(#versions, 9)
+			for i = 2, shown do older[#older + 1] = ("%s (%d)"):format(versions[i], #(CHANGES[versions[i]] or {})) end
+			if #versions > shown then older[#older + 1] = ("and %d earlier versions"):format(#versions - shown) end
 			lines[#lines + 1] = "|cffffd100Also new since you last looked:|r " .. table.concat(older, ", ")
 		end
 	end
