@@ -424,7 +424,7 @@ Terrain.LASTING = LASTING
 -- Answers go out on the next frame, outside any search's coroutine.
 local function finish(q, res)
 	if not q.live and (res.why == nil or LASTING[res.why]) then keep(q.key, res) end
-	C_Timer.After(0, function()
+	ME.After(0, function()
 		local ok, err = pcall(q.cb, res)
 		if not ok then ME:Print("Herb route path failed: " .. tostring(err)) end
 	end)
@@ -479,7 +479,7 @@ function pump()
 		Terrain.lastError = tostring(err)
 		return pump()
 	end
-	C_Timer.After(TIMEOUT, function() if busy == token then done(learnedOrStraight(q, "timeout")) end end)
+	ME.After(TIMEOUT, function() if busy == token then done(learnedOrStraight(q, "timeout")) end end)
 end
 
 -- The walk from a to b ({x, y} 0-1 on map); cb(res) once. live: from where
@@ -491,7 +491,7 @@ function Terrain:Path(map, a, b, cb, live, owner)
 	local key = not live and ("%d:%.4f:%.4f:%.4f:%.4f:%d"):format(map, a.x, a.y, b.x, b.y, Terrain.changed or 0) or nil
 	if key and cache[key] then
 		local res = cache[key]
-		C_Timer.After(0, function() cb(res) end)
+		ME.After(0, function() cb(res) end)
 		return
 	end
 	local q = { map = map, a = { x = a.x, y = a.y }, b = { x = b.x, y = b.y }, cb = cb, key = key, live = live, owner = owner }

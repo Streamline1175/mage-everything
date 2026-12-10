@@ -217,7 +217,7 @@ function Sheep:OnLogin()
 	local function queueRoute()
 		if pendingRoute then return end
 		pendingRoute = true
-		C_Timer.After(0.5, function()
+		ME.After(0.5, function()
 			pendingRoute = false
 			routeKeys()
 		end)
@@ -253,7 +253,7 @@ function Sheep:OnLogin()
 		pcall(button.cd.Clear, button.cd)
 		syncShown()
 	end)
-	C_Timer.NewTicker(0.2, function()
+	ME.NewTicker(0.2, function()
 		local ok, err = pcall(render)
 		if not ok then ME:Error("sheep", err) end
 	end)
@@ -397,7 +397,7 @@ function Kick:OnLogin()
 	end)
 	ME:Listen("LOCK_CHANGED", syncKickShown)
 	ME:Listen("DEMO", syncKickShown)
-	C_Timer.NewTicker(0.2, function() ME.Call("counterspell button", renderKick) end)
+	ME.NewTicker(0.2, function() ME.Call("counterspell button", renderKick) end)
 	syncKickShown()
 end
 

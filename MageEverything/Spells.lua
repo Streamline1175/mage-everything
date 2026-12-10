@@ -254,7 +254,7 @@ function Spells:OnLogin()
 	local function queue()
 		if pending then return end
 		pending = true
-		C_Timer.After(0.3, function()
+		ME.After(0.3, function()
 			pending = false
 			Spells:Rebuild()
 		end)

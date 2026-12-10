@@ -232,7 +232,7 @@ function Group:OnLogin()
 	local function refresh()
 		if pending then return end
 		pending = true
-		C_Timer.After(0.5, function()
+		ME.After(0.5, function()
 			pending = false
 			if bar then names() end
 			if ME.Reminders and ME.Reminders.Update then ME.Reminders:Update() end
@@ -244,5 +244,5 @@ function Group:OnLogin()
 	for _, e in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_WHISPER" }) do
 		ME:On(e, onChat)
 	end
-	C_Timer.After(2, function() Group:UpdateBar() end)
+	ME.After(2, function() Group:UpdateBar() end)
 end

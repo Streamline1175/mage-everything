@@ -520,7 +520,7 @@ local function buildHelper()
 		helper.close.text:SetText("Put it back")
 		X.FitHelper()
 		-- Not taken up within 20 seconds: back into the bag.
-		C_Timer.After(20, function()
+		ME.After(20, function()
 			if waitingFor == w and G("GetCursorInfo") and GetCursorInfo() then
 				ClearCursor()
 				waitingFor = nil
@@ -555,7 +555,7 @@ local function buildHelper()
 		waitingFor = nil
 		helper:Hide()
 	end
-	ME:On("LOOT_CLOSED", function() C_Timer.After(0.5, function() if waitingFor and not (G("StaticPopup_Visible") and StaticPopup_Visible("DELETE_ITEM")) then putBack() end end) end)
+	ME:On("LOOT_CLOSED", function() ME.After(0.5, function() if waitingFor and not (G("StaticPopup_Visible") and StaticPopup_Visible("DELETE_ITEM")) then putBack() end end) end)
 	ME:On("PLAYER_REGEN_DISABLED", putBack)
 	helper:SetScript("OnHide", function()
 		waitingFor = nil
@@ -573,7 +573,7 @@ local function buildHelper()
 			waitingFor = nil
 			X.GlowSlot(nil)
 			ME:Print(("Destroyed %s to make room."):format(w.link))
-			C_Timer.After(0.2, lootRest)
+			ME.After(0.2, lootRest)
 			-- Success: green accent, a tick that pops in, then fade away.
 			helper.glow:Stop()
 			helper.card:SetAccent(0.42, 0.85, 0.6)
@@ -587,7 +587,7 @@ local function buildHelper()
 			helper.destroy:Hide()
 			helper.close:Hide()
 			X.FitHelper()
-			C_Timer.After(1.6, function() if not waitingFor then helper:Hide() end end)
+			ME.After(1.6, function() if not waitingFor then helper:Hide() end end)
 		end
 	end)
 	-- Dropped back in the bags (or the cursor cleared): nothing to do.
@@ -596,7 +596,7 @@ local function buildHelper()
 		if not w or GetTime() - w.at < 0.3 then return end
 		local cursor = G("GetCursorInfo") and GetCursorInfo()
 		if not cursor then
-			C_Timer.After(0.3, function()
+			ME.After(0.3, function()
 				local C = G("C_Container")
 				local info = C and ME.Try(C.GetContainerItemInfo, w.bag, w.slot)
 				if waitingFor == w and type(info) == "table" then waitingFor = nil helper:Hide() end
@@ -707,27 +707,27 @@ function X:OnLogin()
 	ME:On("UI_ERROR_MESSAGE", onError)
 	ME:On("TAXIMAP_OPENED", onTaxiMap)
 	if G("TakeTaxiNode") then hooksecurefunc("TakeTaxiNode", startFlight) end
-	ME:On("PLAYER_CONTROL_GAINED", function() C_Timer.After(0.5, function()
+	ME:On("PLAYER_CONTROL_GAINED", function() ME.After(0.5, function()
 		if flight and not ME.Bool(UnitOnTaxi("player")) then endFlight() end
 	end) end)
-	C_Timer.NewTicker(1, function()
+	ME.NewTicker(1, function()
 		if flight then
 			if not ME.Bool(UnitOnTaxi("player")) and GetTime() - flight.start > 5 then endFlight() else tick() end
 		end
 	end)
 	ME:On("UPDATE_INVENTORY_DURABILITY", durabilityCheck)
-	C_Timer.After(8, durabilityCheck)
+	ME.After(8, durabilityCheck)
 	ME:On("MERCHANT_SHOW", learnRepairRate)
 	-- Supplies: a moment after the bags settle, and after a fight.
 	local supplyPending
 	local function laterSupplies()
 		if supplyPending then return end
 		supplyPending = true
-		C_Timer.After(2, function() supplyPending = false ME.Call("Extras supplies", suppliesCheck) end)
+		ME.After(2, function() supplyPending = false ME.Call("Extras supplies", suppliesCheck) end)
 	end
 	ME:On("BAG_UPDATE_DELAYED", laterSupplies)
 	ME:On("PLAYER_REGEN_ENABLED", laterSupplies)
-	C_Timer.After(10, laterSupplies)
-	C_Timer.NewTicker(30, function() ME.Call("Extras hearthstone", hearthCheck) end)
-	C_Timer.After(3, function() X:ApplyErrorFilter() end)
+	ME.After(10, laterSupplies)
+	ME.NewTicker(30, function() ME.Call("Extras hearthstone", hearthCheck) end)
+	ME.After(3, function() X:ApplyErrorFilter() end)
 end

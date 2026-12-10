@@ -169,7 +169,7 @@ local pending
 function QM:RefreshAll()
 	if pending then return end
 	pending = true
-	C_Timer.After(0.5, function()
+	ME.After(0.5, function()
 		pending = false
 		if ME.Plates and ME.Plates.Each then
 			ME.Plates:Each(function(o, unit) QM:Paint(o, unit) end)
@@ -184,7 +184,7 @@ function QM:OnLogin()
 		ME:On(e, function() QM:RefreshAll() end)
 	end
 	-- Say once why the marks are off, so it never looks broken.
-	C_Timer.After(12, function()
+	ME.After(12, function()
 		local other = QM:Competitor()
 		-- Once per other addon, not every login.
 		if other and (db().questMarks or 1) == 1 and db().enabled and db().questMarkNotice ~= other then

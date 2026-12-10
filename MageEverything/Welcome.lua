@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.5"] = {
+		"Lag spikes: the net worth snapshot after looting priced every item in your bags through TSM and asked Pawn about every piece of gear, each time your bags changed (at most every 10 seconds), which could freeze the game for a moment. It now only adds up prices, auction addon prices are kept per item for five minutes, and Pawn's upgrade answers are kept until your gear, level or spec changes, so the loot window and auction tab are quicker too.",
+		"New lag tracker: every part of the add-on is timed. A game freeze over 150 ms goes in the session log with how much of it was this add-on's code (so a hitch from another add-on is not blamed on it), and so does any single call of ours over 30 ms, by name. /mage perf lists the freezes and the slowest parts; /mage diag and the session log include it.",
+	},
 	["1.42.4"] = {
 		"Less memory churn and CPU in fights: the HUD, the cooldown bar and the reminders asked the game for the same spell cooldowns and mana costs many times a second, and every answer is a new table. The answers are now shared and kept for a moment (a cooldown still shows the moment it starts and ends), the suggestion queue reuses its tables, and text is only redrawn when it changes. Nameplates no longer build new tables, colours or functions for every plate several times a second, and the Focus fader reuses its frame list.",
 	},
@@ -1061,7 +1065,7 @@ function Welcome:OnLogin()
 	firstRun = (seen == nil)
 	-- Wait for the world (and talent / spellbook data) before opening, and
 	-- never open on top of a fight.
-	C_Timer.After(2, function()
+	ME.After(2, function()
 		if InCombatLockdown() then
 			ME:AfterCombat(function() Welcome:Open(firstRun) end)
 		else

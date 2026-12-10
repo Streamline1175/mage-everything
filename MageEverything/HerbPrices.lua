@@ -187,7 +187,7 @@ function Prices:OnLogin()
 		readResults()
 		-- More may still come: wait a moment for the rest.
 		local mine = pending
-		C_Timer.After(1, function() if pending == mine then finishScan() end end)
+		ME.After(1, function() if pending == mine then finishScan() end end)
 	end)
 	ME:On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", function() readResults() end)
 end

@@ -150,9 +150,27 @@ function Bags:Groups()
 end
 
 -- What everything in the given containers is worth (best price each).
+-- What the bags (or given containers) are worth: prices only, without the
+-- verdicts and upgrade checks of a full scan (net worth asks after loot).
 function Bags:Worth(containers)
 	local total = 0
-	for _, it in ipairs(self:Scan(containers)) do total = total + it.best * it.count end
+	local C = G("C_Container")
+	if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return total end
+	for _, bag in ipairs(containers or { 0, 1, 2, 3, 4 }) do
+		local n = ME.Try(C.GetContainerNumSlots, bag) or 0
+		for slot = 1, n do
+			local item = ME.Try(C.GetContainerItemInfo, bag, slot)
+			local link = type(item) == "table" and item.hyperlink
+			local info = link and Value:Info(link)
+			if info then
+				local best = info.vendor or 0
+				if not item.isBound then
+					best = math.max(best, Value:Auction(link, info) or 0, Value:Disenchant(link, info) or 0)
+				end
+				total = total + best * (item.stackCount or 1)
+			end
+		end
+	end
 	return total
 end
 

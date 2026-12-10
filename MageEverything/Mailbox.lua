@@ -157,7 +157,7 @@ function Mail:OpenAll()
 	run = { i = n, money = 0, items = 0, cod = 0, sales = 0, salesMoney = 0, steps = 0 }
 	self:UpdateButton()
 	step()
-	if run then run.ticker = C_Timer.NewTicker(0.15, function() ME.Call("Mailbox open all", step) end) end
+	if run then run.ticker = ME.NewTicker(0.15, function() ME.Call("Mailbox open all", step) end) end
 end
 
 -- Mail you could take something from (not cash on delivery).
@@ -209,7 +209,7 @@ function Mail:OnLogin()
 		mailOpen = true
 		ensureButton()
 		Mail:UpdateButton()
-		C_Timer.After(0.1, function() ME.Call("Mailbox button", function() Mail:UpdateButton() end) end)
+		ME.After(0.1, function() ME.Call("Mailbox button", function() Mail:UpdateButton() end) end)
 	end)
 	ME:On("MAIL_CLOSED", function()
 		mailOpen = false

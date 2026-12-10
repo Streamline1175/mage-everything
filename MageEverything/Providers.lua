@@ -677,5 +677,5 @@ function P:OnLogin()
 	ME:On("ADDON_LOADED", function() hookDBM(); publish() end)
 	ME:Listen("FARM_UPDATED", function() P:UpdateFeed() end)
 	ME:Listen("LOOT_VALUE", function() P:UpdateFeed() end)
-	C_Timer.NewTicker(30, function() P:UpdateFeed() end)
+	ME.NewTicker(30, function() P:UpdateFeed() end)
 end

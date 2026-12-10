@@ -98,6 +98,41 @@ function Value:Info(link)
 		vendor = sell or 0, classID = classID, subclassID = subclassID, bind = bind or 0, stack = tonumber(stack) or 1 }
 end
 
+-- Prices from the auction addons, kept per item for a few minutes: one
+-- answer can take several TSM lookups, and the bag scan, net worth and loot
+-- windows ask about the same items over and over. Your own prices and a
+-- fresh herb scan are still read every time.
+local PRICE_TTL = 300
+local priceCache, priceGen = {}, 1
+function Value.ForgetPrices() priceGen = priceGen + 1; priceCache = {} end
+ME:Listen("PROVIDERS_CHANGED", Value.ForgetPrices)
+ME:On("AUCTION_HOUSE_CLOSED", Value.ForgetPrices)
+
+local function priceEntry(link)
+	if type(link) ~= "string" then return nil end
+	local e = priceCache[link]
+	local t = GetTime()
+	-- The answer also depends on which price addons are there.
+	local tsm, auc, aux = G("TSM_API"), G("Auctionator"), G("AuxForeverAPI")
+	if e and e.gen == priceGen and t - e.at < PRICE_TTL and e.tsm == tsm and e.auc == auc and e.aux == aux then return e end
+	e = { gen = priceGen, at = t, tsm = tsm, auc = auc, aux = aux }
+	priceCache[link] = e
+	return e
+end
+
+local function addonAuction(link)
+	local v, similar = tsmPrice(link)
+	if v then return v, similar and "TSM, similar item" or "TSM", "TSM" end
+	v = auctionatorPrice(link)
+	if v then return v, "Auctionator", "Auctionator" end
+	local age
+	if ME.Providers then v, age = ME.Providers:AuxPrice(link) end
+	if v then
+		return v, (age and age > 0) and ("aux, %d day%s old"):format(age, age == 1 and "" or "s") or "aux", "auxForever"
+	end
+	return nil
+end
+
 -- Auction price of one item, and which addon gave it. Soulbound-on-pickup
 -- and quest items cannot be sold there.
 function Value:Auction(link, info)
@@ -110,17 +145,19 @@ function Value:Auction(link, info)
 	-- A fresh auction house scan (herbs, HerbPrices.lua) is the latest price there is.
 	local scanned = id and ME.HerbPrices and ME.HerbPrices:Get(id)
 	if scanned then Value.lastSource = "scan" return scanned, "auction scan" end
-	local v, similar = tsmPrice(link)
-	if v then Value.lastSource = "TSM" return v, similar and "TSM, similar item" or "TSM" end
-	v = auctionatorPrice(link)
-	if v then Value.lastSource = "Auctionator" return v, "Auctionator" end
-	local age
-	if ME.Providers then v, age = ME.Providers:AuxPrice(link) end
-	if v then
-		Value.lastSource = "auxForever"
-		return v, (age and age > 0) and ("aux, %d day%s old"):format(age, age == 1 and "" or "s") or "aux"
+	local e = priceEntry(link)
+	if e and e.auctionDone then
+		if e.who then Value.lastSource = e.who end
+		return e.auction, e.source
 	end
-	return nil
+	local v, source, who = addonAuction(link)
+	if who then Value.lastSource = who end
+	if e then
+		e.auctionDone, e.auction, e.source, e.who = true, v, source, who
+		-- No price yet may mean the addon is still loading it: ask again soon.
+		if not v then e.at = GetTime() - PRICE_TTL + 30 end
+	end
+	return v, source
 end
 
 -- What the materials from disenchanting are worth: green to epic gear
@@ -128,6 +165,14 @@ end
 function Value:Disenchant(link, info)
 	info = info or self:Info(link)
 	if not info or info.equipLoc == "" or info.quality < 2 or info.quality > 4 then return nil end
+	local e = priceEntry(link)
+	if e and e.disDone then return e.dis end
+	local v = Value.DisenchantNow(link)
+	if e then e.disDone, e.dis = true, v end
+	return v
+end
+
+function Value.DisenchantNow(link)
 	local api, itemString, base = tsmStrings(link)
 	if api then
 		local v = tsmValue(api, { "destroy" }, itemString) or (base and tsmValue(api, { "destroy" }, base))

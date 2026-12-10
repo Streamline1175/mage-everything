@@ -342,7 +342,7 @@ local function addLoot(who, link, qty, roll, tries)
 	if not run then return end
 	local info = Value:Info(link)
 	if not info and (tries or 0) < 3 then
-		C_Timer.After(0.7, function() addLoot(who, link, qty, roll, (tries or 0) + 1) end)
+		ME.After(0.7, function() addLoot(who, link, qty, roll, (tries or 0) + 1) end)
 		return
 	end
 	local value = (info and (Value:Best(link, info)) or 0) * qty
@@ -734,9 +734,9 @@ function Dungeon:OnLogin()
 	else
 		saved().active = nil
 	end
-	ME:On("PLAYER_ENTERING_WORLD", function() C_Timer.After(1, check) end)
-	ME:On("ZONE_CHANGED_NEW_AREA", function() C_Timer.After(1, check) end)
-	C_Timer.NewTicker(15, function()
+	ME:On("PLAYER_ENTERING_WORLD", function() ME.After(1, check) end)
+	ME:On("ZONE_CHANGED_NEW_AREA", function() ME.After(1, check) end)
+	ME.NewTicker(15, function()
 		local run = Dungeon.run
 		if run and run.leftTime and time() - run.leftTime > GRACE then finish() end
 	end)
@@ -777,7 +777,7 @@ function Dungeon:OnLogin()
 	end)
 	ME:On("LOOT_HISTORY_UPDATE_DROP", onDrop)
 	ME:On("PLAYER_REGEN_ENABLED", function()
-		if Dungeon.run and Dungeon.run.rescan then C_Timer.After(1, function() Dungeon:Rescan() end) end
+		if Dungeon.run and Dungeon.run.rescan then ME.After(1, function() Dungeon:Rescan() end) end
 	end)
 	ME:On("CHAT_MSG_MONEY", function(text)
 		if Dungeon.run then Dungeon.run.coin = Dungeon.run.coin + ME.Loot.ParseMoney(text) end
@@ -878,14 +878,14 @@ function Dungeon:OnLogin()
 	end
 	Dungeon.CheckRepaired = checkRepaired
 	ME:On("MERCHANT_CLOSED", function() checkRepaired() Dungeon.visit = nil end)
-	ME:On("UPDATE_INVENTORY_DURABILITY", function() C_Timer.After(0.3, function() ME.Call("Dungeon repair", checkRepaired) end) end)
+	ME:On("UPDATE_INVENTORY_DURABILITY", function() ME.After(0.3, function() ME.Call("Dungeon repair", checkRepaired) end) end)
 	ME:On("PLAYER_MONEY", function()
 		local v = Dungeon.visit
 		if not v then return end
 		local now = GetMoney() or 0
 		if now < v.money then v.out = v.out + (v.money - now) end
 		v.money = now
-		C_Timer.After(0.3, function() ME.Call("Dungeon repair", checkRepaired) end)
+		ME.After(0.3, function() ME.Call("Dungeon repair", checkRepaired) end)
 	end)
-	C_Timer.After(2, check)
+	ME.After(2, check)
 end

@@ -96,7 +96,7 @@ function Demo:Start()
 	ME:Fire("DEMO", true)
 
 	-- Sample proc banners, one after another.
-	ticker = C_Timer.NewTicker(2.2, function()
+	ticker = ME.NewTicker(2.2, function()
 		if not ME.demo or not ME.Alerts then return end
 		bannerIndex = bannerIndex % #BANNERS + 1
 		local b = BANNERS[bannerIndex]

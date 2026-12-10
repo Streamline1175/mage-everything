@@ -123,7 +123,7 @@ function Spec:OnLogin()
 	local function queue()
 		if pending then return end
 		pending = true
-		C_Timer.After(0.5, function()
+		ME.After(0.5, function()
 			pending = false
 			Spec:Update()
 		end)

@@ -400,7 +400,7 @@ local function onXPUpdate()
 		if delta < 0 then delta = delta + (lastMax or 0) end -- levelled up
 		if delta > 0 then
 			-- Messages explaining the gain can arrive just after the change.
-			C_Timer.After(0.4, function() settle(delta) end)
+			ME.After(0.4, function() settle(delta) end)
 		end
 	end
 	lastXP, lastMax = cur, max
@@ -455,7 +455,7 @@ function Feed:OnLogin()
 		e.played = levelTime
 		if e.partial and levelTime > 0 then e.fullTime = true end
 	end)
-	C_Timer.NewTicker(30, function() ME.Call("XPFeed level time", tickLevel) end)
+	ME.NewTicker(30, function() ME.Call("XPFeed level time", tickLevel) end)
 	ME:On("CHAT_MSG_COMBAT_XP_GAIN", function(text)
 		if type(text) ~= "string" or ME.issecret(text) then return end
 		local mob, amount, rested = Feed.ParseKill(text)

@@ -281,7 +281,7 @@ function Nodes:OnLogin()
 	build()
 	buildBadge()
 	-- Herb icons wanted, but the game is marking nodes for gamepads only.
-	C_Timer.After(5, function()
+	ME.After(5, function()
 		local db = ME.db.qol
 		if db.nodeFX and not db.nodeIcons and gameShowsObjectIcons() and Nodes.InteractKeyOff() then
 			ME:Print("Herb and ore icons are not showing because the game's 'Enable Interact Key' setting is off "
@@ -320,6 +320,6 @@ function Nodes:OnLogin()
 			sparkle()
 		end
 	end
-	C_Timer.NewTicker(0.15, function() ME.Call("node sparkles", nodeTick) end)
+	ME.NewTicker(0.15, function() ME.Call("node sparkles", nodeTick) end)
 	setColor(false)
 end

@@ -198,7 +198,7 @@ function Alerts:OnLogin()
 		Alerts:Show("sheep", ME.SpellIcon("Polymorph"), "SHEEP BROKE", why or "", 1, 0.25, 0.25,
 			(SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959)
 	end)
-	C_Timer.NewTicker(0.5, function()
+	ME.NewTicker(0.5, function()
 		if sheepWarned then return end
 		local left = ME.SheepRemaining()
 		if left <= 0 then

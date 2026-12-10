@@ -221,7 +221,7 @@ local function build()
 	f.stats = cornerButton("Stats", "BOTTOMRIGHT", -2, function() if ME.RouteStats then ME.RouteStats:Toggle() end end,
 		"Route stats", "The run live: the loop you are on, loop times, the herbs you pick and what they bring, and (More) every number kept.")
 	zoom = db().yards or 220
-	f:SetScript("OnUpdate", function(self, elapsed)
+	f:SetScript("OnUpdate", ME.Timed("Overlay update", function(self, elapsed)
 		-- Alt over the overlay makes it grabbable; otherwise clicks go through.
 		local grab = moving or (G("IsAltKeyDown") and IsAltKeyDown() and G("MouseIsOver") and MouseIsOver(self)) and true or false
 		if grab ~= grabbing then
@@ -235,7 +235,7 @@ local function build()
 		local dt = acc
 		acc = 0
 		ME.Call("overlay draw", Overlay.Draw, Overlay, dt)
-	end)
+	end))
 end
 
 -- The Save button reads "Saved" (green) while the loop you follow is your
@@ -751,7 +751,7 @@ function Overlay:OnLogin()
 	ME:Listen("HERB_LOOTED", onPick)
 	ME:Listen("ORE_LOOTED", onPick)
 	ME:Listen("PROFESSIONS_CHANGED", function() spotsCache.at = -1e9 end)
-	C_Timer.NewTicker(0.5, function() ME.Call("overlay refresh", Overlay.Refresh, Overlay) end)
+	ME.NewTicker(0.5, function() ME.Call("overlay refresh", Overlay.Refresh, Overlay) end)
 	ME:On("PLAYER_REGEN_DISABLED", function() Overlay:Refresh() end)
 	ME:On("PLAYER_REGEN_ENABLED", function() Overlay:Refresh() end)
 end

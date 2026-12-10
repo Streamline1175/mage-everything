@@ -605,13 +605,13 @@ function Trainers:OnLogin()
 			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", function() Trainers:RefreshWorld() end) end
 		end)
 	end
-	C_Timer.NewTicker(0.5, function() ME.Call("trainer minimap", Trainers.RefreshMinimap, Trainers) end)
+	ME.NewTicker(0.5, function() ME.Call("trainer minimap", Trainers.RefreshMinimap, Trainers) end)
 	ME.HerbMap.FollowPins(miniPins) -- moved every frame with the herb pins
 	ME:On("TRAINER_SHOW", function() ME.Call("trainer seen", Trainers.OnTrainerShow, Trainers) end)
 	ME:Listen("PROFESSIONS_CHANGED", function() Trainers:Refresh() end)
-	local function skill() C_Timer.After(0.5, function() ME.Call("trainer cap", Trainers.CheckCapped, Trainers) Trainers:Refresh() end) end
+	local function skill() ME.After(0.5, function() ME.Call("trainer cap", Trainers.CheckCapped, Trainers) Trainers:Refresh() end) end
 	ME:On("CHAT_MSG_SKILL", skill)
 	ME:On("SKILL_LINES_CHANGED", skill)
 	ME:On("ZONE_CHANGED_NEW_AREA", function() Trainers:Refresh() end)
-	C_Timer.After(5, function() ME.Call("trainer cap", Trainers.CheckCapped, Trainers) end)
+	ME.After(5, function() ME.Call("trainer cap", Trainers.CheckCapped, Trainers) end)
 end

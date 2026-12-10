@@ -237,7 +237,7 @@ local pending
 local function soon(delay)
 	if pending then return end
 	pending = true
-	C_Timer.After(delay or 4, function()
+	ME.After(delay or 4, function()
 		pending = false
 		if InCombatLockdown() then ME:AfterCombat(function() LR:Check(true) end) else LR:Check(true) end
 	end)
@@ -249,5 +249,5 @@ function LR:OnLogin()
 	ME:Listen("SPELLS_UPDATED", function() soon(4) end)
 	ME:On("TRAINER_CLOSED", function() soon(1) end)
 	ME:On("PLAYER_LEVEL_UP", function() soon(6) end)
-	C_Timer.After(10, function() soon(0.1) end)
+	ME.After(10, function() soon(0.1) end)
 end

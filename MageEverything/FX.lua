@@ -390,7 +390,7 @@ function FX.Tween(key, from, to, duration, fn)
 	if not driver then
 		driver = CreateFrame("Frame")
 		driver:Hide()
-		driver:SetScript("OnUpdate", function(self)
+		driver:SetScript("OnUpdate", ME.Timed("FX update", function(self)
 			local now, any = GetTime(), false
 			for k, tw in pairs(tweens) do
 				local t = math.min(1, (now - tw.start) / tw.dur)
@@ -398,7 +398,7 @@ function FX.Tween(key, from, to, duration, fn)
 				if t >= 1 then tweens[k] = nil else any = true end
 			end
 			if not any then self:Hide() end
-		end)
+		end))
 	end
 	if from == to or (duration or 0) <= 0 then tweens[key] = nil fn(to) return end
 	tweens[key] = { from = from, to = to, start = GetTime(), dur = duration, fn = fn }

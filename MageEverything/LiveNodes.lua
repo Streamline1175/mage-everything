@@ -408,13 +408,13 @@ function Live:OnLogin()
 		if m then stats.lastMarked = GetTime() seeHerb(m, name) end
 	end)
 	ME:Listen("HERB_LOOTED", onPick)
-	C_Timer.NewTicker(0.2, function()
+	ME.NewTicker(0.2, function()
 		if not (ME.Routes:Following() or (ME.Overlay and ME.Overlay:Shown())) then lastTick = nil return end
 		ME.Call("live herbs", tick)
 	end)
 	-- Old marks go, now and then.
 	Live:Prune()
-	C_Timer.NewTicker(300, function() ME.Call("live herbs prune", Live.Prune, Live) end)
+	ME.NewTicker(300, function() ME.Call("live herbs prune", Live.Prune, Live) end)
 end
 
 -- Keeps the saved marks small: up and empty marks an hour at most (and

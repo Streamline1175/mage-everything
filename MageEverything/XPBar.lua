@@ -669,7 +669,7 @@ function XP:OnLogin()
 			local w = ME.db.xp.width
 			for i = 1, #motes do emitMote(w * i / #motes, true) end
 		end
-		C_Timer.After(0.5, function() XP:Update() end)
+		ME.After(0.5, function() XP:Update() end)
 	end)
 	-- Kill XP arrives as a chat line: "<mob> dies, you gain 120 experience.
 	-- (+60 exp Rested bonus)". Only real kill lines count (not quests or
@@ -702,7 +702,7 @@ function XP:OnLogin()
 			ME:Print(("Handing in your finished quests levels you up: %s XP ready, %s to go."):format(ME.Comma(ready), ME.Comma(need)))
 		end
 	end
-	ME:On("QUEST_LOG_UPDATE", function() C_Timer.After(1, function() ME.Call("XPBar quest prompt", questPrompt) end) end)
+	ME:On("QUEST_LOG_UPDATE", function() ME.After(1, function() ME.Call("XPBar quest prompt", questPrompt) end) end)
 	-- "You are resting": a gentle note on arriving at an inn or a city, at
 	-- most every half hour.
 	local restNoteAt = -3600
@@ -729,7 +729,7 @@ function XP:OnLogin()
 		end
 		demoXP = { cur = 6200, max = 21000, rested = 5000, quest = 2400 }
 		XP:Update()
-		demoTicker = C_Timer.NewTicker(1.8, function()
+		demoTicker = ME.NewTicker(1.8, function()
 			if not demoXP or not root:IsShown() then return end
 			local gain = math.random(900, 2600)
 			demoXP.cur = demoXP.cur + gain
@@ -749,10 +749,10 @@ function XP:OnLogin()
 	end)
 
 	-- Refresh the rate text.
-	C_Timer.NewTicker(10, function() XP:Update() end)
+	ME.NewTicker(10, function() XP:Update() end)
 	-- Ambient effects: a steady trickle of motes and an occasional sweep.
 	local sinceMote, sinceShine = 0, 0
-	C_Timer.NewTicker(0.1, function()
+	ME.NewTicker(0.1, function()
 		if not (root:IsShown() and ME.db.xp.effects) then return end
 		local st = style()
 		sinceMote = sinceMote + 0.1

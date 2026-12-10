@@ -252,7 +252,7 @@ local function onLoot(text)
 				if burst and now - burst.at > 1.5 then flush() end
 				if not burst then
 					burst = { at = now, extras = {} }
-					C_Timer.After(1.6, function() if burst and GetTime() - burst.at >= 1.5 then flush() end end)
+					ME.After(1.6, function() if burst and GetTime() - burst.at >= 1.5 then flush() end end)
 				end
 				if BY_ID[id] then
 					burst.ore = burst.ore or id

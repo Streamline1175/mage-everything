@@ -1415,7 +1415,7 @@ local function fill()
 		ph:SetShown(text == "")
 		if pendingSearch then return end
 		pendingSearch = true
-		C_Timer.After(0.3, function()
+		ME.After(0.3, function()
 			pendingSearch = false
 			Options:Search(self:GetText() or "")
 		end)
@@ -1663,6 +1663,7 @@ function Options:Diagnose(quiet)
 	-- What the game has actually sent this session.
 	do
 		local seen = ME.seen
+		for _, line in ipairs(ME.PerfReport and ME.PerfReport(6) or {}) do p("  performance: " .. line) end
 		p(("  events this session: own casts %d, target casts %d, focus casts %d, aura updates %d, proc glows %d"):format(
 			seen.casts, seen.targetCasts, seen.focusCasts, seen.auraEvents, seen.glows))
 		local unknown = {}
@@ -1794,6 +1795,7 @@ local function help()
 	print("  /mage portals - teleport and portal menu")
 	print("  /mage spec auto|arcane|fire|frost - override spec detection")
 	print("  /mage diag - show what the client lets the addon read (opens a window to copy from)")
+	print("  /mage perf - game freezes, and which part of the addon was slowest (/mage perf reset)")
 	print("  /mage profile - per-character settings: list, share, copy, new, delete, export, import, reset (/mage profiles opens the Profiles page)")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
@@ -1865,6 +1867,11 @@ local function slash(msg)
 		ME.Welcome:Toggle()
 	elseif msg == "diag" or msg == "debug" then
 		Options:Diagnose()
+	elseif msg == "perf" or msg == "lag" or msg == "cpu" then
+		for _, line in ipairs(ME.PerfReport(8)) do ME:Print(line) end
+	elseif msg == "perf reset" or msg == "lag reset" then
+		ME.PerfReset()
+		ME:Print("Timings cleared. /mage perf shows them again after a while.")
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
 	elseif msg == "auction" or msg == "ah" then
@@ -1916,7 +1923,7 @@ local function slash(msg)
 	elseif msg == "routes bigger" or msg == "routes grow" then ME.Routes:Resize(true)
 	elseif msg == "routes smaller" or msg == "routes shrink" then ME.Routes:Resize(false)
 	elseif msg == "routes best" or msg == "herbs best" then
-		if not (ME.Routes.plan and ME.Routes.plan.z) then ME.Routes:Plan() C_Timer.After(1.5, function() ME.Routes:Announce() end) else ME.Routes:Announce() end
+		if not (ME.Routes.plan and ME.Routes.plan.z) then ME.Routes:Plan() ME.After(1.5, function() ME.Routes:Announce() end) else ME.Routes:Announce() end
 	elseif msg == "plates" or msg == "plates test" then
 		ME.PlateEditor:Toggle()
 	elseif msg == "fct" then

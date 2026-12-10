@@ -44,9 +44,9 @@ local function buildBox()
 	box.no:SetPoint("BOTTOMRIGHT", -14, 12)
 	box.no:SetScript("OnClick", function() box:Hide() end)
 	box:SetScript("OnHide", function() boxRun, boxCloseAt = nil, nil end)
-	box:SetScript("OnUpdate", function(self)
+	box:SetScript("OnUpdate", ME.Timed("Tools update", function(self)
 		if boxCloseAt and GetTime() >= boxCloseAt then self:Hide() end
-	end)
+	end))
 	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingConfirm") end
 end
 
@@ -316,7 +316,7 @@ function Tools:Attach(f, h)
 		local step = (IsShiftKeyDown and IsShiftKeyDown()) and 10 or 1
 		Tools.Nudge(f, d[1] * step, d[2] * step)
 		-- Only this arrow press is kept from the game: every later key goes on again.
-		C_Timer.After(0, function()
+		ME.After(0, function()
 			if self.SetPropagateKeyboardInput and not inCombat() then pcall(self.SetPropagateKeyboardInput, self, true) end
 		end)
 	end)

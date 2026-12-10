@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.4"
+ME.version = "1.42.5"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -156,10 +156,146 @@ local function applyDefaults(dst, src)
 end
 
 ---------------------------------------------------------------------------
+-- Spike tracker
+-- Every event handler, timer and frame update of the add-on is timed. The
+-- slowest call of each is kept (/mage perf), a call over SPIKE_MS goes in
+-- the session log, and a game freeze over HITCH_MS is logged with how much
+-- of it was this add-on's code, so a hitch can be pinned on us or ruled out.
+---------------------------------------------------------------------------
+local clock = rawget(_G, "debugprofilestop")
+local stackOf = rawget(_G, "debugstack")
+local perf = { places = {}, used = 0, spikes = 0, hitches = 0, oursHitches = 0, worstHitch = 0,
+	frameTop = 0, frameTopLabel = nil, usedAtFrame = 0 }
+ME.perf = perf
+perf.SPIKE_MS, perf.HITCH_MS = 30, 150
+
+-- "File:line" of the code `level` calls above the caller ("?" if unknown).
+local function whereFrom(level)
+	if not stackOf then return "?" end
+	-- Called directly (no pcall), so level 1 is this function's caller.
+	local s = stackOf((level or 1) + 2, 1, 0)
+	if type(s) ~= "string" then return "?" end
+	local file, line = s:match("([%w_]+)%.lua[\"%]]*:(%d+)")
+	return file and (file .. ":" .. line) or "?"
+end
+ME.WhereFrom = whereFrom
+
+local function now() return GetTime and GetTime() or 0 end
+
+-- depth: timed calls inside timed calls (an event firing a message) count
+-- once towards the total.
+local depth = 0
+local function note(label, ms)
+	local p = perf.places[label]
+	if not p then
+		p = { n = 0, total = 0, max = 0 }
+		perf.places[label] = p
+	end
+	p.n, p.total = p.n + 1, p.total + ms
+	if ms > p.max then p.max, p.maxAt = ms, now() end
+	if depth == 0 then perf.used = perf.used + ms end
+	if ms > perf.frameTop then perf.frameTop, perf.frameTopLabel = ms, label end
+	if ms >= perf.SPIKE_MS then
+		perf.spikes = perf.spikes + 1
+		if ME.SessionLog and now() - (p.loggedAt or -1e9) > 60 then
+			p.loggedAt = now()
+			pcall(ME.SessionLog, "SPIKE", ("%s took %d ms"):format(label, ms))
+		end
+	end
+end
+ME.PerfNote = note
+
+-- fn wrapped so each call is timed under `label`.
+function ME.Timed(label, fn)
+	if not clock then return fn end
+	return function(...)
+		local t0 = clock()
+		depth = depth + 1
+		ME.Call(label, fn, ...) -- an error is logged (/mage errors) and does not stop the timing
+		depth = depth - 1
+		note(label, clock() - t0)
+	end
+end
+
+-- C_Timer.After / NewTicker, timed and labelled with where they were made.
+function ME.After(seconds, fn)
+	if not clock then return C_Timer.After(seconds, fn) end
+	return C_Timer.After(seconds, ME.Timed("timer " .. whereFrom(1), fn))
+end
+function ME.NewTicker(seconds, fn, iterations)
+	if not clock then return C_Timer.NewTicker(seconds, fn, iterations) end
+	return C_Timer.NewTicker(seconds, ME.Timed("ticker " .. whereFrom(1), fn), iterations)
+end
+
+-- Freeze detector: the time between two frames, and how much of it was ours.
+do
+	local f = CreateFrame("Frame")
+	local last, loggedAt = nil, -1e9
+	local function onUpdate()
+		local t = clock()
+		if last and now() > perf.quietUntil then
+			local ms = t - last
+			if ms >= perf.HITCH_MS then
+				local ours = perf.used - perf.usedAtFrame
+				perf.hitches = perf.hitches + 1
+				if ms > perf.worstHitch then perf.worstHitch = ms end
+				if ours >= ms / 2 then perf.oursHitches = perf.oursHitches + 1 end
+				if ME.SessionLog and now() - loggedAt > 20 then
+					loggedAt = now()
+					local top = perf.frameTopLabel and (", most in %s (%d ms)"):format(perf.frameTopLabel, perf.frameTop) or ""
+					pcall(ME.SessionLog, "FREEZE", ("game paused %d ms; Mage Everything code ran %d ms of it%s"):format(ms, ours, top))
+				end
+			end
+		end
+		last = clock()
+		perf.usedAtFrame, perf.frameTop, perf.frameTopLabel = perf.used, 0, nil
+	end
+	if clock then f:SetScript("OnUpdate", onUpdate) end
+	perf.frame = f
+	-- Loading screens are long gaps that are nobody's fault.
+	f:RegisterEvent("PLAYER_ENTERING_WORLD")
+	pcall(f.RegisterEvent, f, "LOADING_SCREEN_ENABLED")
+	pcall(f.RegisterEvent, f, "LOADING_SCREEN_DISABLED")
+	f:SetScript("OnEvent", function() perf.quietUntil = now() + 5; last = nil end)
+	perf.quietUntil = now() + 20
+end
+
+-- Lines for /mage perf and the session log.
+function ME.PerfReport(limit)
+	local lines, list = {}, {}
+	for label, p in pairs(perf.places) do list[#list + 1] = { label = label, p = p } end
+	local up = math.max(1, now() - (perf.since or 0))
+	lines[#lines + 1] = ("game freezes over %d ms: %d (worst %d ms), of which this add-on's code was at least half: %d; add-on calls over %d ms: %d; add-on code on average %.2f ms a second"):format(
+		perf.HITCH_MS, perf.hitches, perf.worstHitch, perf.oursHitches, perf.SPIKE_MS, perf.spikes, perf.used / up)
+	table.sort(list, function(a, b) return a.p.max > b.p.max end)
+	local slow = {}
+	for i = 1, math.min(limit or 6, #list) do
+		local e = list[i]
+		slow[#slow + 1] = ("%s %.1f ms (%d calls)"):format(e.label, e.p.max, e.p.n)
+	end
+	lines[#lines + 1] = "slowest single calls: " .. (#slow > 0 and table.concat(slow, ", ") or "none yet")
+	table.sort(list, function(a, b) return a.p.total > b.p.total end)
+	local busy = {}
+	for i = 1, math.min(limit or 6, #list) do
+		local e = list[i]
+		busy[#busy + 1] = ("%s %.2f ms/s"):format(e.label, e.p.total / up)
+	end
+	lines[#lines + 1] = "busiest overall: " .. (#busy > 0 and table.concat(busy, ", ") or "none yet")
+	return lines
+end
+
+function ME.PerfReset()
+	wipe(perf.places)
+	perf.used, perf.spikes, perf.hitches, perf.oursHitches, perf.worstHitch = 0, 0, 0, 0, 0
+	perf.usedAtFrame, perf.since = 0, now()
+end
+perf.since = now()
+
+---------------------------------------------------------------------------
 -- Event bus
 ---------------------------------------------------------------------------
 local frame = CreateFrame("Frame")
-local handlers = {}
+local handlers, labels = {}, {}
 ME.eventFrame = frame
 
 function ME:On(event, fn)
@@ -167,10 +303,12 @@ function ME:On(event, fn)
 	if not list then
 		list = {}
 		handlers[event] = list
+		labels[event] = {}
 		-- Some events may not exist on every build; never let that break loading.
 		pcall(frame.RegisterEvent, frame, event)
 	end
 	list[#list + 1] = fn
+	labels[event][#list] = event .. " " .. whereFrom(1)
 end
 
 -- Calls fn(...) safely: an error is logged (with its stack once Errors.lua
@@ -184,15 +322,23 @@ end
 ME.Call = call
 
 -- Internal (non-game) messages between modules.
-local messages = {}
+local messages, msgLabels = {}, {}
 function ME:Listen(msg, fn)
 	messages[msg] = messages[msg] or {}
+	msgLabels[msg] = msgLabels[msg] or {}
 	table.insert(messages[msg], fn)
+	msgLabels[msg][#messages[msg]] = msg .. " " .. whereFrom(1)
 end
 function ME:Fire(msg, ...)
 	local list = messages[msg]
 	if not list then return end
-	for i = 1, #list do call(msg, list[i], ...) end
+	local names = msgLabels[msg]
+	for i = 1, #list do
+		local t0 = clock and clock()
+		if t0 then depth = depth + 1 end
+		call(msg, list[i], ...)
+		if t0 then depth = depth - 1; note(names[i], clock() - t0) end
+	end
 end
 
 local errorsSeen = {}
@@ -210,7 +356,18 @@ end
 frame:SetScript("OnEvent", function(_, event, ...)
 	local list = handlers[event]
 	if not list then return end
-	for i = 1, #list do call(event, list[i], ...) end
+	if not clock then
+		for i = 1, #list do call(event, list[i], ...) end
+		return
+	end
+	local names = labels[event]
+	for i = 1, #list do
+		local t0 = clock()
+		depth = depth + 1
+		call(event, list[i], ...)
+		depth = depth - 1
+		note(names[i], clock() - t0)
+	end
 end)
 
 ---------------------------------------------------------------------------
@@ -635,7 +792,7 @@ ME:On("PLAYER_LOGIN", function()
 	pcall(ME.HookEditMode, ME)
 	-- Secure docked parts (the sheep button) are placed once the HUD has its
 	-- final size and scale.
-	C_Timer.After(1, function() ME:AfterCombat(function() ME:Redock() end) end)
+	ME.After(1, function() ME:AfterCombat(function() ME:Redock() end) end)
 	ME:Fire("READY")
 	if ME.profileNotice then ME:Print(ME.profileNotice) ME.profileNotice = nil end
 	ME:Print(("v%s loaded. /mage for options."):format(ME.version))

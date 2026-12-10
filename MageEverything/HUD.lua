@@ -504,19 +504,19 @@ function HUD:OnLogin()
 	rebuildBinds()
 
 	local elapsed = 0
-	root:SetScript("OnUpdate", function(_, dt)
+	root:SetScript("OnUpdate", ME.Timed("HUD update", function(_, dt)
 		elapsed = elapsed + dt
 		if elapsed < 0.1 then return end
 		elapsed = 0
 		local ok, err = pcall(render)
 		if not ok then ME:Error("HUD", err) end
-	end)
+	end))
 
 	local bindPending
 	local function queueBinds()
 		if bindPending then return end
 		bindPending = true
-		C_Timer.After(0.5, function()
+		ME.After(0.5, function()
 			bindPending = false
 			rebuildBinds()
 			main.key, queue[1].key, queue[2].key, react.key, panicFrame.icon.key = nil, nil, nil, nil, nil

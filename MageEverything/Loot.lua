@@ -327,7 +327,7 @@ end
 local function price(link, qty, tries)
 	local info = Value:Info(link)
 	if not info then
-		if (tries or 0) < 4 then C_Timer.After(0.5, function() price(link, qty, (tries or 0) + 1) end) end
+		if (tries or 0) < 4 then ME.After(0.5, function() price(link, qty, (tries or 0) + 1) end) end
 		return
 	end
 	local best, auction, vendor, source, dis = Value:Best(link, info)
@@ -617,7 +617,7 @@ function Loot:Celebrate(r, g, b)
 	if bar.shine and bar.shine.Play then bar.shine.Play() end
 	if bar.icon.pop then bar.icon.pop:Stop() bar.icon.pop:Play() end
 	bar.icon.ring:SetColorTexture(r or 1, g or 0.82, b or 0.3, 1)
-	C_Timer.After(3, function() if bar then bar.icon.ring:SetColorTexture(0.9, 0.73, 0.4, 1) end end)
+	ME.After(3, function() if bar then bar.icon.ring:SetColorTexture(0.9, 0.73, 0.4, 1) end end)
 end
 
 function Loot:Refresh()
@@ -828,7 +828,7 @@ local function ensureFeed()
 			fs:SetJustifyH("LEFT")
 			feed.lines[i] = fs
 		end
-		C_Timer.NewTicker(0.5, feedDraw)
+		ME.NewTicker(0.5, feedDraw)
 	end
 end
 
@@ -972,14 +972,14 @@ function Loot:OnLogin()
 			if i > KEEP then break end
 			feedLines[#feedLines + 1] = { icon = e.icon, text = e.text, value = e.value or 0, at = -1000, keep = true, t = e.t }
 		end
-		if db().feed and not ME.Providers:Yield("lootFeed") then ensureFeed() C_Timer.After(0, feedDraw) end
+		if db().feed and not ME.Providers:Yield("lootFeed") then ensureFeed() ME.After(0, feedDraw) end
 	end
 	ME:On("CHAT_MSG_LOOT", onLoot)
 	ME:On("CHAT_MSG_MONEY", onMoney)
 	ME:Listen("LOOT_SLOT_TAKEN", onSlotTaken)
 	ME:Listen("DEMO", function() Loot:Refresh() end)
 	ME:Listen("FARM_UPDATED", function() Loot:Refresh() end)
-	C_Timer.NewTicker(30, function() Loot:Refresh() end)
+	ME.NewTicker(30, function() Loot:Refresh() end)
 	self:Refresh()
 end
 

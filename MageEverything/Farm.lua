@@ -299,7 +299,7 @@ local function signal(kind, name, guid, amount)
 			if e.guid and e.name then names[e.guid] = names[e.guid] or e.name end
 			if guid and not kills[guid] then
 				kills[guid] = { at = now, name = e.name, pull = e.pull }
-				C_Timer.After(MERGE + 0.2, function() lootCheck(guid) end)
+				ME.After(MERGE + 0.2, function() lootCheck(guid) end)
 			end
 			count(e)
 			if kind == "xp" then addXP(e, amount) end
@@ -310,14 +310,14 @@ local function signal(kind, name, guid, amount)
 	recent[#recent + 1] = e
 	if guid then
 		kills[guid] = { at = now, name = name }
-		C_Timer.After(MERGE + 0.2, function() lootCheck(guid) end)
+		ME.After(MERGE + 0.2, function() lootCheck(guid) end)
 	end
 	if name then
 		count(e)
 		if kind == "xp" then addXP(e, amount) end
 	else
 		-- No name yet: the XP line may bring it. Count it when the wait is over.
-		C_Timer.After(MERGE + 0.1, function()
+		ME.After(MERGE + 0.1, function()
 			if not e.counted then
 				if e.guid and isCreature(e.guid) then e.name = fallbackName(e.guid) end
 				count(e)
@@ -634,7 +634,7 @@ function Farm:OnLogin()
 		elseif pull then
 			-- Kill signals can trail the end of the fight by a moment.
 			local p, ended = pull, GetTime()
-			C_Timer.After(MERGE + 0.3, function()
+			ME.After(MERGE + 0.3, function()
 				if pull == p then pull = nil end
 				pullOver(p, ended)
 			end)
@@ -642,8 +642,8 @@ function Farm:OnLogin()
 	end)
 	ME:On("PLAYER_DEAD", function() if pull then pull.died = true end end)
 	ME:On("BAG_UPDATE_DELAYED", bagSample)
-	C_Timer.NewTicker(30, sweep)
-	C_Timer.After(3, bagSample)
+	ME.NewTicker(30, sweep)
+	ME.After(3, bagSample)
 	local proc = G("TooltipDataProcessor")
 	local kinds = G("Enum") and Enum.TooltipDataType
 	if proc and proc.AddTooltipPostCall and kinds then

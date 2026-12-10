@@ -302,12 +302,12 @@ local function build()
 	end)
 	frame.more:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	local acc = 0
-	frame:SetScript("OnUpdate", function(_, elapsed)
+	frame:SetScript("OnUpdate", ME.Timed("RouteStats update", function(_, elapsed)
 		acc = acc + (elapsed or 0)
 		if acc < 0.5 then return end
 		acc = 0
 		ME.Call("route stats", RS.Refresh, RS)
-	end)
+	end))
 	frame:Hide()
 end
 

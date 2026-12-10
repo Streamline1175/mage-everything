@@ -993,7 +993,7 @@ local fails = setmetatable({}, { __mode = "k" }) -- job -> what to do if it fail
 function run(fn, key, onFail)
 	if not runner then
 		runner = CreateFrame("Frame")
-		runner:SetScript("OnUpdate", function()
+		runner:SetScript("OnUpdate", ME.Timed("Routes update", function()
 			local keys = {}
 			for k in pairs(jobs) do keys[#keys + 1] = k end
 			for _, k in ipairs(keys) do
@@ -1010,7 +1010,7 @@ function run(fn, key, onFail)
 					fails[co] = nil
 				end
 			end
-		end)
+		end))
 	end
 	local co = coroutine.create(fn)
 	fails[co] = onFail
@@ -1695,7 +1695,7 @@ function Routes:StartOrStop()
 	ME:Print("Working out the best herb loop here...")
 	self:Plan(map)
 	local tries, t = 0, nil
-	t = C_Timer.NewTicker(0.5, function()
+	t = ME.NewTicker(0.5, function()
 		tries = tries + 1
 		local p = self.plan
 		-- Started by hand meanwhile: nothing more to do.
@@ -3999,7 +3999,7 @@ local function buildArrow()
 	arrow:SetScript("OnDragStop", function(self)
 		ME.Call("route arrow drag", savedArrowSpot, self)
 		-- The release that ends a drag is not a click (some clients send one).
-		C_Timer.After(0.05, function() self.dragged = nil end)
+		ME.After(0.05, function() self.dragged = nil end)
 	end)
 	arrow:SetScript("OnClick", function(self, button)
 		if self.dragged then self.dragged = nil return end -- the end of a drag, not a click
@@ -4027,7 +4027,7 @@ local function buildArrow()
 		GameTooltip:Show()
 	end)
 	arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	arrow:SetScript("OnUpdate", function(_, elapsed) ME.Call("route arrow", Routes.UpdateArrow, Routes, elapsed) end)
+	arrow:SetScript("OnUpdate", ME.Timed("route arrow", function(_, elapsed) Routes:UpdateArrow(elapsed) end))
 end
 
 -- Green when you are heading at it, gold when it is to the side, red when
@@ -4358,12 +4358,12 @@ function Routes:OnLogin()
 	-- Find Herbs turned on or off (by you, or any add-on): the button follows.
 	ME:On("MINIMAP_UPDATE_TRACKING", function() if follow then Routes:CheckFindHerbs() end end)
 
-	C_Timer.NewTicker(0.25, function() ME.Call("route follow", followTick) end)
-	C_Timer.NewTicker(0.1, function() ME.Call("route live", liveTick) end)
+	ME.NewTicker(0.25, function() ME.Call("route follow", followTick) end)
+	ME.NewTicker(0.1, function() ME.Call("route live", liveTick) end)
 	-- Elites on nameplates: remembered so loops keep away from them.
 	ME:On("NAME_PLATE_UNIT_ADDED", function(unit) Routes:SawUnit(unit) end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function()
-		if win and win:IsShown() then C_Timer.After(1, function() Routes:Plan() end) end
+		if win and win:IsShown() then ME.After(1, function() Routes:Plan() end) end
 	end)
 	local wm = G("WorldMapFrame")
 	if type(wm) == "table" then

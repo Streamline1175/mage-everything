@@ -1145,7 +1145,7 @@ local function trailTo(o, v)
 	end
 	if o.trailPending then return end
 	o.trailPending = true
-	C_Timer.After(0.45, function()
+	ME.After(0.45, function()
 		o.trailPending = false
 		if type(o.trailValue) ~= "boolean" then pcall(barValue, o.trail, o.trailValue, true) end
 	end)
@@ -1394,7 +1394,7 @@ local function castStart(o, unit, channel)
 				Plates.timerError = tostring(err)
 				if Plates.timerFails >= 3 then
 					Plates.timerOK = false
-					C_Timer.After(0, function() Plates:RefreshAll() end)
+					ME.After(0, function() Plates:RefreshAll() end)
 				end
 			end
 		end
@@ -1440,7 +1440,7 @@ local function castStop(o, how)
 		c.target:SetText("")
 		c.onYou:SetAlpha(0)
 		local token = o.castToken
-		C_Timer.After(0.6, function()
+		ME.After(0.6, function()
 			if o.castToken == token and not o.casting then c:Hide() end
 		end)
 		return
@@ -1732,7 +1732,7 @@ function Plates:OnLogin()
 	ME:On("UNIT_THREAT_SITUATION_UPDATE", looks)
 	ME:On("UNIT_THREAT_LIST_UPDATE", looks)
 	-- Tracked states, threat and the default plate staying hidden.
-	C_Timer.NewTicker(0.2, function()
+	ME.NewTicker(0.2, function()
 		for unit, o in pairs(overlays) do
 			if ME.Bool(UnitIsDead(unit)) then
 				release(unit)
@@ -1744,7 +1744,7 @@ function Plates:OnLogin()
 			end
 		end
 	end)
-	C_Timer.NewTicker(0.1, castTimers)
+	ME.NewTicker(0.1, castTimers)
 	-- Demo mode ending leaves the plate editor's samples alone while it is open.
 	ME:Listen("DEMO", function(on)
 		if not on and ME.PlateEditor and ME.PlateEditor:IsOpen() then return end
@@ -1752,7 +1752,7 @@ function Plates:OnLogin()
 	end)
 	-- Build a few plates up front, so none have to be made mid-fight.
 	for _ = 1, 8 do pool[#pool + 1] = create() end
-	C_Timer.After(1, function() Plates:RefreshAll() end)
+	ME.After(1, function() Plates:RefreshAll() end)
 end
 
 -- For /mage diag and the session log.

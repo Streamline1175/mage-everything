@@ -490,7 +490,7 @@ function Rem:OnLogin()
 	local function queue()
 		if pending then return end
 		pending = true
-		C_Timer.After(0.4, function()
+		ME.After(0.4, function()
 			pending = false
 			Rem:Update()
 		end)
@@ -568,13 +568,13 @@ function Rem:OnLogin()
 				name, table.concat(short, " and ")))
 		end
 	end
-	local function soon() C_Timer.After(2, function() ME.Call("dungeonPrompt", dungeonPrompt) end) end
+	local function soon() ME.After(2, function() ME.Call("dungeonPrompt", dungeonPrompt) end) end
 	ME:On("PLAYER_ENTERING_WORLD", soon)
 	ME:On("ZONE_CHANGED_NEW_AREA", soon)
 
-	C_Timer.NewTicker(1, queue) -- corpse range changes as you move
+	ME.NewTicker(1, queue) -- corpse range changes as you move
 	-- Keep the drink / eat glow in step with health and mana.
-	C_Timer.NewTicker(0.5, function()
+	ME.NewTicker(0.5, function()
 		if InCombatLockdown() then return end
 		for _, b in ipairs(buttons) do
 			if b.need and b:IsShown() then updateNeed(b) end

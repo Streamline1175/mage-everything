@@ -480,3 +480,37 @@ add({ key = "uiaddons", name = "Add-ons tab: recommended add-ons and which you h
 		e.wait(0.2)
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
+
+add({ key = "perfspike", name = "Lag tracker: slow calls and game freezes are logged", group = "Setup",
+	desc = "Every event handler, timer and frame update of the add-on is timed. A call slower than 30 ms goes in the session log by name, a game freeze is logged with how much of it was the add-on's own code, and /mage perf lists the slowest parts.",
+	zone = TARREN,
+	script = function(e)
+		local ME = SIMAPI.ns
+		local perf = ME.perf
+		e.expect(perf ~= nil and next(perf.places) ~= nil, "Timings are being collected")
+		perf.quietUntil = 0
+		local spikes0, freezes0 = perf.spikes, perf.hitches
+		-- A handler that takes 60 ms (game time stands in for the clock here).
+		ME:On("PLAYER_FLAGS_CHANGED", function() W.now = W.now + 0.06 end)
+		W.fire("PLAYER_FLAGS_CHANGED", "player")
+		e.wait(0.2)
+		e.expect(perf.spikes > spikes0, "A 60 ms handler counts as a slow call")
+		-- Add-on code that stalls the game for 400 ms between two frames.
+		local frameTick = perf.frame:GetScript("OnUpdate")
+		frameTick(perf.frame, 0.016)
+		ME.Timed("stall test", function() W.now = W.now + 0.4 end)()
+		frameTick(perf.frame, 0.4)
+		e.expect(perf.hitches > freezes0 and perf.oursHitches > 0, "A 400 ms stall in add-on code counts as a freeze caused by the add-on")
+		-- A freeze with none of our code in it is counted as someone else's.
+		local ours0 = perf.oursHitches
+		frameTick(perf.frame, 0.016)
+		W.now = W.now + 0.3
+		frameTick(perf.frame, 0.3)
+		e.expect(perf.hitches > freezes0 + 1 and perf.oursHitches == ours0, "A 300 ms freeze outside the add-on is not put on the add-on")
+		local log = table.concat(ME.root.session or {}, "\n")
+		e.expect(log:find("SPIKE%s+PLAYER_FLAGS_CHANGED") ~= nil, "The session log names the slow handler")
+		e.expect(log:find("FREEZE%s+game paused 4%d%d ms; Mage Everything code ran 4%d%d ms") ~= nil, "The session log has the freeze and the add-on's share")
+		local report = table.concat(ME.PerfReport(6), "\n")
+		e.expect(report:find("game freezes over 150 ms: %d+") and report:find("slowest single calls: stall test"),
+			"/mage perf lists the freezes and the slowest call first")
+	end })

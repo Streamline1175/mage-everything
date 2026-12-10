@@ -763,6 +763,6 @@ function I:OnLogin()
 			if lap.name ~= zone() and lap.elapsed >= 120 then I:Lap(nil, true) else s.lapStart = s.lapStart or snapshot(s) end
 		end
 	end)
-	C_Timer.NewTicker(1, tickTime)
-	C_Timer.NewTicker(60, function() pcall(I.Check) end)
+	ME.NewTicker(1, tickTime)
+	ME.NewTicker(60, function() pcall(I.Check) end)
 end

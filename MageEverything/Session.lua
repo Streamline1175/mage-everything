@@ -83,16 +83,16 @@ function Session:OnLogin()
 	add("LOGIN", ("Mage Everything %s, client %s, level %d, profile %s, zone %s"):format(ME.version, tostring(build),
 		UnitLevel("player") or 0, tostring(ME.profileName), tostring(GetZoneText and GetZoneText() or "?")))
 	-- Full snapshot once the spellbook and talents have settled.
-	C_Timer.After(6, function()
+	ME.After(6, function()
 		add("DIAG", "snapshot at login:")
 		for line in (ME.Options:Diagnose(true) or ""):gmatch("[^\n]+") do log[#log + 1] = "            " .. line end
 	end)
 
-	ME:On("PLAYER_REGEN_DISABLED", function() C_Timer.After(0.1, startFight) end)
+	ME:On("PLAYER_REGEN_DISABLED", function() ME.After(0.1, startFight) end)
 	ME:On("PLAYER_REGEN_ENABLED", endFight)
 	-- Prompts the HUD showed (counted once per change).
 	local lastReaction
-	C_Timer.NewTicker(0.25, function()
+	ME.NewTicker(0.25, function()
 		if fight then
 			fight.maxEnemies = math.max(fight.maxEnemies, S.enemies or 0)
 			local r = ME.suggestedReaction

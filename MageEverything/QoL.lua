@@ -168,7 +168,7 @@ function QoL:SellJunk(manual)
 		if #kept == 0 and M and M.SellAllJunkItems then
 			local before = GetMoney() or 0
 			pcall(M.SellAllJunkItems)
-			C_Timer.After(1, function()
+			ME.After(1, function()
 				local got = (GetMoney() or 0) - before
 				if got > 0 then ME:Print(("Sold your junk for %s."):format(ME.Value.Money(got))) end
 				QoL:UpdateJunkButton()
@@ -178,7 +178,7 @@ function QoL:SellJunk(manual)
 	end
 	sale = { list = list, i = 1, sold = 0, value = 0, links = {}, manual = manual }
 	saleStep()
-	if sale then sale.ticker = C_Timer.NewTicker(0.2, function() ME.Call("QoL sell junk", saleStep) end) end
+	if sale then sale.ticker = ME.NewTicker(0.2, function() ME.Call("QoL sell junk", saleStep) end) end
 end
 
 function QoL:UpdateJunkButton()
@@ -256,7 +256,7 @@ function QoL:OnLogin()
 		end
 		QoL:UpdateJunkButton()
 		-- The window's position settles a moment after it opens.
-		C_Timer.After(0.1, function() ME.Call("QoL junk button", function() QoL:UpdateJunkButton() end) end)
+		ME.After(0.1, function() ME.Call("QoL junk button", function() QoL:UpdateJunkButton() end) end)
 	end)
 	ME:On("MERCHANT_CLOSED", function()
 		merchantOpen = false
@@ -423,7 +423,7 @@ function QoL:OnLogin()
 	for _, ev in ipairs({ "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST", "SKILL_LINES_CHANGED" }) do
 		ME:On(ev, again)
 	end
-	C_Timer.NewTicker(2, function() ME.Call("node icons", again) end)
+	ME.NewTicker(2, function() ME.Call("node icons", again) end)
 	local watched = {}
 	for _, n in ipairs(NODE_CVARS) do watched[n:lower()] = n end
 	ME:On("CVAR_UPDATE", function(name)

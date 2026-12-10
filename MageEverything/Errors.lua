@@ -222,7 +222,7 @@ function Errors:OnLogin()
 	while #s.list > MAX do table.remove(s.list) end
 	-- Another add-on may have taken the handler over since load.
 	hookHandler()
-	C_Timer.After(5, hookHandler)
+	ME.After(5, hookHandler)
 	-- BugGrabber keeps the handler to itself: listen to it instead.
 	local BG = G("BugGrabber")
 	if type(BG) == "table" and BG.RegisterCallback then

@@ -214,9 +214,9 @@ local function checkBags()
 end
 
 function Focus:OnLogin()
-	C_Timer.NewTicker(0.25, function() ME.Call("focus", Focus.Update, Focus) end)
-	C_Timer.NewTicker(2, function() ME.Call("run bags", checkBags) end)
+	ME.NewTicker(0.25, function() ME.Call("focus", Focus.Update, Focus) end)
+	ME.NewTicker(2, function() ME.Call("run bags", checkBags) end)
 	-- A fight: everything back at once.
 	ME:On("PLAYER_REGEN_DISABLED", function() inFight = true Focus:Update() end)
-	ME:On("PLAYER_REGEN_ENABLED", function() inFight = false C_Timer.After(0.5, function() Focus:Update() end) end)
+	ME:On("PLAYER_REGEN_ENABLED", function() inFight = false ME.After(0.5, function() Focus:Update() end) end)
 end

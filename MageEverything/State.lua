@@ -1197,8 +1197,8 @@ function State:OnLogin()
 			ME.Forget("ChillArmor")
 		end
 	end
-	C_Timer.NewTicker(2, syncBuffs)
-	ME:On("PLAYER_ENTERING_WORLD", function() C_Timer.After(2, syncBuffs) end)
+	ME.NewTicker(2, syncBuffs)
+	ME:On("PLAYER_ENTERING_WORLD", function() ME.After(2, syncBuffs) end)
 	ME:On("UNIT_AURA", function(unit)
 		if unit ~= "player" then return end
 		seen.auraEvents = seen.auraEvents + 1
@@ -1327,7 +1327,7 @@ function State:OnLogin()
 
 	self:Refresh(true)
 	-- Keep state (and proc banners) current even when the HUD is hidden.
-	C_Timer.NewTicker(0.2, function()
+	ME.NewTicker(0.2, function()
 		local ok, err = pcall(State.Refresh, State)
 		if not ok then ME:Error("State", err) end
 	end)

@@ -186,7 +186,7 @@ function Training:OnLogin()
 		wipe(memo)
 		if not ME.db.reminders.trainer or type(level) ~= "number" then return end
 		-- The spellbook updates a moment after the level-up event.
-		C_Timer.After(1.5, function()
+		ME.After(1.5, function()
 			for _, b in ipairs(Training:Books(level)) do
 				if b.level == level then ME:Print("Not at the trainer: " .. Training:DescribeBook(b) .. ".") end
 			end

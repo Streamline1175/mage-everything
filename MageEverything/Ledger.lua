@@ -347,7 +347,7 @@ function Ledger:OnLogin()
 	ME:Listen("FARM_KILL", function() addZone("k", 1) end)
 	ME:Listen("XP_FEED", function(amount) addZone("x", tonumber(amount) or 0) end)
 	local lastElapsed
-	C_Timer.NewTicker(20, function()
+	ME.NewTicker(20, function()
 		local e = ME.Loot:Elapsed()
 		local delta = e - (lastElapsed or e)
 		lastElapsed = e
@@ -358,9 +358,9 @@ function Ledger:OnLogin()
 	ME:Listen("BAGS_CHANGED", function()
 		if GetTime() - bagsAt < 10 then return end
 		bagsAt = GetTime()
-		C_Timer.After(1, function() Ledger:Snapshot(true) end)
+		ME.After(1, function() Ledger:Snapshot(true) end)
 	end)
-	ME:On("BANKFRAME_OPENED", function() C_Timer.After(0.5, function() Ledger:Snapshot(true, true) end) end)
+	ME:On("BANKFRAME_OPENED", function() ME.After(0.5, function() Ledger:Snapshot(true, true) end) end)
 	ME:On("BANKFRAME_CLOSED", function() Ledger:Snapshot(true) end)
-	C_Timer.After(5, function() Ledger:Snapshot(true) end)
+	ME.After(5, function() Ledger:Snapshot(true) end)
 end

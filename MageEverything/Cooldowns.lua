@@ -132,5 +132,5 @@ function CDs:OnLogin()
 	ME:On("SPELL_UPDATE_COOLDOWN", function() CDs:Update() end)
 	ME:On("SPELL_UPDATE_USABLE", function() CDs:Update() end)
 	-- Catch cooldowns ending between events.
-	C_Timer.NewTicker(0.25, function() CDs:Update() end)
+	ME.NewTicker(0.25, function() CDs:Update() end)
 end

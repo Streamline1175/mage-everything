@@ -515,11 +515,11 @@ function HerbMap:OnLogin()
 			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", function() HerbMap:RefreshWorld() end) end
 		end)
 	end
-	C_Timer.NewTicker(0.25, function() ME.Call("herb minimap", HerbMap.RefreshMinimap, HerbMap) end)
+	ME.NewTicker(0.25, function() ME.Call("herb minimap", HerbMap.RefreshMinimap, HerbMap) end)
 	HerbMap.FollowPins(miniPins)
 	local follower = CreateFrame("Frame")
-	follower:SetScript("OnUpdate", function() ME.Call("minimap pins", HerbMap.FollowTick) end)
-	C_Timer.After(15, function() HerbMap:LoadGatherMateData() end)
+	follower:SetScript("OnUpdate", ME.Timed("minimap pins", HerbMap.FollowTick))
+	ME.After(15, function() HerbMap:LoadGatherMateData() end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function() HerbMap.cache = nil end)
 	ME:On("SKILL_LINES_CHANGED", function() HerbMap.cache = nil end)
 end

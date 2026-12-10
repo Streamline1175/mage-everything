@@ -639,8 +639,8 @@ end
 function Herbs:OnLogin()
 	buildMini()
 	-- The skill list can arrive a moment after login.
-	C_Timer.After(2, function() Herbs:RefreshMini() end)
-	ME:On("PLAYER_ENTERING_WORLD", function() C_Timer.After(1, function() Herbs:RefreshMini() end) end)
+	ME.After(2, function() Herbs:RefreshMini() end)
+	ME:On("PLAYER_ENTERING_WORLD", function() ME.After(1, function() Herbs:RefreshMini() end) end)
 	ME:On("CHAT_MSG_LOOT", onLoot)
 	-- Banner when a skill-up unlocks a new herb.
 	local last = self:Skill()

@@ -115,11 +115,42 @@ end
 -- Returns nil (not gear for a mage), or a table:
 --   gain (score points), percent, replaces (link or nil), level (required
 --   level when above yours), score.
+-- Answers are kept per item until your gear, level, spec or price addons
+-- change (or two minutes pass): Pawn's upgrade check is slow, and the bag
+-- scan asks about every piece of gear you carry.
+local compareCache, compareGen = {}, 1
+local COMPARE_TTL = 120
+function Up.Forget() compareGen = compareGen + 1 end
+for _, ev in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED" }) do
+	ME:On(ev, Up.Forget)
+end
+ME:Listen("SPEC_CHANGED", Up.Forget)
+ME:Listen("PROVIDERS_CHANGED", Up.Forget)
+
+local compareNow
 function Up:Compare(link)
+	if type(link) ~= "string" then return (compareNow(self, link)) end
+	local e = compareCache[link]
+	local t = GetTime()
+	local pawn = type(rawget(_G, "PawnIsItemAnUpgrade")) == "function"
+	if e and e.gen == compareGen and e.pawn == pawn and t - e.at < COMPARE_TTL then return e.c or nil end
+	local c, keep = compareNow(self, link)
+	if keep then
+		e = e or {}
+		e.c, e.gen, e.at, e.pawn = c or false, compareGen, t, pawn
+		compareCache[link] = e
+	end
+	return c
+end
+
+-- Returns the comparison, and whether it may be kept (the item's data and
+-- Pawn's answer were both there).
+compareNow = function(self, link)
 	local info = Value:Info(link)
-	if not self:Wearable(info) then return nil end
+	if not info then return nil, false end
+	if not self:Wearable(info) then return nil, true end
 	local score = self:Score(link, info)
-	if score <= 0 then return nil end
+	if score <= 0 then return nil, true end
 	local slots = SLOTS[info.equipLoc]
 	local worst, replaces
 	for _, slot in ipairs(slots) do
@@ -131,12 +162,13 @@ function Up:Compare(link)
 	if info.equipLoc == "INVTYPE_2HWEAPON" then
 		worst = worst + (equippedScore(17))
 	end
-	if replaces and replaces == link then return nil end
+	if replaces and replaces == link then return nil, true end
 	local gain = score - worst
 	local level = (info.minLevel or 0) > (UnitLevel("player") or 1) and info.minLevel or nil
 	local c = { gain = gain, percent = worst > 0 and (gain / worst * 100) or 100, replaces = replaces, level = level,
 		score = score, info = info }
 	-- With Pawn installed and a scale set up, its answer is used instead.
+	local keep = true
 	if db().pawn ~= false and ME.Providers then
 		local pct, scale, existing = ME.Providers:Pawn(link)
 		if pct == false then
@@ -145,9 +177,11 @@ function Up:Compare(link)
 			c.pawn, c.pawnScale = pct, scale
 			c.percent = pct
 			if existing then c.replaces = existing end
+		elseif type(rawget(_G, "PawnGetItemData")) == "function" then
+			keep = false -- Pawn is there but had no answer yet: ask again next time
 		end
 	end
-	return c
+	return c, keep
 end
 
 -- A real upgrade: better by a margin, so near-ties do not nag.
@@ -238,7 +272,7 @@ function Up:OnLogin()
 		local c = Up:Compare(link)
 		if Up:IsUpgrade(c) then alert(link, c) end
 	end)
-	ME:On("QUEST_COMPLETE", function() C_Timer.After(0.3, questChoices) end)
+	ME:On("QUEST_COMPLETE", function() ME.After(0.3, questChoices) end)
 	local proc = G("TooltipDataProcessor")
 	local kind = G("Enum") and Enum.TooltipDataType and Enum.TooltipDataType.Item
 	if proc and proc.AddTooltipPostCall and kind then

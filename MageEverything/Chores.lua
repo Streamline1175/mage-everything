@@ -248,7 +248,7 @@ local function complete()
 	local title = G("GetTitleText") and ME.Try(GetTitleText)
 	local first = GetNumQuestChoices() or 0
 	if first > 1 or logChoices(id) > 1 then return end
-	C_Timer.After(0.3, function()
+	ME.After(0.3, function()
 		if held() then return end
 		local qf = G("QuestFrame")
 		if type(qf) == "table" and qf.IsShown and not qf:IsShown() then return end
