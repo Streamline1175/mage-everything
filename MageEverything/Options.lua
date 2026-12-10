@@ -1797,6 +1797,8 @@ local function help()
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
 	print("  /mage routes - Gathering routes: most profitable herbs (or ore, with Mining) in this zone and the best loop to farm them; /mage routes ore | herbs | both - what the routes gather")
 	print("  /mage trainers - Herbalism and Mining trainers on both continents, nearest first, and what you can train next")
+	print("  /mage auction - the auction pile: post price, deposit, sales a day, expected profit (/mage ah charts for the graphs)")
+	print("  /mage stats [gold | xp | loot | mobs | dungeons | gathering] - graphs of everything the addon records")
 	print("  /mage farm - Where to farm herbs: every zone's best loop for your level, best gold per hour first")
 	print("  /mage farm best - print the best zone to farm herbs now; /mage routes best - print this zone's best loop")
 	print("  /mage routes save | forget - keep this zone's loop as it is, or forget it; /mage routes leaveout | addspot - leave the next stop out, or add the spot nearest you; /mage routes skill - rate routes by skill points or gold; /mage routes bigger | smaller - grow or shrink the loop shown; /mage routes stats - live run stats and pick list")
@@ -1863,6 +1865,12 @@ local function slash(msg)
 		Options:Diagnose()
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "auction" or msg == "ah" then
+		ME.LootWindow:Toggle(10)
+	elseif msg == "auction charts" or msg == "ah charts" or msg == "auction pile" then
+		ME.Auction:Show()
+	elseif cmd == "stats" or cmd == "graphs" or cmd == "charts" then
+		ME.Stats:Show((arg and arg ~= "") and arg:lower() or nil)
 	elseif msg == "trainers" or msg == "trainer" or msg == "train" then
 		ME.Trainers:Toggle()
 	elseif msg == "routes ore" or msg == "routes mining" or msg == "routes herbs" or msg == "routes both" then
@@ -1902,7 +1910,7 @@ local function slash(msg)
 	elseif msg == "routes leaveout" or msg == "routes leave out" then ME.Routes:LeaveOut()
 	elseif msg == "routes addspot" or msg == "routes add" then ME.Routes:AddNearest()
 	elseif msg == "routes skill" then ME.Routes:ToggleSkillUp()
-	elseif msg == "routes stats" or msg == "stats" then ME.RouteStats:Toggle()
+	elseif msg == "routes stats" then ME.RouteStats:Toggle()
 	elseif msg == "routes bigger" or msg == "routes grow" then ME.Routes:Resize(true)
 	elseif msg == "routes smaller" or msg == "routes shrink" then ME.Routes:Resize(false)
 	elseif msg == "routes best" or msg == "herbs best" then

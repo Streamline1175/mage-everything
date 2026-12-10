@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.41.0"
+ME.version = "1.42.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ ME.defaults = {
 		stock = { teleport = 5, portal = 5, powder = 10, feather = 10 } },
 	loot = { enabled = true, alerts = true, chat = true, bar = true, barScale = 1.0, minValue = 1, qualityAt = 3, keepJunk = true, boe = true, runs = true, rollAdvice = true, tooltips = true, goal = 0, hourLimit = 5, services = true, feed = true, feedKeep = true, feedSide = 1, coinIcons = true,
 		ignore = {}, prices = {}, goals = {}, wish = {}, sourceTips = true, sellOldGear = false, autoGreed = false, autoGreedMax = 2,
-		slowNudge = true, lapOnZone = true, barLine = 1, barText = "{net}/h net  luck {luck}" },
+		slowNudge = true, lapOnZone = true, ahHours = 24, ahRelists = 5, barLine = 1, barText = "{net}/h net  luck {luck}" },
 	upgrades = { enabled = true, loot = true, quest = true, tooltip = true, margin = 5, pawn = true },
 	rares = { enabled = true, sound = true, chat = true, vignettes = true, repeatAfter = 300 },
 	group = { enabled = true, intellect = true, intellectAll = false, curse = true, decurseBar = true, barScale = 1.0, requests = true },

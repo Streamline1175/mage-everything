@@ -19,6 +19,8 @@ local function entries()
 	return {
 		{ ME.ICON, "Options", function() ME.Options:Open() end, "Every setting, in tabs" },
 		{ "Interface\\Icons\\INV_Misc_Coin_01", "Loot and gold", function() ME.LootWindow:Toggle() end, "Session, last kills, mobs, dungeons, party, history" },
+		{ "Interface\\Icons\\INV_Misc_Spyglass_03", "Stats and graphs", function() ME.Stats:Toggle() end, "Gold, XP, loot, mobs, dungeons and gathering as charts" },
+		{ "Interface\\Icons\\INV_Misc_Coin_17", "Auction pile", function() ME.Auction:Toggle() end, "What to post, what it sells for, deposits and sales a day, with charts" },
 		{ "Interface\\Icons\\Spell_Frost_FrostArmor02", "Nameplate editor", function() ME.PlateEditor:Toggle() end, "Styles, colours and sizes with sample plates" },
 		{ "Interface\\Icons\\Spell_Arcane_PortalDalaran", "Portals and teleports", function() ME.Portals:Toggle() end, "Left-click teleports, right-click opens a portal" },
 		{ "Interface\\Icons\\INV_Misc_Flower_02", "Herbalism tracker", function() ME.Herbs:Toggle() end, "Skill, next herb and every node" },
@@ -247,6 +249,8 @@ function MageEverything_Bind(what)
 	elseif what == "routesmaller" then ME.Routes:Resize(false)
 	elseif what == "routestats" then ME.RouteStats:Toggle()
 	elseif what == "trainers" then ME.Trainers:Toggle()
+	elseif what == "stats" then ME.Stats:Toggle()
+	elseif what == "auction" then ME.Auction:Toggle()
 	elseif what == "bagsfull" then if ME.Extras.Destroy then ME.Extras.Destroy() end
 	elseif what == "demo" then ME.Demo:Toggle()
 	elseif what == "focus" then ME.Focus:Toggle()
@@ -274,6 +278,8 @@ BINDING_NAME_MAGEEVERYTHING_PLATES = "Nameplate editor"
 BINDING_NAME_MAGEEVERYTHING_PORTALS = "Portal menu"
 BINDING_NAME_MAGEEVERYTHING_HERBS = "Herbalism tracker"
 BINDING_NAME_MAGEEVERYTHING_TRAINERS = "Gathering trainers"
+BINDING_NAME_MAGEEVERYTHING_STATS = "Stats and graphs"
+BINDING_NAME_MAGEEVERYTHING_AUCTION = "Auction pile"
 BINDING_NAME_MAGEEVERYTHING_LOCK = "Unlock / lock the frames"
 BINDING_NAME_MAGEEVERYTHING_BAGSFULL = "Bags full: destroy the item offered"
 BINDING_NAME_MAGEEVERYTHING_DEMO = "Demo mode on / off"

@@ -131,6 +131,9 @@ function Dungeon:Totals(run)
 	return math.max(1, dur), run.coin + run.mine, party
 end
 
+-- Every saved run, newest first: { name, when, dur, mine, party, xp, bosses, kills, deaths }.
+function Dungeon:Runs() return saved().runs end
+
 -- Earlier finished runs of the same dungeon: count, average seconds,
 -- average value of yours.
 function Dungeon:History(name)

@@ -9,7 +9,7 @@ local Win = ME:NewModule("LootWindow")
 local FX = ME.FX
 local Value = ME.Value
 
-local ROWS, ROW_H, W = 20, 18, 700
+local ROWS, ROW_H, W = 20, 18, 820
 local TOP = 74   -- the list starts below the header and the tabs
 local TABS = {
 	{ "Session", "Interface\\Icons\\INV_Misc_Coin_01" },
@@ -21,6 +21,7 @@ local TABS = {
 	{ "Bags", "Interface\\Icons\\INV_Misc_Bag_08" },
 	{ "Gold", "Interface\\Icons\\INV_Misc_Coin_17" },
 	{ "Insights", "Interface\\Icons\\INV_Misc_Spyglass_03" },
+	{ "Auction", "Interface\\Icons\\INV_Misc_Coin_17" },
 }
 local ICON = {
 	coin = "Interface\\Icons\\INV_Misc_Coin_02",
@@ -382,6 +383,9 @@ build[7] = function(out)
 		local c = VERDICT_COLOR[g.verdict] or { 1, 1, 1 }
 		out[#out + 1] = { " " }
 		out[#out + 1] = { ("%s  |cff888888%s|r"):format(g.verdict, VERDICT_NOTE[g.verdict] or ""), money(g.total), c[1], c[2], c[3] }
+		if g.verdict == "Auction" then
+			out[#out + 1] = { "    |cff888888The Auction tab has the full breakdown: post price, deposit, sales a day, charts.|r", "" }
+		end
 		for _, it in ipairs(g.items) do
 			local right = money(it.value)
 			if g.verdict == "Auction" and it.vendor > 0 then right = right .. ("  |cff888888vendor %s|r"):format(money(it.vendor * it.count))
@@ -389,6 +393,59 @@ build[7] = function(out)
 			out[#out + 1] = { ("    %s%s"):format(it.count > 1 and (it.count .. "x ") or "", it.link), right, link = it.link, id = it.id }
 		end
 	end
+end
+
+-- The auction pile: what to post, and what it should bring in.
+build[10] = function(out)
+	local A = ME.Auction
+	local pile = A:Pile()
+	local h = pile.hours
+	out[#out + 1] = { ("To auction (%d h listings)"):format(h), "post at        sold/day   sells     deposit      expected net", 1, 0.82, 0, icon = ICON.coin }
+	if #pile.items == 0 then
+		out[#out + 1] = { #Value:Sources() == 0 and "  No auction addon: install TradeSkillMaster for auction prices." or "  Nothing in your bags is worth auctioning right now.", "", 0.6, 0.6, 0.6 }
+	end
+	local best = 0
+	for _, e in ipairs(pile.items) do best = math.max(best, e.net) end
+	local losers = {}
+	for _, e in ipairs(pile.items) do
+		if e.worth then
+			local r, g, b = A.RateColor(e.rate)
+			out[#out + 1] = { ("  %s%s"):format(e.count > 1 and (e.count .. "x ") or "", e.link),
+				("%s      %s      |cff%02x%02x%02x%s|r      %s      %s"):format(money(e.post), A.PerDayText(e.perDay), r * 255, g * 255, b * 255, A.Pct(e.rate),
+					money(e.dep), money(e.net)),
+				link = e.link, id = e.id, auction = true, bar = best > 0 and math.max(0, e.net) / best or 0, barColor = { r, g, b } }
+		else
+			losers[#losers + 1] = e
+		end
+	end
+	if #losers > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "Not worth it once deposits are counted (sells too rarely)", "expected net vs vendor", 1, 0.82, 0 }
+		for _, e in ipairs(losers) do
+			out[#out + 1] = { ("  %s%s  |cff888888%s sell|r"):format(e.count > 1 and (e.count .. "x ") or "", e.link, A.Pct(e.rate)),
+				("|cffff6655%s|r vs %s"):format(money(e.net), money(e.vendorTotal)), link = e.link, id = e.id, auction = true }
+		end
+	end
+	if #pile.unknown > 0 then
+		out[#out + 1] = { " " }
+		out[#out + 1] = { "No auction price yet (never seen on the auction house)", "vendor", 1, 0.82, 0 }
+		for _, e in ipairs(pile.unknown) do
+			out[#out + 1] = { ("  %s%s"):format(e.count > 1 and (e.count .. "x ") or "", e.link), money(e.vendor * e.count), link = e.link, id = e.id }
+		end
+	end
+	out[#out + 1] = { " " }
+	out[#out + 1] = { "Click an item for its breakdown and charts (stats for nerds); Charts shows the whole pile.", "", 0.6, 0.6, 0.6 }
+end
+tiles[10] = function()
+	local pile = ME.Auction.last or ME.Auction:Pile()
+	local UI = FX.UI
+	local good = pile.profit >= 0
+	return {
+		{ "To auction", money(pile.gross), ("%d items"):format(pile.count), unpack(UI.gold) },
+		{ "Expected net", money(pile.net), "after costs", 0.55, 0.75, 1 },
+		{ ("Deposits (%d h)"):format(pile.hours), money(pile.dep), "back on a sale", 0.7, 0.6, 1 },
+		{ "Over vendor", (good and "+" or "") .. money(pile.profit), nil, unpack(good and UI.good or UI.bad) },
+	}
 end
 
 build[9] = function(out)
@@ -603,6 +660,13 @@ function Win:Refresh()
 	frame.periodBtn:SetShown(current == 8)
 	frame.periodBtn.text:SetText("Showing: " .. PERIODS[period][2])
 	frame.exportBtn:SetShown(current == 6 or current == 8)
+	frame.chartsBtn:SetShown(current == 10)
+	frame.hoursBtn:SetShown(current == 10)
+	frame.hoursBtn.text:SetText(("Listing: %d h"):format(ME.Auction.Hours()))
+	frame.relistBtn:SetShown(current == 10)
+	local k = ME.Auction.Relists()
+	frame.relistBtn.text:SetText(k > 0 and ("Relist: up to %dx"):format(k) or "Relist: until sold")
+	frame.graphsBtn:SetShown(current ~= 10 and current ~= 7 and ME.Stats ~= nil)
 	draw()
 end
 
@@ -701,7 +765,10 @@ local function create()
 				Win:Refresh()
 				return
 			end
-			if item.link and item.link:find("|H") then
+			local plain = not ((IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()))
+			if item.auction and id and plain then
+				ME.Auction:Show(id)
+			elseif item.link and item.link:find("|H") then
 				if IsShiftKeyDown and IsShiftKeyDown() then
 					local insert = rawget(_G, "ChatEdit_InsertLink") or (rawget(_G, "ChatFrameUtil") and ChatFrameUtil.InsertLink)
 					if insert then pcall(insert, item.link) end
@@ -767,6 +834,28 @@ local function create()
 		Win:Refresh()
 	end)
 	frame.periodBtn:SetPoint("RIGHT", frame.exportBtn, "LEFT", -6, 0)
+	frame.chartsBtn = footer("Charts", 80, function() ME.Auction:Show() end)
+	frame.chartsBtn:SetPoint("BOTTOMRIGHT", -10, 7)
+	frame.hoursBtn = footer("", 110, function()
+		local h = ME.Auction.Hours()
+		ME.db.loot.ahHours = h == 24 and 2 or (h == 2 and 8 or 24)
+		Win:Refresh()
+		ME.Auction:Refresh()
+	end)
+	frame.hoursBtn:SetPoint("RIGHT", frame.chartsBtn, "LEFT", -6, 0)
+	frame.relistBtn = footer("", 130, function()
+		local cur, R = ME.Auction.Relists(), ME.Auction.RELISTS
+		local nxt = R[1]
+		for i, n in ipairs(R) do if n == cur then nxt = R[i % #R + 1] end end
+		ME.db.loot.ahRelists = nxt
+		Win:Refresh()
+		ME.Auction:Refresh()
+	end)
+	frame.relistBtn:SetPoint("RIGHT", frame.hoursBtn, "LEFT", -6, 0)
+	-- Graphs of the tab you are on (the Stats window).
+	local GRAPHS = { [1] = "loot", [2] = "loot", [3] = "mobs", [4] = "dungeons", [5] = "dungeons", [6] = "loot", [8] = "gold", [9] = "loot" }
+	frame.graphsBtn = footer("Graphs", 70, function() if ME.Stats then ME.Stats:Show(GRAPHS[current]) end end)
+	frame.graphsBtn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 230, 7)
 	frame:Hide()
 end
 

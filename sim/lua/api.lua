@@ -67,14 +67,48 @@ MAX_PLAYER_LEVEL = 60
 A.GetTime = function() return W.now end
 A.time = function() return 1764800000 + math.floor(W.now - W.startedAt) end
 A.GetServerTime = A.time
+-- A real calendar (UTC) for any time: days since 1970 to year, month, day.
+local function civil(t)
+	local z = math.floor(t / 86400) + 719468
+	local era = math.floor(z / 146097)
+	local doe = z - era * 146097
+	local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+	local y = yoe + era * 400
+	local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+	local mp = math.floor((5 * doy + 2) / 153)
+	local d = doy - math.floor((153 * mp + 2) / 5) + 1
+	local m = mp < 10 and mp + 3 or mp - 9
+	if m <= 2 then y = y + 1 end
+	local wday = (math.floor(t / 86400) + 4) % 7 + 1 -- 1 = Sunday
+	return y, m, d, wday
+end
+local DAYS = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
 A.date = function(fmt, t)
-	local secs = (t or A.time()) % 86400
+	t = t or A.time()
+	local secs = t % 86400
 	local h, m, s = math.floor(secs / 3600), math.floor(secs / 60) % 60, secs % 60
-	if fmt == "*t" or fmt == "!*t" then return { year = 2026, month = 12, day = 4, hour = h, min = m, sec = s, wday = 6, yday = 338, isdst = false } end
+	local Y, M, D, wd = civil(t)
+	local yday
+	do
+		-- Day of the year: days since 1 January of Y.
+		local function daysFrom(y, mo, d)
+			y = mo <= 2 and y - 1 or y
+			local era = math.floor(y / 400)
+			local yoe = y - era * 400
+			local doy = math.floor((153 * (mo > 2 and mo - 3 or mo + 9) + 2) / 5) + d - 1
+			local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+			return era * 146097 + doe - 719468
+		end
+		yday = math.floor(t / 86400) - daysFrom(Y, 1, 1) + 1
+	end
+	if fmt == "*t" or fmt == "!*t" then return { year = Y, month = M, day = D, hour = h, min = m, sec = s, wday = wd, yday = yday, isdst = false } end
 	fmt = fmt or "%c"
-	return (fmt:gsub("%%(%a)", { H = ("%02d"):format(h), M = ("%02d"):format(m), S = ("%02d"):format(s), Y = "2026", m = "12", d = "04", y = "26",
-		I = ("%02d"):format((h % 12 == 0) and 12 or h % 12), p = h < 12 and "AM" or "PM", c = ("12/04/26 %02d:%02d:%02d"):format(h, m, s),
-		x = "12/04/26", X = ("%02d:%02d:%02d"):format(h, m, s), A = "Friday", a = "Fri", B = "December", b = "Dec", j = "338" }))
+	local yy, mm, dd = ("%02d"):format(Y % 100), ("%02d"):format(M), ("%02d"):format(D)
+	return (fmt:gsub("%%(%a)", { H = ("%02d"):format(h), M = ("%02d"):format(m), S = ("%02d"):format(s), Y = tostring(Y), m = mm, d = dd, y = yy,
+		I = ("%02d"):format((h % 12 == 0) and 12 or h % 12), p = h < 12 and "AM" or "PM", c = ("%s/%s/%s %02d:%02d:%02d"):format(mm, dd, yy, h, m, s),
+		x = ("%s/%s/%s"):format(mm, dd, yy), X = ("%02d:%02d:%02d"):format(h, m, s), A = DAYS[wd], a = DAYS[wd]:sub(1, 3), B = MONTHS[M], b = MONTHS[M]:sub(1, 3),
+		j = ("%03d"):format(yday) }))
 end
 A.debugprofilestop = function() return W.now * 1000 end
 A.GetFramerate = function() return 60 end
@@ -527,7 +561,7 @@ end
 A.GetItemInfo = function(x)
 	local it = itemOf(x)
 	if not it then return nil end
-	return it.name, it.link, it.q, it.ilvl, it.req, CLASSNAME[it.class] or "Miscellaneous", "", it.stack, INVTYPE[it.inv] or "", it.icon, it.sell, it.class, it.sub, 1, 0, nil, false
+	return it.name, it.link, it.q, it.ilvl, it.req, CLASSNAME[it.class] or "Miscellaneous", "", it.stack, INVTYPE[it.inv] or "", it.icon, it.sell, it.class, it.sub, it.bind or (it.inv > 0 and 2 or 0), 0, nil, false
 end
 A["C_Item.GetItemInfo"] = A.GetItemInfo
 A["C_Item.GetItemInfoInstant"] = function(x) local it = itemOf(x) if it then return it.id, CLASSNAME[it.class], "", INVTYPE[it.inv] or "", it.icon, it.class, it.sub end end
@@ -1160,14 +1194,34 @@ end
 W.providerDefs = {
 	TSM = function(on)
 		rawset(_G, "TSM_API", on and {
+			-- Prices from the item's vendor price and quality; the other
+			-- sources vary per item (a fixed hash), as on a real realm.
+			-- "source*N" expressions are worked out as TSM does.
 			GetCustomPriceValue = function(source, itemString)
 				local id = tonumber(tostring(itemString):match("i:(%d+)"))
 				local it = id and W.item(id)
 				if not it then return nil end
-				if source == "destroy" then return it.inv > 0 and it.q >= 2 and math.floor(it.sell * 1.4) or nil end
+				local src, mul = tostring(source):match("^(%w+)%*([%d%.]+)$")
+				src, mul = src or source, tonumber(mul) or 1
+				if src == "destroy" then return it.inv > 0 and it.q >= 2 and math.floor(it.sell * 1.4) or nil end
 				local m = ({ [0] = 0, 2.2, 4, 9, 22 })[it.q] or 3
 				if it.q == 0 then return nil end
-				return math.floor(math.max(it.sell, 10) * m)
+				local market = math.floor(math.max(it.sell, 10) * m)
+				local hsh = (id * 2654435761) % 1000 / 1000
+				local f = W.tsmOverride and W.tsmOverride[id] and W.tsmOverride[id][src]
+				if f then return math.floor(f * mul + 0.5) end
+				local v
+				if src == "dbmarket" then v = market
+				elseif src == "dbminbuyout" then v = market * (0.75 + 0.3 * hsh)
+				elseif src == "dbhistorical" then v = market * (0.9 + 0.2 * hsh)
+				elseif src == "dbregionmarketavg" then v = market * (0.85 + 0.25 * ((hsh * 7) % 1))
+				elseif src == "dbregionhistorical" then v = market * (0.9 + 0.15 * ((hsh * 3) % 1))
+				elseif src == "dbregionsaleavg" then v = market * (0.8 + 0.2 * ((hsh * 5) % 1))
+				elseif src == "dbregionsalerate" then v = 0.04 + 0.6 * ((hsh * 11) % 1)
+				elseif src == "dbregionsoldperday" then v = 0.3 + 60 * ((hsh * 13) % 1) ^ 2
+				elseif src == "dbrecent" then return nil
+				else v = market end
+				return math.floor(v * mul + 0.5)
 			end,
 			ToItemString = function(link) local id = W.linkID(link) return id and ("i:" .. id) end,
 			IsUIVisible = function() return false end,

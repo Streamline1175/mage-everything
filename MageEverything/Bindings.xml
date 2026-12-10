@@ -56,6 +56,12 @@
 	<Binding name="MAGEEVERYTHING_TRAINERS" category="ADDONS">
 		MageEverything_Bind("trainers")
 	</Binding>
+	<Binding name="MAGEEVERYTHING_STATS" category="ADDONS">
+		MageEverything_Bind("stats")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_AUCTION" category="ADDONS">
+		MageEverything_Bind("auction")
+	</Binding>
 	<Binding name="MAGEEVERYTHING_HIDE" category="ADDONS">
 		MageEverything_Bind("hide")
 	</Binding>

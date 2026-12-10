@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.0"] = {
+		"Auction tab in the loot window (/mage auction): everything the Bags tab marks Auction, merged per item, with the price to post at (your own price, a fresh scan, else 1c under the cheapest listing unless that is far under market), TSM's sale rate and sales a day, the deposit (exact at the auction house), the 5% cut and the expected net and profit over a vendor. Items that sell too rarely to be worth the deposits are listed apart. Listing length (2, 8 or 24 h) and how many times you relist (3, 5, 10 or until sold, then the rest goes to a vendor) are buttons.",
+		"Auction charts (Charts on the Auction tab, click any row, or /mage auction charts): where the money goes, demand against profit, and sell-through for the whole pile; per item a price ladder of every source, expected net if it sells less often with the break-even rate, a price history (a point a day from now on) and full stats for nerds.",
+		"Stats and graphs window (/mage stats, the menu, a key binding, or Graphs on the loot window's tabs): gold in and out per day, net worth over time and spending by category; time per level, XP an hour by level and XP sources; loot value per minute and per day; mobs by gold and XP an hour; dungeon times and gold an hour per run; gathering runs and what you have gathered. Hover any bar or point for the numbers.",
+		"/mage stats now opens the Stats window; the herb route stats are /mage routes stats.",
+	},
 	["1.41.0"] = {
 		"Mining, once you have learned it (nothing about ore shows before): every vein you mine is saved and shown with its ore's icon on the world map and the minimap, edged in its skill-up colour for you (GatherMate2's mining data too). The stones and gems that come with ore are learned per kind of vein and add to what a vein is worth. Each part has its own option under Gathering.",
 		"Mining routes: with Mining learned the routes window rates the ores in the zone and builds loops of veins, with Find Minerals for tracking, its own saved loop, run history and route stats (ore per vein, veins up). With Herbalism and Mining both learned, a button switches between Herbs, Ore and Herbs + ore (also /mage routes ore | herbs | both).",

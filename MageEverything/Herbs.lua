@@ -140,6 +140,9 @@ local function counts()
 	return root.herbs[key]
 end
 
+-- Herbs gathered on this character: { [item ID] = count }.
+function Herbs.Counts() return counts() end
+
 local function itemName(id, fallback)
 	local n = C_Item and C_Item.GetItemNameByID and ME.Try(C_Item.GetItemNameByID, id)
 	return (type(n) == "string" and n ~= "") and n or fallback

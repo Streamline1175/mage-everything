@@ -50,6 +50,25 @@ local function tsmPrice(link)
 	return nil
 end
 
+-- One TSM price source for an item (a link or an item ID), falling back to
+-- the plain item for a random-suffix variant. Returns value, similar.
+function Value.TSM(link, source)
+	if type(link) == "number" then link = "item:" .. link end
+	local api, itemString, base = tsmStrings(link)
+	if not api and type(link) == "string" and G("TSM_API") then
+		local id = link:match("item:(%d+)")
+		if id then api, itemString = G("TSM_API"), "i:" .. id end
+	end
+	if not api then return nil end
+	local v = tsmValue(api, { source }, itemString)
+	if v then return v, false end
+	if base then
+		v = tsmValue(api, { source }, base)
+		if v then return v, true end
+	end
+	return nil
+end
+
 local function auctionatorPrice(link)
 	local a = G("Auctionator")
 	local api = type(a) == "table" and type(a.API) == "table" and a.API.v1
@@ -73,10 +92,10 @@ end
 -- nil until the client has the item's data.
 function Value:Info(link)
 	if not (C_Item and C_Item.GetItemInfo) then return nil end
-	local ok, name, _, quality, _, minLevel, _, _, _, equipLoc, icon, sell, classID, subclassID, bind = pcall(C_Item.GetItemInfo, link)
+	local ok, name, _, quality, _, minLevel, _, _, stack, equipLoc, icon, sell, classID, subclassID, bind = pcall(C_Item.GetItemInfo, link)
 	if not ok or not name then return nil end
 	return { name = name, quality = quality or 1, minLevel = minLevel or 0, equipLoc = equipLoc or "", icon = icon,
-		vendor = sell or 0, classID = classID, subclassID = subclassID, bind = bind or 0 }
+		vendor = sell or 0, classID = classID, subclassID = subclassID, bind = bind or 0, stack = tonumber(stack) or 1 }
 end
 
 -- Auction price of one item, and which addon gave it. Soulbound-on-pickup

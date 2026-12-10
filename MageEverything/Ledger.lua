@@ -218,7 +218,53 @@ function Ledger:Snapshot(withBags, withBank)
 	w.when = time()
 	if withBags and ME.Bags then w.bags = ME.Bags:Worth() end
 	if withBank and ME.Bags then w.bank = ME.Bags:Worth(Ledger.BankContainers()) end
+	-- One point a day for the net worth chart (about four months).
+	w.hist = w.hist or {}
+	local k = dayKey()
+	if not w.hist[k] then
+		local keys = {}
+		for name in pairs(w.hist) do keys[#keys + 1] = name end
+		table.sort(keys)
+		for i = 1, #keys - 119 do w.hist[keys[i]] = nil end
+	end
+	w.hist[k] = { w.gold, w.gold + (w.bags or 0) + (w.bank or 0) }
 	return w
+end
+
+-- The last n days, oldest first: { key, ago, income, spent, cats = { [category] = { i, o } } }.
+function Ledger:Days(n)
+	local b = book()
+	local out = {}
+	for d = (n or 30) - 1, 0, -1 do
+		local k = dayKey(d)
+		local e = { key = k, ago = d, income = 0, spent = 0, cats = b[k] or {} }
+		for _, c in pairs(e.cats) do e.income, e.spent = e.income + (c.i or 0), e.spent + (c.o or 0) end
+		out[#out + 1] = e
+	end
+	return out
+end
+Ledger.DayKey = dayKey
+
+-- Net worth a day: { [day key] = { gold, total } } for this character, and
+-- the account total per day (characters carried forward from their last point).
+function Ledger:WorthHistory()
+	local mine = (ME.root.worth or {})[ME.charKey or "?"]
+	local keys, seen = {}, {}
+	for _, w in pairs(ME.root.worth or {}) do
+		for k in pairs(w.hist or {}) do if not seen[k] then seen[k] = true keys[#keys + 1] = k end end
+	end
+	table.sort(keys)
+	local account, last = {}, {}
+	for _, k in ipairs(keys) do
+		local sum = 0
+		for key, w in pairs(ME.root.worth or {}) do
+			local p = w.hist and w.hist[k]
+			if p then last[key] = p[2] end
+			sum = sum + (last[key] or 0)
+		end
+		account[k] = sum
+	end
+	return mine and mine.hist or {}, account, keys
 end
 
 -- Every character seen on this account: { name, class, gold, bags, bank, total, me }.
