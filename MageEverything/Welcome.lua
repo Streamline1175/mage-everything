@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.11"] = {
+		"Loot and gold window: every tab is now a real table. Values sit in their own columns, right-aligned under their headings (post at, sold/day, sells, deposit, expected net on the Auction tab; in and out, gold, bags, bank and total on Gold; value, per hour and kills on History; per kill, time and gold or XP an hour on Mobs; and so on), whatever the width of the coin amounts.",
+		"Stats window: the XP an hour line's shading now follows the line (it was drawn as blocks that ran past the chart), the level line labels every level when there are only a few, stat tiles keep their note clear of the heading, the session average label no longer sits on the bars, and charts use the window's full height.",
+	},
 	["1.42.10"] = {
 		"Performance report: each freeze now lists the add-ons the game's profiler timed in that frame, so a freeze can be put on the add-on that caused it. Buff answers are kept a little longer (until your auras change), which removes most of the garbage left from the buff sync every 2 seconds.",
 	},

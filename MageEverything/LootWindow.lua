@@ -11,6 +11,7 @@ local Value = ME.Value
 
 local ROWS, ROW_H, W = 20, 18, 820
 local TOP = 74   -- the list starts below the header and the tabs
+local MAX_COLS, COL_GAP = 6, 10  -- table columns a row can have, and the space between them
 local TABS = {
 	{ "Session", "Interface\\Icons\\INV_Misc_Coin_01" },
 	{ "Last kills", "Interface\\Icons\\Ability_Rogue_FeignDeath" },
@@ -71,14 +72,17 @@ end
 local function dropRows(out, name)
 	local drops = ME.Farm:Drops(name)
 	if #drops == 0 then out[#out + 1] = { "        nothing looted from it yet", "", 0.6, 0.6, 0.6 } end
+	if #drops > 0 then out[#out + 1] = { "        drops", "", 0.6, 0.6, 0.6, cols = { "", "chance", "+-", "each" }, layout = LAY.mobDrops } end
 	for i = 1, math.min(12, #drops) do
 		local d = drops[i]
 		local info = Value:Info(d.id)
-		local right = ("%d%% |cff888888+-%d|r  x%.1f"):format(d.rate * 100 + 0.5, d.margin * 100 + 0.5, d.avg)
+		local luck = ""
 		if d.odds and d.dry >= 5 and d.rate < 0.5 then
-			right = ("|cffff9a4dnone in %d (%d%% luck)|r  "):format(d.dry, d.odds * 100 + 0.5) .. right
+			luck = ("|cffff9a4dnone in %d (%d%% luck)|r"):format(d.dry, d.odds * 100 + 0.5)
 		end
-		out[#out + 1] = { "        " .. (info and info.name or ("item " .. d.id)), right, 0.9, 0.9, 0.9, link = "item:" .. d.id, icon = info and info.icon }
+		out[#out + 1] = { "        " .. (info and info.name or ("item " .. d.id)), "", 0.9, 0.9, 0.9,
+			cols = { luck, ("%d%%"):format(d.rate * 100 + 0.5), ("|cff888888%d|r"):format(d.margin * 100 + 0.5), ("x%.1f"):format(d.avg) }, layout = LAY.mobDrops,
+			link = "item:" .. d.id, icon = info and info.icon }
 	end
 end
 local function zone() return (rawget(_G, "GetZoneText") and GetZoneText()) or nil end
@@ -87,6 +91,30 @@ local function zone() return (rawget(_G, "GetZoneText") and GetZoneText()) or ni
 -- What each tab lists. A row: { left, right, r, g, b, link =, mob =, indent = }
 ---------------------------------------------------------------------------
 local build = {}
+-- Column layouts (see draw): widths from left to right, the last column
+-- ends at the row's right edge; negative = left-justified.
+local M = 96 -- a money column
+local LAY = {
+	drops = { M, -150 },              -- value, where it came from
+	goal = { 70, 140 },               -- have / want, time to go
+	pulls = { M, 70 },                -- gold / h, XP / h
+	kill = { M, 130 },                -- value, average
+	mobs = { M, 44, M },              -- per kill, seconds, gold or XP an hour
+	mobDrops = { 130, 44, 44, 44 },   -- luck note, chance, +-, how many
+	runs = { 60, M, 60 },             -- time, mine, XP
+	party = { M, 40 },                -- value, share
+	days = { M, M, 50 },              -- value, per hour, kills
+	zones = { M, 60, 50 },            -- per hour, XP / h, kills
+	bags = { 170, M },                -- note, value
+	gold = { M, M },                  -- in, out
+	worth = { M, M, M, M },           -- gold, bags, bank, total
+	auction = { M, 60, 50, M, M },    -- post at, sold/day, sells, deposit, net
+	share = { 44, M },                -- share, value
+	clock = { 44, 60 },               -- share, time
+	laps = { M, M },                  -- per hour, value
+	note = { 150, M },                -- note, value
+}
+Win.LAY = LAY
 -- Stat tiles above the list on some tabs: each returns
 -- { { label, value, note, r, g, b }, ... } (up to four).
 local tiles = {}
@@ -128,34 +156,36 @@ build[1] = function(out)
 	local goals = ME.Bags:Goals()
 	if #goals > 0 then
 		out[#out + 1] = { " " }
-		out[#out + 1] = { "Goals", "Alt-click an item anywhere to set one", 1, 0.82, 0 }
+		out[#out + 1] = { "Goals  |cff888888Alt-click an item anywhere to set one|r", "", 1, 0.82, 0, head = true, cols = { "have", "" }, layout = LAY.goal }
 		for _, gl in ipairs(goals) do
-			local right = ("%d / %d"):format(gl.have, gl.want)
-			if gl.have >= gl.want then right = right .. "  |cff4dff66done|r"
-			elseif gl.minutes then right = right .. ("  |cff888888about %s to go|r"):format(ME.Dungeon.Clock(gl.minutes * 60)) end
+			local note = ""
+			if gl.have >= gl.want then note = "|cff4dff66done|r"
+			elseif gl.minutes then note = ("|cff888888about %s to go|r"):format(ME.Dungeon.Clock(gl.minutes * 60)) end
 			out[#out + 1] = { ("  %s%s%s"):format(gl.name, gl.source and ("  |cff888888" .. gl.source .. "|r") or "",
-				gl.elsewhere and ("  |cff69ccf0" .. gl.elsewhere .. "|r") or ""), right, link = "item:" .. gl.id, icon = gl.icon, id = gl.id }
+				gl.elsewhere and ("  |cff69ccf0" .. gl.elsewhere .. "|r") or ""), "", cols = { ("%d / %d"):format(gl.have, gl.want), note }, layout = LAY.goal,
+				link = "item:" .. gl.id, icon = gl.icon, id = gl.id }
 		end
 	end
 	local sizes = F:PullSizes()
 	if #sizes > 0 then
 		out[#out + 1] = { " " }
-		out[#out + 1] = { "Pulls by size", "per hour of fighting", 1, 0.82, 0 }
+		out[#out + 1] = { "Pulls by size  |cff888888per hour of fighting|r", "", 1, 0.82, 0, head = true, cols = { "gold / h", "XP / h" }, layout = LAY.pulls }
 		local best
 		for _, b in ipairs(sizes) do if b.pulls >= 3 and b.perHour and (not best or b.perHour > best.perHour) then best = b end end
 		for _, b in ipairs(sizes) do
-			local right = (b.perHour and money(b.perHour) or "-") .. (b.xpPerHour and ("  %dk XP"):format(b.xpPerHour / 1000 + 0.5) or "")
+			local cols = { b.perHour and money(b.perHour) or "-", b.xpPerHour and ("%dk"):format(b.xpPerHour / 1000 + 0.5) or "-" }
 			local left = ("  %s: %d pull%s, %ds each%s"):format(b.label, b.pulls, b.pulls == 1 and "" or "s", b.seconds / b.pulls + 0.5,
 				b.deaths > 0 and (", %d death%s"):format(b.deaths, b.deaths == 1 and "" or "s") or "")
-			if b == best and #sizes > 1 then out[#out + 1] = { left .. "  |cff4dff66pays best|r", right, 0.6, 1, 0.6 }
-			else out[#out + 1] = { left, right } end
+			if b == best and #sizes > 1 then out[#out + 1] = { left .. "  |cff4dff66pays best|r", "", 0.6, 1, 0.6, cols = cols, layout = LAY.pulls }
+			else out[#out + 1] = { left, "", cols = cols, layout = LAY.pulls } end
 		end
 	end
 	out[#out + 1] = { " " }
-	out[#out + 1] = { "Best drops", "", 1, 0.82, 0 }
+	out[#out + 1] = { "Best drops", "", 1, 0.82, 0, cols = #s.drops > 0 and { "value", "from" } or nil, layout = LAY.drops }
 	if #s.drops == 0 then out[#out + 1] = { "  nothing yet", "", 0.6, 0.6, 0.6 } end
 	for _, d in ipairs(s.drops) do
-		out[#out + 1] = { ("  %s%s"):format(d.qty > 1 and (d.qty .. "x ") or "", d.link), ("%s  |cff888888%s|r"):format(money(d.value), d.source), link = d.link }
+		out[#out + 1] = { ("  %s%s"):format(d.qty > 1 and (d.qty .. "x ") or "", d.link), "", cols = { money(d.value), ("|cff888888%s|r"):format(d.source or "") },
+			layout = LAY.drops, link = d.link }
 	end
 	out[#out + 1] = { " " }
 	out[#out + 1] = { Value:Describe(), "", 0.6, 0.6, 0.6 }
@@ -166,11 +196,11 @@ build[2] = function(out)
 	if #F.recent == 0 then out[#out + 1] = { "Loot a kill and it shows here: what it dropped and what that is worth.", "", 0.6, 0.6, 0.6 } end
 	for _, c in ipairs(F.recent) do
 		local st = F:Stats(c.name)
-		local avg = (st and st.kills >= 2) and ("  |cff888888avg %s|r"):format(money(st.perKill)) or ""
-		out[#out + 1] = { c.name, money(c.coin + c.value) .. avg, 1, 0.82, 0, mob = c.name, icon = st and st.object and ICON.object or ICON.mob }
-		if c.coin > 0 then out[#out + 1] = { "    coin", money(c.coin), 0.8, 0.8, 0.8, icon = ICON.coin } end
+		local avg = (st and st.kills >= 2) and ("|cff888888avg %s|r"):format(money(st.perKill)) or ""
+		out[#out + 1] = { c.name, "", 1, 0.82, 0, cols = { money(c.coin + c.value), avg }, layout = LAY.kill, mob = c.name, icon = st and st.object and ICON.object or ICON.mob }
+		if c.coin > 0 then out[#out + 1] = { "    coin", "", 0.8, 0.8, 0.8, cols = { money(c.coin) }, layout = LAY.kill, icon = ICON.coin } end
 		for _, it in ipairs(c.items) do
-			out[#out + 1] = { ("    %s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link), money(it.value), link = it.link }
+			out[#out + 1] = { ("    %s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link), "", cols = { money(it.value) }, layout = LAY.kill, link = it.link }
 		end
 	end
 end
@@ -183,18 +213,19 @@ build[3] = function(out)
 	local sort = SORTS[sortBy]
 	local ranking = F:Ranking(z, 1, sort[1])
 	out[#out + 1] = { (z and ("Mobs in " .. z) or "All mobs") .. ", best " .. sort[2] .. " first. Click one for its drops.", "", 0.6, 0.6, 0.6 }
-	if #ranking == 0 then out[#out + 1] = { "No kills recorded" .. (z and " in this zone" or "") .. " yet.", "", 0.6, 0.6, 0.6 } end
+	if #ranking == 0 then out[#out + 1] = { "No kills recorded" .. (z and " in this zone" or "") .. " yet.", "", 0.6, 0.6, 0.6 }
+	else out[#out + 1] = { "Mob", "", 1, 0.82, 0, cols = { "per kill", "time", sort[1] == "xp" and "XP / h" or "gold / h" }, layout = LAY.mobs } end
 	for i, s in ipairs(ranking) do
-		local right = money(s.perKill) .. " / kill"
-		if s.secPerKill then right = right .. ("  %ds"):format(s.secPerKill + 0.5) end
+		local rate = "-"
 		if sort[1] == "xp" then
-			if s.xpPerHour then right = right .. ("  |cffb48cff%.1fk XP / h|r"):format(s.xpPerHour / 1000) end
+			if s.xpPerHour then rate = ("|cffb48cff%.1fk|r"):format(s.xpPerHour / 1000) end
 		elseif s.perHour then
-			right = right .. "  |cffffd100" .. money(s.perHour) .. " / h|r"
+			rate = "|cffffd100" .. money(s.perHour) .. "|r"
 		end
 		local _, r, g, b = F:Verdict(s.name)
 		out[#out + 1] = { ("%d. %s  |cff888888x%d|r %s"):format(i, s.name, s.kills, expanded[s.name] and "|cff888888[-]|r" or "|cff888888[+]|r"),
-			right, r or 1, g or 1, b or 1, mob = s.name, icon = ICON.mob, expand = true }
+			"", r or 1, g or 1, b or 1, cols = { money(s.perKill), s.secPerKill and ("%ds"):format(s.secPerKill + 0.5) or "-", rate }, layout = LAY.mobs,
+			mob = s.name, icon = ICON.mob, expand = true, head = false }
 		if expanded[s.name] then dropRows(out, s.name) end
 	end
 end
@@ -250,12 +281,12 @@ build[4] = function(out)
 		end
 	end
 	out[#out + 1] = { " " }
-	out[#out + 1] = { "Earlier runs", "time    mine    XP", 1, 0.82, 0 }
+	out[#out + 1] = { "Earlier runs", "", 1, 0.82, 0, cols = { "time", "mine", "XP" }, layout = LAY.runs }
 	local runs = ME.Farm.Data().runs or {}
 	if #runs == 0 then out[#out + 1] = { "  none yet", "", 0.6, 0.6, 0.6 } end
 	for _, r in ipairs(runs) do
 		out[#out + 1] = { ("  %s  |cff888888%s|r"):format(r.name, rawget(_G, "date") and date("%d %b", r.when) or ""),
-			("%s    %s    %d"):format(D.Clock(r.dur), money(r.mine - (r.repair or 0)), r.xp or 0) }
+			"", cols = { D.Clock(r.dur), money(r.mine - (r.repair or 0)), tostring(r.xp or 0) }, layout = LAY.runs }
 	end
 end
 
@@ -268,15 +299,15 @@ build[5] = function(out)
 	else
 		local total = 0
 		for _, s in ipairs(shares) do total = total + s.value end
-		out[#out + 1] = { "Loot value by player (" .. (run.name or "run") .. ")", money(total), 1, 0.82, 0 }
+		out[#out + 1] = { "Loot value by player (" .. (run.name or "run") .. ")", "", 1, 0.82, 0, cols = { money(total), "share" }, layout = LAY.party }
 		out[#out + 1] = { "  needed = won on Need (kept as an upgrade); cash = everything else", "", 0.6, 0.6, 0.6 }
 		for _, s in ipairs(shares) do
-			local pct = total > 0 and (" |cff888888%d%%|r"):format(s.value / total * 100 + 0.5) or ""
+			local pct = total > 0 and ("|cff888888%d%%|r"):format(s.value / total * 100 + 0.5) or ""
 			out[#out + 1] = { ("%s  |cff888888%d items, needed %s, cash %s|r"):format(classed(s.name, s.class), s.count, money(s.need), money(s.cash)),
-				money(s.value) .. pct, 0.41, 0.8, 0.94, atlas = s.class and ("classicon-" .. s.class:lower()) or nil }
+				"", 0.41, 0.8, 0.94, cols = { money(s.value), pct }, layout = LAY.party, atlas = s.class and ("classicon-" .. s.class:lower()) or nil }
 			for _, it in ipairs(s.items) do
 				local how = it.state and ("  %s|cff888888%s%s|r"):format(rollIcon(it.state), D.STATE[it.state] or "", it.roll and (" " .. it.roll) or "") or ""
-				out[#out + 1] = { ("    %s%s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link, how), money(it.value), link = it.link }
+				out[#out + 1] = { ("    %s%s%s"):format(it.qty > 1 and (it.qty .. "x ") or "", it.link, how), "", cols = { money(it.value), "" }, layout = LAY.party, link = it.link }
 			end
 		end
 		-- An even split of the cash, against what each actually got.
@@ -288,7 +319,7 @@ build[5] = function(out)
 			out[#out + 1] = { "Cash against an even split of " .. money(even) .. " each", "", 1, 0.82, 0 }
 			for _, s in ipairs(shares) do
 				local diff = s.cash - even
-				out[#out + 1] = { "  " .. s.name, (diff >= 0 and "+" or "-") .. money(math.abs(diff)), diff >= 0 and 0.5 or 1, diff >= 0 and 1 or 0.6, 0.5 }
+				out[#out + 1] = { "  " .. s.name, "", diff >= 0 and 0.5 or 1, diff >= 0 and 1 or 0.6, 0.5, cols = { (diff >= 0 and "+" or "-") .. money(math.abs(diff)), "" }, layout = LAY.party }
 			end
 		end
 	end
@@ -331,17 +362,17 @@ end
 build[6] = function(out)
 	local L = ME.Loot
 	local days = L:Days()
-	out[#out + 1] = { "Day", "value      per hour      kills", 1, 0.82, 0 }
+	out[#out + 1] = { "Day", "", 1, 0.82, 0, cols = { "value", "per hour", "kills" }, layout = LAY.days }
 	if #days == 0 then out[#out + 1] = { "  Your daily totals build up here as you play.", "", 0.6, 0.6, 0.6 } end
 	local wv, wk, ws = 0, 0, 0
 	for i, d in ipairs(days) do
 		if i <= 7 then wv, wk, ws = wv + d.v, wk + d.k, ws + d.s end
-		out[#out + 1] = { "  " .. d.label, ("%s      %s      %d"):format(money(d.v), d.s >= 300 and money(d.v / d.s * 3600) or "-", d.k),
-			i == 1 and 1 or 0.85, i == 1 and 1 or 0.85, i == 1 and 1 or 0.85, icon = ICON.clock }
+		out[#out + 1] = { "  " .. d.label, "", i == 1 and 1 or 0.85, i == 1 and 1 or 0.85, i == 1 and 1 or 0.85,
+			cols = { money(d.v), d.s >= 300 and money(d.v / d.s * 3600) or "-", tostring(d.k) }, layout = LAY.days, icon = ICON.clock }
 	end
 	if #days > 1 then
 		out[#out + 1] = { " " }
-		out[#out + 1] = { "Last 7 days played", ("%s      %s      %d"):format(money(wv), ws >= 300 and money(wv / ws * 3600) or "-", wk), 1, 0.82, 0, icon = ICON.coin }
+		out[#out + 1] = { "Last 7 days played", "", 1, 0.82, 0, head = false, cols = { money(wv), ws >= 300 and money(wv / ws * 3600) or "-", tostring(wk) }, layout = LAY.days, icon = ICON.coin }
 	end
 	-- What the loot actually turned into.
 	local vendor, mail = ME.Ledger:Sold(7)
@@ -366,10 +397,10 @@ build[6] = function(out)
 	-- zones do not top the list; then all your time.
 	local function zoneRows(title, zones)
 		out[#out + 1] = { " " }
-		out[#out + 1] = { title, "per hour      XP / h      kills", 1, 0.82, 0 }
+		out[#out + 1] = { title, "", 1, 0.82, 0, cols = { "per hour", "XP / h", "kills" }, layout = LAY.zones }
 		for i, z in ipairs(zones) do
 			out[#out + 1] = { ("  %d. %s  |cff888888%s|r"):format(i, z.name, ME.Dungeon.Clock(z.seconds)),
-				("%s      %.1fk      %d"):format(money(z.perHour), z.xpPerHour / 1000, z.kills), i == 1 and 0.6 or 1, 1, i == 1 and 0.6 or 1 }
+				"", i == 1 and 0.6 or 1, 1, i == 1 and 0.6 or 1, cols = { money(z.perHour), ("%.1fk"):format(z.xpPerHour / 1000), tostring(z.kills) }, layout = LAY.zones }
 		end
 	end
 	local level = ME.Plain(UnitLevel("player")) or 1
@@ -387,15 +418,15 @@ build[7] = function(out)
 	for _, g in ipairs(groups) do
 		local c = VERDICT_COLOR[g.verdict] or { 1, 1, 1 }
 		out[#out + 1] = { " " }
-		out[#out + 1] = { ("%s  |cff888888%s|r"):format(g.verdict, VERDICT_NOTE[g.verdict] or ""), money(g.total), c[1], c[2], c[3] }
+		out[#out + 1] = { ("%s  |cff888888%s|r"):format(g.verdict, VERDICT_NOTE[g.verdict] or ""), "", c[1], c[2], c[3], cols = { "", money(g.total) }, layout = LAY.bags }
 		if g.verdict == "Auction" then
 			out[#out + 1] = { "    |cff888888The Auction tab has the full breakdown: post price, deposit, sales a day, charts.|r", "" }
 		end
 		for _, it in ipairs(g.items) do
-			local right = money(it.value)
-			if g.verdict == "Auction" and it.vendor > 0 then right = right .. ("  |cff888888vendor %s|r"):format(money(it.vendor * it.count))
-			elseif it.why then right = ("|cff888888%s|r  "):format(it.why) .. right end
-			out[#out + 1] = { ("    %s%s"):format(it.count > 1 and (it.count .. "x ") or "", it.link), right, link = it.link, id = it.id }
+			local note = ""
+			if g.verdict == "Auction" and it.vendor > 0 then note = ("|cff888888vendor %s|r"):format(money(it.vendor * it.count))
+			elseif it.why then note = ("|cff888888%s|r"):format(it.why) end
+			out[#out + 1] = { ("    %s%s"):format(it.count > 1 and (it.count .. "x ") or "", it.link), "", cols = { note, money(it.value) }, layout = LAY.bags, link = it.link, id = it.id }
 		end
 	end
 end
@@ -405,7 +436,8 @@ build[10] = function(out)
 	local A = ME.Auction
 	local pile = A:Pile()
 	local h = pile.hours
-	out[#out + 1] = { ("To auction (%d h listings)"):format(h), "post at        sold/day   sells     deposit      expected net", 1, 0.82, 0, icon = ICON.coin }
+	local AH = { "post at", "sold/day", "sells", "deposit", "expected net" }
+	out[#out + 1] = { ("To auction (%d h listings)"):format(h), "", 1, 0.82, 0, cols = AH, layout = LAY.auction, icon = ICON.coin }
 	if #pile.items == 0 then
 		out[#out + 1] = { #Value:Sources() == 0 and "  No auction addon: install TradeSkillMaster for auction prices." or "  Nothing in your bags is worth auctioning right now.", "", 0.6, 0.6, 0.6 }
 	end
@@ -415,27 +447,28 @@ build[10] = function(out)
 	for _, e in ipairs(pile.items) do
 		if e.worth then
 			local r, g, b = A.RateColor(e.rate)
-			out[#out + 1] = { ("  %s%s"):format(e.count > 1 and (e.count .. "x ") or "", e.link),
-				("%s      %s      |cff%02x%02x%02x%s|r      %s      %s"):format(money(e.post), A.PerDayText(e.perDay), r * 255, g * 255, b * 255, A.Pct(e.rate),
-					money(e.dep), money(e.net)),
-				link = e.link, id = e.id, auction = true, bar = best > 0 and math.max(0, e.net) / best or 0, barColor = { r, g, b } }
+			out[#out + 1] = { ("  %s%s"):format(e.count > 1 and (e.count .. "x ") or "", e.link), "",
+				cols = { money(e.post), A.PerDayText(e.perDay), ("|cff%02x%02x%02x%s|r"):format(r * 255, g * 255, b * 255, A.Pct(e.rate)), money(e.dep), money(e.net) },
+				layout = LAY.auction, link = e.link, id = e.id, auction = true, bar = best > 0 and math.max(0, e.net) / best or 0, barColor = { r, g, b } }
 		else
 			losers[#losers + 1] = e
 		end
 	end
 	if #losers > 0 then
 		out[#out + 1] = { " " }
-		out[#out + 1] = { "Not worth it once deposits are counted (sells too rarely)", "expected net vs vendor", 1, 0.82, 0 }
+		out[#out + 1] = { "Not worth it once deposits are counted (sells too rarely)", "", 1, 0.82, 0, cols = AH, layout = LAY.auction }
 		for _, e in ipairs(losers) do
-			out[#out + 1] = { ("  %s%s  |cff888888%s sell|r"):format(e.count > 1 and (e.count .. "x ") or "", e.link, A.Pct(e.rate)),
-				("|cffff6655%s|r vs %s"):format(money(e.net), money(e.vendorTotal)), link = e.link, id = e.id, auction = true }
+			local r, g, b = A.RateColor(e.rate)
+			out[#out + 1] = { ("  %s%s  |cff888888vendor %s|r"):format(e.count > 1 and (e.count .. "x ") or "", e.link, money(e.vendorTotal)), "",
+				cols = { money(e.post), A.PerDayText(e.perDay), ("|cff%02x%02x%02x%s|r"):format(r * 255, g * 255, b * 255, A.Pct(e.rate)), money(e.dep), ("|cffff6655%s|r"):format(money(e.net)) },
+				layout = LAY.auction, link = e.link, id = e.id, auction = true }
 		end
 	end
 	if #pile.unknown > 0 then
 		out[#out + 1] = { " " }
-		out[#out + 1] = { "No auction price yet (never seen on the auction house)", "vendor", 1, 0.82, 0 }
+		out[#out + 1] = { "No auction price yet (never seen on the auction house)", "", 1, 0.82, 0, cols = { "", "", "", "", "vendor" }, layout = LAY.auction }
 		for _, e in ipairs(pile.unknown) do
-			out[#out + 1] = { ("  %s%s"):format(e.count > 1 and (e.count .. "x ") or "", e.link), money(e.vendor * e.count), link = e.link, id = e.id }
+			out[#out + 1] = { ("  %s%s"):format(e.count > 1 and (e.count .. "x ") or "", e.link), "", cols = { "", "", "", "", money(e.vendor * e.count) }, layout = LAY.auction, link = e.link, id = e.id }
 		end
 	end
 	out[#out + 1] = { " " }
@@ -477,25 +510,26 @@ build[8] = function(out)
 	local Lg = ME.Ledger
 	local p = PERIODS[period]
 	local list, income, spent = Lg:Totals(p[1])
-	out[#out + 1] = { "Gold in and out, " .. p[2], "in            out", 1, 0.82, 0, icon = ICON.coin }
+	out[#out + 1] = { "Gold in and out, " .. p[2], "", 1, 0.82, 0, cols = { "in", "out" }, layout = LAY.gold, icon = ICON.coin }
 	if #list == 0 then out[#out + 1] = { "  No gold has changed hands yet.", "", 0.6, 0.6, 0.6 } end
 	for _, e in ipairs(list) do
-		out[#out + 1] = { "  " .. e.category, ("%s            %s"):format(e.income > 0 and ("|cff4dff66" .. money(e.income) .. "|r") or "-",
-			e.spent > 0 and ("|cffff6655" .. money(e.spent) .. "|r") or "-") }
+		out[#out + 1] = { "  " .. e.category, "", cols = { e.income > 0 and ("|cff4dff66" .. money(e.income) .. "|r") or "-",
+			e.spent > 0 and ("|cffff6655" .. money(e.spent) .. "|r") or "-" }, layout = LAY.gold }
 	end
 	if #list > 0 then
 		local net = income - spent
-		out[#out + 1] = { "  Net", (net >= 0 and "|cff4dff66+" or "|cffff6655-") .. money(math.abs(net)) .. "|r", 1, 0.82, 0 }
+		local text = (net >= 0 and "|cff4dff66+" or "|cffff6655-") .. money(math.abs(net)) .. "|r"
+		out[#out + 1] = { "  Net", "", 1, 0.82, 0, cols = { net >= 0 and text or "", net < 0 and text or "" }, layout = LAY.gold }
 	end
 	out[#out + 1] = { " " }
 	local chars, grand = Lg:Characters()
-	out[#out + 1] = { "Net worth", "gold      bags      bank      total", 1, 0.82, 0 }
+	out[#out + 1] = { "Net worth", "", 1, 0.82, 0, cols = { "gold", "bags", "bank", "total" }, layout = LAY.worth }
 	for _, c in ipairs(chars) do
 		out[#out + 1] = { "  " .. classed(c.name, c.class) .. (c.me and "  |cff888888(this character)|r" or ""),
-			("%s      %s      %s      %s"):format(money(c.gold), money(c.bags), c.bank and money(c.bank) or "|cff888888open the bank|r", money(c.total)),
+			"", cols = { money(c.gold), money(c.bags), c.bank and money(c.bank) or "|cff888888open bank|r", money(c.total) }, layout = LAY.worth,
 			atlas = c.class and ("classicon-" .. tostring(c.class):lower()) or nil }
 	end
-	if #chars > 1 then out[#out + 1] = { "  All characters", money(grand), 1, 0.82, 0 } end
+	if #chars > 1 then out[#out + 1] = { "  All characters", "", 1, 0.82, 0, cols = { "", "", "", money(grand) }, layout = LAY.worth } end
 end
 
 ---------------------------------------------------------------------------
@@ -578,12 +612,40 @@ local function draw()
 			else
 				row.icon:Hide()
 			end
+			-- Columns: item.cols with item.layout (widths, right to left
+			-- placed; a negative width is a left-justified column), so a
+			-- header and the rows under it line up whatever the text width.
+			local head = isHead(item)
+			local leftOf = row.right
+			local cols, layout = item.cols, item.layout
+			if cols and layout then
+				row.right:SetText("")
+				local x = 0
+				for k = MAX_COLS, 1, -1 do
+					local cell, w = row.cells[k], layout[k]
+					if w and k <= #layout then
+						local aw = math.abs(w)
+						cell:ClearAllPoints()
+						cell:SetPoint("RIGHT", row, "RIGHT", -x, 0)
+						cell:SetWidth(aw)
+						cell:SetJustifyH(w < 0 and "LEFT" or "RIGHT")
+						cell:SetText(cols[k] or "")
+						cell:SetTextColor(unpack(head and FX.UI.dim or FX.UI.text))
+						cell:Show()
+						x = x + aw + COL_GAP
+						leftOf = cell
+					else
+						cell:Hide()
+					end
+				end
+			else
+				for k = 1, MAX_COLS do row.cells[k]:Hide() end
+				row.right:SetText(item[2] or "")
+			end
 			row.left:ClearAllPoints()
 			row.left:SetPoint("LEFT", row, "LEFT", indent + (row.icon:IsShown() and 17 or 0), 0)
-			row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+			row.left:SetPoint("RIGHT", leftOf, "LEFT", -6, 0)
 			row.left:SetText(text:sub(spaces + 1))
-			row.right:SetText(item[2] or "")
-			local head = isHead(item)
 			FX.Font(row.left, head and 12 or 11)
 			if head then
 				local ar, ag, ab = 0.95, 0.78, 0.36
@@ -733,6 +795,14 @@ local function create()
 		row.icon = row:CreateTexture(nil, "ARTWORK")
 		row.icon:SetSize(14, 14)
 		row.icon:Hide()
+		row.cells = {}
+		for k = 1, MAX_COLS do
+			local cell = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			cell:SetWordWrap(false)
+			FX.Font(cell, 11)
+			cell:Hide()
+			row.cells[k] = cell
+		end
 		row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		row.left:SetPoint("LEFT")
 		row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)

@@ -611,6 +611,12 @@ function I:Rows(out, ICON)
 	local elapsed = L:Elapsed()
 	local function head(text, right) out[#out + 1] = { " " }; out[#out + 1] = { text, right or "", 1, 0.82, 0, head = true } end
 	local function row(left, right, r, g, b, icon) out[#out + 1] = { left, right or "", r, g, b, icon = icon } end
+	local LAY = ME.LootWindow and ME.LootWindow.LAY or {}
+	local function table2(left, a, b, layout, extra)
+		local t = extra or {}
+		t[1], t[2], t.cols, t.layout = left, "", { a, b }, layout
+		out[#out + 1] = t
+	end
 
 	out[#out + 1] = { L:Paused() and "Session paused (right-click the gold bar to resume)" or "This session", ME.Dungeon.Clock(elapsed), 1, 0.82, 0, head = true }
 	local gross = s.coin + s.items
@@ -628,11 +634,11 @@ function I:Rows(out, ICON)
 	-- Where the hour goes
 	local split, total = self:TimeSplit(s)
 	if total > 0 then
-		head("Where the time goes", ME.Dungeon.Clock(total))
+		out[#out + 1] = { " " }
+		table2("Where the time goes", "share", ME.Dungeon.Clock(total), LAY.clock, { head = true })
 		for _, e in ipairs(split) do
 			local c = I.ACTIVITY_COLOR[e.key] or { 0.6, 0.6, 0.6 }
-			out[#out + 1] = { "  " .. e.label, ("%s  |cffffffff%d%%|r"):format(ME.Dungeon.Clock(e.seconds), e.share * 100 + 0.5),
-				bar = e.share, barColor = c }
+			table2("  " .. e.label, ("%d%%"):format(e.share * 100 + 0.5), ME.Dungeon.Clock(e.seconds), LAY.clock, { bar = e.share, barColor = c })
 		end
 		local advice = self:TimeAdvice(s)
 		if advice then row("  " .. advice, "", 0.6, 1, 0.6) end
@@ -658,31 +664,33 @@ function I:Rows(out, ICON)
 	for k, v in pairs(s.bySource or {}) do if v > 0 then sources[#sources + 1] = { k, v } end end
 	if #sources > 0 then
 		table.sort(sources, function(a, b) return a[2] > b[2] end)
-		head("Where the value came from")
+		out[#out + 1] = { " " }
+		table2("Where the value came from", "share", "value", LAY.share, { head = true })
 		for _, e in ipairs(sources) do
-			out[#out + 1] = { "  " .. e[1], ("%s  |cff888888%d%%|r"):format(money(e[2]), gross > 0 and e[2] / gross * 100 + 0.5 or 0),
-				bar = gross > 0 and e[2] / gross or 0, barColor = { 0.95, 0.78, 0.36 } }
+			table2("  " .. e[1], ("|cff888888%d%%|r"):format(gross > 0 and e[2] / gross * 100 + 0.5 or 0), money(e[2]), LAY.share,
+				{ bar = gross > 0 and e[2] / gross or 0, barColor = { 0.95, 0.78, 0.36 } })
 		end
 	end
 
 	-- Laps
 	local cur = self:CurrentLap(s)
-	head("Laps", "Right-click the gold bar: Start a new lap")
+	out[#out + 1] = { " " }
+	table2("Laps  |cff888888right-click the gold bar: Start a new lap|r", "per hour", "value", LAY.laps, { head = true })
 	local bestLap = cur.perHour or 0
 	for _, lap in ipairs(s.laps or {}) do bestLap = math.max(bestLap, lap.perHour or 0) end
 	local function lapBar(lap) return bestLap > 0 and lap.perHour and lap.perHour / bestLap or nil end
 	for i, lap in ipairs(s.laps or {}) do
-		out[#out + 1] = { ("  %d. %s  |cff888888%s, %d kills|r"):format(i, lap.label or lap.name or "?", ME.Dungeon.Clock(lap.elapsed), lap.kills),
-			(lap.perHour and money(lap.perHour) .. "/h" or "-") .. "  " .. money(lap.value), bar = lapBar(lap), barColor = { 0.55, 0.75, 1 } }
+		table2(("  %d. %s  |cff888888%s, %d kills|r"):format(i, lap.label or lap.name or "?", ME.Dungeon.Clock(lap.elapsed), lap.kills),
+			lap.perHour and money(lap.perHour) or "-", money(lap.value), LAY.laps, { bar = lapBar(lap), barColor = { 0.55, 0.75, 1 } })
 	end
-	out[#out + 1] = { ("  now: %s  |cff888888%s, %d kills|r"):format(cur.name or "?", ME.Dungeon.Clock(cur.elapsed), cur.kills),
-		(cur.perHour and money(cur.perHour) .. "/h" or "-") .. "  " .. money(cur.value), 0.6, 1, 0.6, bar = lapBar(cur), barColor = { 0.42, 0.88, 0.58 } }
+	table2(("  now: %s  |cff888888%s, %d kills|r"):format(cur.name or "?", ME.Dungeon.Clock(cur.elapsed), cur.kills),
+		cur.perHour and money(cur.perHour) or "-", money(cur.value), LAY.laps, { [3] = 0.6, [4] = 1, [5] = 0.6, bar = lapBar(cur), barColor = { 0.42, 0.88, 0.58 } })
 
 	-- Records
 	local rec = records()
 	head("Records")
-	if rec.bestHour then row("  Best hour", ("%s  |cff888888%s|r"):format(money(rec.bestHour.value), rec.bestHour.zone or "")) end
-	if rec.bestSession then row("  Best session (20 minutes or more)", ("%s/h  |cff888888%s|r"):format(money(rec.bestSession.perHour), rec.bestSession.zone or "")) end
+	if rec.bestHour then table2("  Best hour", ("|cff888888%s|r"):format(rec.bestHour.zone or ""), money(rec.bestHour.value), LAY.note) end
+	if rec.bestSession then table2("  Best session (20 minutes or more)", ("|cff888888%s|r"):format(rec.bestSession.zone or ""), money(rec.bestSession.perHour) .. "/h", LAY.note) end
 	local avg, n = self:AverageSession()
 	if avg then
 		row(("  Average of your last %d sessions"):format(n), money(avg) .. "/h")

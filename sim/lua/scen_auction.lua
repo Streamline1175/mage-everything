@@ -284,12 +284,13 @@ local function seedStats(ME)
 	mc[2772], mc[3858] = 60, 22
 end
 
-local function statsPage(key, page, name, desc, checks)
+local function statsPage(key, page, name, desc, checks, prep)
 	add({ key = key, name = name, group = "Stats", desc = desc, zone = { "Arathi Highlands", "Hammerfall" }, player = { level = 34, herbalism = 230, mining = 200 },
 		script = function(e)
 			local ME = SIMAPI.ns
 			W.providerDefs.TSM(true)
 			seedStats(ME)
+			if prep then prep(ME, e) end
 			ME.Stats:Show(page)
 			local win = rawget(_G, "MageEverythingStats")
 			e.expect(win and win:IsShown() and ME.Stats.page == page, "The Stats window opens on " .. page)
@@ -308,6 +309,16 @@ statsPage("statsxp", "xp", "Stats: levelling",
 	"How long each level took (coloured by pace against your usual), XP an hour by level, where your XP comes from and the last 12 hours hour by hour; time to level at this level's pace.",
 	{ { "Time each level took", "Time per level" }, { "XP an hour by level", "XP an hour by level" }, { "Where your XP comes from", "XP sources" },
 		{ "XP in the last 12 hours", "The last 12 hours" }, { "TIME TO LEVEL", "Time to level" } })
+statsPage("statsxpfew", "xp", "Stats: levelling with only three levels seen",
+	"Only the last three levels recorded (as on a character that installed the add-on late): the bars, the XP-an-hour line with its fill and the tiles stay inside their boxes and clear of each other.",
+	{ { "Time each level took", "Time per level" }, { "XP an hour by level", "XP an hour by level" }, { "TIME TO LEVEL", "Time to level" },
+		{ "at this pace", "The tile note is shown in full" } },
+	function(ME, e)
+		local key = ME.Ledger and ME.Ledger.CharKey and ME.Ledger.CharKey() or nil
+		for k, levels in pairs(ME.root.levels or {}) do
+			for lv in pairs(levels) do if lv < 32 then levels[lv] = nil end end
+		end
+	end)
 statsPage("statsloot", "loot", "Stats: loot",
 	"The last hour minute by minute against your session average, loot value a day, and where this session's value came from.",
 	{ { "The last hour, minute by minute", "The last hour" }, { "session average", "Session average line" }, { "Loot value a day", "Loot value a day" },
@@ -321,3 +332,52 @@ statsPage("statsdungeons", "dungeons", "Stats: dungeon runs",
 statsPage("statsgathering", "gathering", "Stats: gathering",
 	"Gold an hour for each gathering route run (herbs and ore apart) and everything gathered on this character with what it is worth now.",
 	{ { "route run by route run", "Route runs" }, { "What you have gathered", "Gathered" }, { "Fadeleaf", "Herbs named" }, { "Iron Ore", "Ore too" } })
+
+---------------------------------------------------------------------------
+-- Every loot window tab with data in it: the columns line up under their
+-- headings and nothing is cut off or drawn over anything else.
+local TAB_NAMES = { "Session", "Last kills", "Mobs", "Dungeon", "Party", "History", "Bags", "Gold", "Insights", "Auction" }
+for tab, tname in ipairs(TAB_NAMES) do
+	add({ key = "loottab" .. tab, name = "Loot window: " .. tname .. " tab as a table", group = "Loot",
+		desc = "The " .. tname .. " tab with a few weeks of data: every value sits in its own column, right-aligned under its heading, whatever the width of the coin amounts.",
+		zone = { "Arathi Highlands", "Hammerfall" }, player = { level = 34, herbalism = 230, mining = 200, bags = BAGS },
+		script = function(e)
+			local ME = SIMAPI.ns
+			setup(ME)
+			seedStats(ME)
+			local F = ME.Farm
+			F.recent = {
+				{ name = "Boulderfist Ogre", coin = 1234, value = 5310, items = { { link = "item:4306", qty = 3, value = 5310 } } },
+				{ name = "Witherbark Troll", coin = 87, value = 160000, items = { { link = "item:818", qty = 1, value = 160000 } } },
+			}
+			local mob = "Boulderfist Ogre"
+			ME.LootWindow:Toggle(tab)
+			local win = rawget(_G, "MageEverythingLootWindow")
+			e.expect(win and win:IsShown(), "The loot window opens on " .. tname)
+			if tab == 3 then
+				-- Open one mob's drop table too.
+				for _, c in ipairs({ win:GetChildren() }) do if c.item and c.item.mob and c.item.expand then UI.Click(c, "LeftButton", false) break end end
+			end
+			-- Rows with columns: each cell's right edge matches its heading's.
+			local heads, rows = {}, 0
+			for _, c in ipairs({ win:GetChildren() }) do
+				local it = c.item
+				if c:IsShown() and it and it.cols and it.layout and c.cells then
+					rows = rows + 1
+					for k = 1, #it.layout do
+						local cell = c.cells[k]
+						local l, r = cell:GetLeft(), cell:GetRight()
+						if l and r then
+							heads[it.layout] = heads[it.layout] or {}
+							local h = heads[it.layout]
+							if h[k] then
+								if math.abs(h[k] - r) > 0.5 then e.expect(false, ("Column %d of a row is out of line (%.1f vs %.1f)"):format(k, r, h[k])) end
+							else h[k] = r end
+						end
+					end
+				end
+			end
+			e.expect(rows > 0 or tab == 5, ("Rows laid out as columns (%d)"):format(rows))
+			e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+		end })
+end

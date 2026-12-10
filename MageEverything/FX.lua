@@ -789,16 +789,26 @@ function FX.Tile(parent, width, height, label)
 	t.value = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
 	FX.Font(t.value, 15)
 	t.value:SetPoint("TOPLEFT", t.label, "BOTTOMLEFT", 0, -3)
-	t.value:SetPoint("RIGHT", -6, 0)
 	t.value:SetJustifyH("LEFT")
 	t.value:SetWordWrap(false)
+	-- The note sits at the right of the value's line (not the label's, where
+	-- a long label and note would run into each other) and gives way to
+	-- the value: it is cut short rather than drawn over it.
 	t.note = t:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	FX.Font(t.note, 9)
-	t.note:SetPoint("TOPRIGHT", -7, -7)
+	t.note:SetPoint("TOPRIGHT", -7, -24)
 	t.note:SetJustifyH("RIGHT")
+	t.note:SetWordWrap(false)
 	function t:Set(value, note, r, g, b)
+		local inner = (self:GetWidth() or 0) - 14
+		self.value:SetWidth(0)
 		self.value:SetText(value or "-")
+		local vw = math.min(inner, (self.value:GetStringWidth() or 0) + 2)
+		self.value:SetWidth(math.max(1, vw))
+		self.note:SetWidth(0)
 		self.note:SetText(note or "")
+		local room = inner - vw - 8
+		if note and note ~= "" and (self.note:GetStringWidth() or 0) > room then self.note:SetWidth(math.max(1, room)) end
 		r, g, b = accent(r, g, b)
 		grad(self.bar, "HORIZONTAL", r, g, b, 0.9, r, g, b, 0.1)
 		self.note:SetTextColor(r, g, b)

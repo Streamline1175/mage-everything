@@ -89,7 +89,7 @@ pages.gold = function()
 		series[#series + 1] = { points = gold, r = 1, g = 1, b = 1, label = "gold" }
 	end
 	if #acc > 0 then series[#series + 1] = { points = acc, r = VIOLET[1], g = VIOLET[2], b = VIOLET[3], label = "all characters" } end
-	Charts.Line(canvas, X0, 316, HALF, 116, #total > 1 and series or {}, { title = "Net worth over time", fmt = Charts.ShortMoney, xmin = 1, xmax = math.max(2, #keys),
+	Charts.Line(canvas, X0, 316, HALF, 132, #total > 1 and series or {}, { title = "Net worth over time", fmt = Charts.ShortMoney, xmin = 1, xmax = math.max(2, #keys),
 		xticks = xt, xfmt = function(i) return keys[i] and dayLabel(keys[i]) or "" end,
 		empty = "One point a day: gold, bags and bank (open the bank now and then). Come back tomorrow.",
 		tips = function(i, pt) local k = keys[pt[1]] local p = mine[k] or {} return { k or "?", { "Worth", money(p[2]) }, { "Gold", money(p[1]) }, chars > 1 and { "All characters", money(account[k]) } or nil } end })
@@ -126,7 +126,7 @@ pages.xp = function()
 	local tiles = {
 		{ "XP an hour", cur and cur.perHour and Charts.Short(cur.perHour) or "-", ("level %d"):format(lv), unpack(VIOLET) },
 		{ "This level so far", cur and hours(cur.seconds) or "-", ("%d%%"):format(max > 0 and xp / max * 100 or 0), unpack(BLUE) },
-		{ "Time to level", toGo and hours(toGo) or "-", "at this level's pace", unpack(GOLD) },
+		{ "Time to level", toGo and hours(toGo) or "-", "at this pace", unpack(GOLD) },
 		{ "Levels recorded", tostring(#levels), nil, unpack(GOOD) },
 	}
 	-- Time per level, coloured by pace against your median.
@@ -144,13 +144,25 @@ pages.xp = function()
 				{ "Kills", tostring(r.kills) }, { "Quests", tostring(r.quests) }, { "Deaths", tostring(r.deaths) }, r.partial and "Only part of this level was seen." or nil } }
 	end
 	if #bars == 0 then empty(200, "Each level is recorded from now on: time, XP an hour, kills, quests and deaths.") end
-	Charts.Bars(canvas, X0, 154, CW, 110, bars, { title = "Time each level took (green: faster than your usual pace)", fmt = function(v) return ("%.1fh"):format(v) end })
+	Charts.Bars(canvas, X0, 154, CW, 124, bars, { title = "Time each level took (green: faster than your usual pace)", fmt = function(v) return ("%.1fh"):format(v) end })
 	-- XP an hour by level.
 	local pts = {}
 	for _, r in ipairs(levels) do if r.perHour then pts[#pts + 1] = { r.level, r.perHour } end end
-	Charts.Line(canvas, X0, 306, HALF, 108, #pts > 0 and { { points = pts, r = VIOLET[1], g = VIOLET[2], b = VIOLET[3], dots = true, fill = true } } or {}, {
+	-- A label for every level when there are few, else about six.
+	local ticks
+	if pts[1] then
+		ticks = {}
+		local span = pts[#pts][1] - pts[1][1]
+		local every = math.max(1, math.ceil(span / 6))
+		for lv = pts[1][1], pts[#pts][1], every do ticks[#ticks + 1] = lv end
+		if ticks[#ticks] ~= pts[#pts][1] then
+			if pts[#pts][1] - ticks[#ticks] < every / 2 then ticks[#ticks] = nil end
+			ticks[#ticks + 1] = pts[#pts][1]
+		end
+	end
+	Charts.Line(canvas, X0, 324, HALF, 140, #pts > 0 and { { points = pts, r = VIOLET[1], g = VIOLET[2], b = VIOLET[3], dots = true, fill = true } } or {}, {
 		title = "XP an hour by level", xmin = pts[1] and pts[1][1] or 1, xmax = pts[#pts] and math.max(pts[#pts][1], pts[1][1] + 1) or 2,
-		xticks = pts[1] and { pts[1][1], pts[#pts][1] } or nil, empty = "Needs a level with a minute or more of play.",
+		xticks = ticks, empty = "Needs a level with a minute or more of play.",
 		tips = function(i, pt) return { ("Level %d"):format(pt[1]), { "XP an hour", Charts.Short(pt[2]) } } end })
 	-- Where XP comes from (everything kept: recent gains and older levels' totals).
 	local by = { kill = 0, quest = 0, explore = 0, gather = 0, other = 0 }
@@ -164,7 +176,7 @@ pages.xp = function()
 		local d = KIND[k]
 		if by[k] > 0 then parts[#parts + 1] = { d[1], by[k], d[2], d[3], d[4] } end
 	end
-	local y = 306
+	local y = 324
 	if #parts > 0 then
 		y = Charts.Stack(canvas, X0 + HALF + 20, y, HALF, 18, parts, { title = "Where your XP comes from" })
 	else
@@ -185,7 +197,7 @@ pages.xp = function()
 		hb[i] = { label = i == 12 and "now" or ((i - 12) .. "h"), value = v, r = VIOLET[1], g = VIOLET[2], b = VIOLET[3],
 			tip = { i == 12 and "This hour" or ("%d hours ago"):format(12 - i), { "XP", Charts.Short(v) } } }
 	end
-	Charts.Bars(canvas, X0 + HALF + 20, y + 30, HALF, 64, hb, { title = "XP in the last 12 hours", labelEvery = 3 })
+	Charts.Bars(canvas, X0 + HALF + 20, y + 30, HALF, math.max(64, 464 - (y + 30)), hb, { title = "XP in the last 12 hours", labelEvery = 3 })
 	return tiles
 end
 
@@ -231,7 +243,7 @@ pages.loot = function()
 				(d.s or 0) >= 600 and { "Per hour", money(d.v / d.s * 3600) } or nil } }
 	end
 	if #db == 0 then canvas:Text(X0, 330, "No loot recorded yet.", 10) end
-	Charts.Bars(canvas, X0, 316, HALF, 108, db, { title = "Loot value a day", fmt = Charts.ShortMoney, labelEvery = math.max(1, math.ceil(#db / 6)) })
+	Charts.Bars(canvas, X0, 316, HALF, 140, db, { title = "Loot value a day", fmt = Charts.ShortMoney, labelEvery = math.max(1, math.ceil(#db / 6)) })
 	-- Value by source.
 	local rows = {}
 	local gross = 0
@@ -320,11 +332,12 @@ pages.dungeons = function()
 		rows[#rows + 1] = { label = d.name, value = avg, mark = d.best, text = ("%s  |cff888888best %s, %dx|r"):format(clock(avg), clock(d.best), d.n), r = BLUE[1], g = BLUE[2], b = BLUE[3],
 			tip = { d.name, { "Runs", tostring(d.n) }, { "Average", clock(avg) }, { "Best", clock(d.best) }, { "Value a run (yours)", money(d.value / d.n) } } }
 	end
-	Charts.HBars(canvas, X0, 154, CW, 16, rows, { title = "Time per dungeon (bar: average, line: best)", labelWidth = 160, textWidth = 150 })
+	local below = Charts.HBars(canvas, X0, 154, CW, 16, rows, { title = "Time per dungeon (bar: average, line: best)", labelWidth = 160, textWidth = 150 })
+	local ly = math.max(below + 44, 250)
 	local pts, list = {}, {}
 	for i = math.min(30, #runs), 1, -1 do list[#list + 1] = runs[i] end
 	for i, r in ipairs(list) do pts[#pts + 1] = { i, (r.mine or 0) / math.max(60, r.dur) * 3600 } end
-	Charts.Line(canvas, X0, 340, CW, 120, { { points = pts, r = GOLD[1], g = GOLD[2], b = GOLD[3], dots = true, fill = true } }, {
+	Charts.Line(canvas, X0, ly, CW, math.max(120, 470 - ly), { { points = pts, r = GOLD[1], g = GOLD[2], b = GOLD[3], dots = true, fill = true } }, {
 		title = "Gold an hour, run by run (oldest to newest)", fmt = Charts.ShortMoney, xmin = 1, xmax = math.max(2, #pts),
 		tips = function(i, pt) local r = list[i] return { r.name, { "Time", clock(r.dur) }, { "Yours", money(r.mine) }, { "Party", money(r.party) },
 			{ "Gold an hour", money(pt[2]) }, { "XP", tostring(r.xp or 0) }, { "Deaths", tostring(r.deaths or 0) } } end })

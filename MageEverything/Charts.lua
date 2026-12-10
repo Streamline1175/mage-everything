@@ -219,7 +219,8 @@ local function yGrid(c, x, y, w, h, lo, hi, fmt, ticks)
 	local v = math.ceil(lo / step - 1e-9) * step
 	while v <= hi + 1e-9 do
 		local py = y + h - (v - lo) / (hi - lo) * h
-		local col = math.abs(v) < 1e-9 and AXIS or GRID
+		if math.abs(v) < step * 1e-6 then v = 0 end -- no "-0.0"
+		local col = v == 0 and AXIS or GRID
 		c:Box(x, py, w, 1, col[1], col[2], col[3], col[4], "BORDER")
 		c:Text(x - 4, py - 5, fmt(v), 9, nil, nil, nil, "RIGHT")
 		v = v + step
@@ -301,7 +302,9 @@ function Charts.Bars(c, x, y, w, h, data, opts)
 	if opts.average then
 		local ay = yOf(opts.average)
 		c:Box(px, ay, pw, 1, 1, 1, 1, 0.35, "OVERLAY")
-		c:Text(px + pw, ay - 11, opts.averageLabel or ("avg " .. fmt(opts.average)), 9, 0.85, 0.85, 0.85, "RIGHT")
+		-- The label goes on the title line, right-aligned, so it never sits on the bars.
+		c:Box(px + pw - 14, y - 12, 10, 1, 1, 1, 1, 0.6, "OVERLAY")
+		c:Text(px + pw - 18, y - 16, opts.averageLabel or ("avg " .. fmt(opts.average)), 9, 0.85, 0.85, 0.85, "RIGHT")
 	end
 	return y + h + 16
 end
@@ -351,6 +354,7 @@ end
 -- r, g, b, label } }, vlines = { { x, r, g, b, label } }, tips (a tip per
 -- point of the first series: function(i, point)).
 ---------------------------------------------------------------------------
+local FILL_STEP = 4 -- pixels per slice of a line chart's fill
 function Charts.Line(c, x, y, w, h, series, opts)
 	opts = opts or {}
 	title(c, x, y, opts)
@@ -396,12 +400,26 @@ function Charts.Line(c, x, y, w, h, series, opts)
 	for si, s in ipairs(series) do
 		local r, g, b = s.r or FX.UI.gold[1], s.g or FX.UI.gold[2], s.b or FX.UI.gold[3]
 		local prev
+		-- The area under the line: thin slices that follow each segment
+		-- (so the fill matches the line and stays inside the chart).
+		if s.fill and #s.points > 1 then
+			local base = Y(math.max(ymin, 0))
+			for i = 2, #s.points do
+				local ax, ay = X(s.points[i - 1][1]), Y(s.points[i - 1][2])
+				local bx, by = X(s.points[i][1]), Y(s.points[i][2])
+				local span = bx - ax
+				if span > 0 then
+					local n = math.max(1, math.ceil(span / FILL_STEP))
+					local sw = span / n
+					for k = 0, n - 1 do
+						local sy = ay + (by - ay) * (k + 0.5) / n
+						if base - sy > 0.5 then c:Box(ax + k * sw, sy, sw + 0.3, base - sy, r, g, b, 0.12, "BORDER") end
+					end
+				end
+			end
+		end
 		for i, p in ipairs(s.points) do
 			local qx, qy = X(p[1]), Y(p[2])
-			if s.fill then
-				local base = Y(math.max(ymin, 0))
-				if base - qy > 0.5 then c:Box(qx - 0.5, qy, math.max(1, pw / math.max(1, #s.points)) , base - qy, r, g, b, 0.12, "BORDER") end
-			end
 			if prev then c:Line(prev[1], prev[2], qx, qy, r, g, b, 1, s.thick or 2) end
 			if s.dots or #s.points == 1 then c:Box(qx - 2, qy - 2, 4, 4, r, g, b, 1, "OVERLAY") end
 			if si == 1 and opts.tips then
@@ -454,11 +472,16 @@ function Charts.Stack(c, x, y, w, h, parts, opts)
 	local lx, ly = x, y + h + 5
 	for _, p in ipairs(parts) do
 		local text = ("%s %s"):format(p[1], fmt(p[2] or 0))
-		c:Box(lx, ly + 3, 8, 8, p[3], p[4], p[5], 1)
 		local fs = c:Text(lx + 11, ly + 1, text, 9, FX.UI.text[1], FX.UI.text[2], FX.UI.text[3])
-		local tw = (fs:GetStringWidth() or 60) + 22
-		lx = lx + tw
-		if lx > x + w - 60 then lx, ly = x, ly + 13 end
+		local tw = (fs:GetStringWidth() or 60) + 11
+		-- Wrap before an entry that would run past the edge.
+		if lx > x and lx + tw > x + w then
+			lx, ly = x, ly + 13
+			fs:ClearAllPoints()
+			fs:SetPoint("TOPLEFT", c.frame, "TOPLEFT", lx + 11, -(ly + 1))
+		end
+		c:Box(lx, ly + 3, 8, 8, p[3], p[4], p[5], 1)
+		lx = lx + tw + 11
 	end
 	return ly + 14
 end
