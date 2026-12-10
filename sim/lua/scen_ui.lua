@@ -572,6 +572,26 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		e.expect(places["reminders: trainer"] and places["reminders: buffs"], "Each part of the reminder check is timed")
 		rawset(_G, "WT_API", nil)
 		ME.Training.Missing = realMissing
+		-- The full report: copy window, and saved at logout.
+		ME.root.session[#ME.root.session + 1] = string.rep("x", 200000) -- a big saved part to rank first
+		SlashCmdList.MAGEEVERYTHING("perf copy")
+		local copy = MageEverythingCopy
+		local report = copy and copy:IsShown() and copy.edit:GetText() or ""
+		e.expect(report:find("performance report") and report:find("== Every add%-on"), "/mage perf copy opens the full report to copy")
+		e.expect(report:find("\nQuestie%s+1%.80%s+[%d%.]+%s+240%.0%s+6%s+3"), "with every add-on's times")
+		local causes = report:match("== Most likely causes in Mage Everything ==\n(.-)\n\n") or ""
+		e.expect(causes:find("frames over 50 ms") and causes:find("\nstall test%s+1%s+1%s+50%.0"),
+			"The report starts with this add-on's parts ranked by slow runs (" .. causes:sub(1, 300) .. ")")
+		e.expect(report:find("most garbage made") ~= nil or not ME.perf.measuresGarbage, "and the parts that make the most garbage")
+		e.expect(report:find("last %d+ game freezes") and report:find("ours%s+50 ms%s+stall test"), "the freezes, newest first, with this add-on's part")
+		e.expect(report:find("saved data") and report:find("\nsession%s+%d+ KB"), "and which saved data is biggest")
+		local firstSaved = report:match("all saved data: %d+ KB\n(%S+)")
+		e.expect(firstSaved == "session", "Biggest saved part listed first (" .. tostring(firstSaved) .. ")")
+		copy:Hide()
+		ME.root.session[#ME.root.session] = nil
+		ME.root.perfReport = nil
+		W.fire("PLAYER_LOGOUT")
+		e.expect(type(ME.root.perfReport) == "string" and ME.root.perfReport:find("performance report"), "A report is saved at logout")
 	end })
 
 add({ key = "perfspike", name = "Lag tracker: slow calls and game freezes are logged", group = "Setup",

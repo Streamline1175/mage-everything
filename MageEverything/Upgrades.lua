@@ -276,6 +276,6 @@ function Up:OnLogin()
 	local proc = G("TooltipDataProcessor")
 	local kind = G("Enum") and Enum.TooltipDataType and Enum.TooltipDataType.Item
 	if proc and proc.AddTooltipPostCall and kind then
-		pcall(proc.AddTooltipPostCall, kind, function(tip, data) pcall(tooltip, tip, data) end)
+		pcall(proc.AddTooltipPostCall, kind, ME.Timed("tooltip: item (Upgrades)", function(tip, data) pcall(tooltip, tip, data) end))
 	end
 end

@@ -525,11 +525,21 @@ function Rem:OnLogin()
 	ME:On("PLAYER_REGEN_DISABLED", function()
 		for _, b in ipairs(buttons) do b:Hide() end
 	end)
+	-- The healing buttons last a short while after a fight: one more
+	-- refresh when that time is up takes them away.
+	local function healingOver()
+		if GetTime() - lastHurtAt >= (ME.db.reminders.healWindow or 30) then queue() end
+	end
 	local function hurt()
 		lastHurtAt = GetTime()
 		queue()
+		ME.After((ME.db.reminders.healWindow or 30) + 0.5, healingOver)
 	end
 	lastHurtAt = GetTime()
+	ME.After((ME.db.reminders.healWindow or 30) + 0.5, healingOver)
+	-- Flight paths start and end.
+	ME:On("PLAYER_CONTROL_LOST", queue)
+	ME:On("PLAYER_CONTROL_GAINED", queue)
 	ME:On("PLAYER_REGEN_ENABLED", hurt)
 	ME:On("PLAYER_UNGHOST", hurt)
 	ME:On("PLAYER_ALIVE", hurt)
@@ -597,7 +607,13 @@ function Rem:OnLogin()
 	ME:On("PLAYER_ENTERING_WORLD", soon)
 	ME:On("ZONE_CHANGED_NEW_AREA", soon)
 
-	ME.NewTicker(1, queue) -- corpse range changes as you move
+	-- Everything else in the row changes with an event; only the range to a
+	-- corpse you could Cannibalize changes as you move, so the row is
+	-- checked every second only while such a corpse is targeted.
+	ME.NewTicker(1, function()
+		local db = ME.db.reminders
+		if db.cannibalize and ME.Known("Cannibalize") and ME.Bool(UnitIsDead("target")) then queue() end
+	end)
 	-- Keep the drink / eat glow in step with health and mana.
 	ME.NewTicker(0.5, function()
 		if InCombatLockdown() then return end

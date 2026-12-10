@@ -240,6 +240,11 @@ local function build()
 		PM:Update()
 	end)
 	tooltip(frame.reset, "Reset", "Clears this add-on's timings and freeze counts (the game's profiler keeps its own).")
+	frame.copy = FX.Button(frame, "Copy report", 96, 20)
+	frame.copy:SetPoint("LEFT", frame.reset, "RIGHT", 6, 0)
+	frame.copy:SetScript("OnClick", function() PM:ShowReport() end)
+	tooltip(frame.copy, "Copy report",
+		"Opens the full performance report in a copy window (Ctrl+A, Ctrl+C) to paste anywhere: every add-on's times, the last 30 freezes, this add-on's parts and how big each part of its saved data is. It measures memory too, which pauses the game for a moment. A report is also saved at every logout.")
 
 	local acc = 0
 	frame:SetScript("OnUpdate", function(_, elapsed)
@@ -463,6 +468,182 @@ function PM.ProfilerLine(limit)
 	return "add-ons by slowest frame (game profiler): " .. (#parts > 0 and table.concat(parts, ", ") or "nothing measured yet")
 end
 
+---------------------------------------------------------------------------
+-- The full report (Copy report, /mage perf copy, saved at logout)
+---------------------------------------------------------------------------
+-- Rough size of a table in bytes, with what it holds (each table and
+-- string once). Lua cannot tell exact sizes; this counts what the slots
+-- and strings take, which is close enough to rank the parts.
+local function sizeOf(v, seen)
+	local tv = type(v)
+	if tv == "string" then
+		if seen[v] then return 0 end
+		seen[v] = true
+		return 25 + #v
+	elseif tv ~= "table" or seen[v] then
+		return 0
+	end
+	-- (a table returns its size and how many values it holds in all)
+	seen[v] = true
+	local n, bytes = #v, 56
+	local slots, entries = 0, 0
+	for k, x in pairs(v) do
+		slots = slots + 1
+		local b, inner = sizeOf(x, seen)
+		bytes = bytes + sizeOf(k, seen) + b
+		entries = entries + (inner or 1) -- values, counted down to the last level
+	end
+	return bytes + n * 16 + math.max(0, slots - n) * 40, entries
+end
+PM.SizeOf = sizeOf
+
+-- { { key, bytes, entries } } for the add-on's saved data, biggest first;
+-- a part over a fifth of the total is broken down one level further.
+function PM.SavedSizes()
+	local root = ME.root
+	if type(root) ~= "table" then return {}, 0 end
+	local seen, list, total = {}, {}, 0
+	for k, v in pairs(root) do
+		local bytes, entries = sizeOf(v, seen)
+		total = total + bytes
+		list[#list + 1] = { key = tostring(k), bytes = bytes, entries = entries or 0, value = v }
+	end
+	table.sort(list, function(a, b) return a.bytes > b.bytes end)
+	local out = {}
+	for _, e in ipairs(list) do
+		out[#out + 1] = e
+		if type(e.value) == "table" and e.bytes > total / 5 and e.bytes > 50000 then
+			local subs, seen2 = {}, {}
+			for k, v in pairs(e.value) do
+				local b, n = sizeOf(v, seen2)
+				subs[#subs + 1] = { key = e.key .. "." .. tostring(k), bytes = b, entries = n or 0, sub = true }
+			end
+			table.sort(subs, function(a, b) return a.bytes > b.bytes end)
+			for i = 1, math.min(8, #subs) do out[#out + 1] = subs[i] end
+		end
+		e.value = nil
+	end
+	return out, total
+end
+
+function PM.FullReport(measure)
+	local L = {}
+	local function add(fmt, ...) L[#L + 1] = select("#", ...) > 0 and fmt:format(...) or fmt end
+	local perf = ME.perf
+	local t = GetTime()
+	local _, _, _, build = GetBuildInfo()
+	add("Mage Everything %s performance report, %s, client %s, level %d, %s", ME.version, date and date("%Y-%m-%d %H:%M") or "?",
+		tostring(build), UnitLevel("player") or 0, tostring(GetZoneText and GetZoneText() or "?"))
+	add("timed for %d min (since login or Reset)", (t - (perf.since or t)) / 60)
+	local fps = num(ME.Try(G("GetFramerate"))) or 0
+	local kb = luaMemoryKB()
+	add("now: %d fps; Lua memory of all add-ons %.1f MB", fps + 0.5, (kb or 0) / 1024)
+	local P = profiler()
+	local up = math.max(1, t - (perf.since or 0))
+	local list = {}
+	for label, p in pairs(perf.places) do list[#list + 1] = { label = label, p = p } end
+
+	-- What to fix first: the parts of this add-on that make slow frames.
+	add("")
+	add("== Most likely causes in Mage Everything ==")
+	if P then
+		add("game profiler, Mage Everything: %d frames over 50 ms, %d over 100 ms, worst %.0f ms, %.2f ms a frame on average",
+			addonMetric(P, "MageEverything", metric("CountTimeOver50Ms")) or 0, addonMetric(P, "MageEverything", metric("CountTimeOver100Ms")) or 0,
+			addonMetric(P, "MageEverything", metric("PeakTime")) or 0, addonMetric(P, "MageEverything", metric("SessionAverageTime")) or 0)
+	end
+	table.sort(list, function(a, b)
+		if a.p.over50 ~= b.p.over50 then return (a.p.over50 or 0) > (b.p.over50 or 0) end
+		if a.p.over16 ~= b.p.over16 then return (a.p.over16 or 0) > (b.p.over16 or 0) end
+		return a.p.total > b.p.total
+	end)
+	local runs50 = 0
+	for _, e in ipairs(list) do runs50 = runs50 + (e.p.over50 or 0) end
+	add("timed parts of this add-on: %d runs over 50 ms in all (nested parts count inside their caller too)", runs50)
+	add("%-38s %6s %6s %7s %7s %8s %8s %6s", "part (by runs over 50 ms)", ">50ms", ">16ms", "worst", "avg", "total", "garbage", "in")
+	add("%-38s %6s %6s %7s %7s %8s %8s %6s", "", "", "", "ms", "ms", "ms", "KB/min", "freeze")
+	local shown = 0
+	for _, e in ipairs(list) do
+		local p = e.p
+		if shown >= 15 or ((p.over16 or 0) == 0 and p.total / up < 0.05) then break end
+		shown = shown + 1
+		add("%-38s %6d %6d %7.1f %7.2f %8.0f %8.1f %6d", e.label:sub(1, 38), p.over50 or 0, p.over16 or 0, p.max,
+			p.total / math.max(1, p.n), p.total, (p.kb or 0) / up * 60, p.freezes or 0)
+	end
+	if shown == 0 then add("no part of this add-on has taken over 16 ms yet") end
+	if perf.measuresGarbage then
+		add("")
+		add("-- most garbage made (KB a minute; the game pauses to clean it up) --")
+		table.sort(list, function(a, b) return (a.p.kb or 0) > (b.p.kb or 0) end)
+		for i = 1, math.min(10, #list) do
+			if (list[i].p.kb or 0) <= 0 then break end
+			add("%-40s %8.1f KB/min  (%d runs)", list[i].label:sub(1, 40), list[i].p.kb / up * 60, list[i].p.n)
+		end
+	end
+	if P then
+		if #names == 0 then rebuildNames() end
+		add("")
+		add("== Every add-on (game profiler, ms) ==")
+		add("%-26s %8s %8s %8s %6s %6s %6s %6s", "add-on", "recent", "session", "peak", ">50", ">100", ">500", ">1000")
+		local rows = {}
+		for _, name in ipairs(names) do
+			rows[#rows + 1] = { name = name, peak = addonMetric(P, name, metric("PeakTime")) or 0 }
+		end
+		table.sort(rows, function(a, b) return a.peak > b.peak end)
+		for _, r in ipairs(rows) do
+			local n = r.name
+			add("%-26s %8.2f %8.2f %8.1f %6d %6d %6d %6d", n:sub(1, 26), addonMetric(P, n, metric("RecentAverageTime")) or 0,
+				addonMetric(P, n, metric("SessionAverageTime")) or 0, r.peak, addonMetric(P, n, metric("CountTimeOver50Ms")) or 0,
+				addonMetric(P, n, metric("CountTimeOver100Ms")) or 0, addonMetric(P, n, metric("CountTimeOver500Ms")) or 0,
+				addonMetric(P, n, metric("CountTimeOver1000Ms")) or 0)
+		end
+	else
+		add("game add-on profiler: not available on this client")
+	end
+	if measure then PM:MeasureMemory() end
+	local m = PM.lastMemory
+	if m then
+		add("")
+		add("== Memory per add-on (measured %d s ago, took %d ms) ==", t - m.at, m.took)
+		for i = 1, math.min(15, #m.list) do add("%-26s %8.1f MB", m.list[i].name:sub(1, 26), m.list[i].kb / 1024) end
+	end
+	add("")
+	add("== Mage Everything ==")
+	for _, line in ipairs(ME.PerfReport(25)) do add(line) end
+	add("")
+	add("-- slowest parts (worst single run, runs, total ms, average ms) --")
+	table.sort(list, function(a, b) return a.p.max > b.p.max end)
+	for i = 1, math.min(30, #list) do
+		local e = list[i]
+		add("%-40s %8.1f %7d %9.0f %7.2f", e.label:sub(1, 40), e.p.max, e.p.n, e.p.total, e.p.total / math.max(1, e.p.n))
+	end
+	add("")
+	add("-- busiest parts (ms a second over the whole time) --")
+	table.sort(list, function(a, b) return a.p.total > b.p.total end)
+	for i = 1, math.min(20, #list) do add("%-40s %8.3f", list[i].label:sub(1, 40), list[i].p.total / up) end
+	add("")
+	add("-- last %d game freezes over %d ms (time, length, this add-on's part, its slowest call) --", #perf.freezes, perf.HITCH_MS)
+	for i = #perf.freezes, 1, -1 do
+		local f = perf.freezes[i]
+		add("%s %5d ms  ours %4d ms  %s%s%s", f.when, f.ms, f.ours, f.label and ("%s (%d ms)"):format(f.label, f.labelMs or 0) or "-",
+			f.combat and "  [combat]" or "", f.zone and ("  " .. f.zone) or "")
+	end
+	add("")
+	add("-- saved data (approximate size) --")
+	local sizes, total = PM.SavedSizes()
+	add("all saved data: %.0f KB", total / 1024)
+	for i = 1, math.min(30, #sizes) do
+		local e = sizes[i]
+		add("%s%-30s %8.0f KB %8d values", e.sub and "  " or "", e.key:sub(1, 30), e.bytes / 1024, e.entries)
+	end
+	return table.concat(L, "\n")
+end
+
+function PM:ShowReport()
+	local text = PM.FullReport(true)
+	if ME.Options and ME.Options.ShowCopy then ME.Options:ShowCopy(text) end
+	return text
+end
+
 function PM:Show()
 	if not frame then build() end
 	frame:Show()
@@ -484,8 +665,12 @@ function PM:OnLogin()
 	ME:On("ADDON_LOADED", function() if PM:Shown() then rebuildNames() else for i = #names, 1, -1 do names[i] = nil end end end)
 	-- Who froze the game this session, written as the session ends.
 	ME:On("PLAYER_LOGOUT", function()
-		if not ME.SessionLog then return end
-		pcall(ME.SessionLog, "PERF", PM.ProfilerLine(6))
-		for _, line in ipairs(ME.PerfReport(6)) do pcall(ME.SessionLog, "PERF", line) end
+		if ME.SessionLog then
+			pcall(ME.SessionLog, "PERF", PM.ProfilerLine(6))
+			for _, line in ipairs(ME.PerfReport(6)) do pcall(ME.SessionLog, "PERF", line) end
+		end
+		-- The full report, kept in the saved variables file until the next logout.
+		local ok, text = pcall(PM.FullReport, true)
+		if ok and ME.root then ME.root.perfReport = text end
 	end)
 end

@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.7"
+ME.version = "1.42.8"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -165,7 +165,7 @@ end
 local clock = rawget(_G, "debugprofilestop")
 local stackOf = rawget(_G, "debugstack")
 local perf = { places = {}, used = 0, spikes = 0, hitches = 0, oursHitches = 0, worstHitch = 0,
-	frameTop = 0, frameTopLabel = nil, usedAtFrame = 0, lastFreeze = {} }
+	frameTop = 0, frameTopLabel = nil, usedAtFrame = 0, lastFreeze = {}, freezes = {} }
 ME.perf = perf
 perf.SPIKE_MS, perf.HITCH_MS = 30, 150
 
@@ -182,16 +182,29 @@ ME.WhereFrom = whereFrom
 
 local function now() return GetTime and GetTime() or 0 end
 
+-- Memory in KB, to see how much garbage each part makes (garbage is what
+-- the game has to clean up later, in pauses of its own). 0 if unreadable.
+local gc = rawget(_G, "collectgarbage")
+if gc and not pcall(gc, "count") then gc = nil end
+local function memKB() return gc and gc("count") or 0 end
+perf.measuresGarbage = gc ~= nil
+
 -- depth: timed calls inside timed calls (an event firing a message) count
 -- once towards the total.
 local depth = 0
-local function note(label, ms)
+local function note(label, ms, kb)
 	local p = perf.places[label]
 	if not p then
-		p = { n = 0, total = 0, max = 0 }
+		p = { n = 0, total = 0, max = 0, over16 = 0, over50 = 0, kb = 0, freezes = 0 }
 		perf.places[label] = p
 	end
 	p.n, p.total = p.n + 1, p.total + ms
+	if ms >= 16 then
+		p.over16 = p.over16 + 1 -- longer than a whole frame at 60 fps
+		if ms >= 50 then p.over50 = p.over50 + 1 end
+	end
+	-- A collection during the call can make memory drop: count no garbage then.
+	if kb and kb > 0 then p.kb = p.kb + kb end
 	if ms > p.max then p.max, p.maxAt = ms, now() end
 	if depth == 0 then perf.used = perf.used + ms end
 	if ms > perf.frameTop then perf.frameTop, perf.frameTopLabel = ms, label end
@@ -209,11 +222,11 @@ ME.PerfNote = note
 function ME.Timed(label, fn)
 	if not clock then return fn end
 	return function(...)
-		local t0 = clock()
+		local t0, k0 = clock(), memKB()
 		depth = depth + 1
 		ME.Call(label, fn, ...) -- an error is logged (/mage errors) and does not stop the timing
 		depth = depth - 1
-		note(label, clock() - t0)
+		note(label, clock() - t0, memKB() - k0)
 	end
 end
 
@@ -240,9 +253,18 @@ do
 				perf.hitches = perf.hitches + 1
 				if ms > perf.worstHitch then perf.worstHitch = ms end
 				if ours >= ms / 2 then perf.oursHitches = perf.oursHitches + 1 end
+				-- The part of ours that ran longest in this frame was part of the freeze.
+				local top = perf.frameTopLabel and perf.places[perf.frameTopLabel]
+				if top and perf.frameTop >= 16 then top.freezes = (top.freezes or 0) + 1 end
 				local lf = perf.lastFreeze -- reused, for the performance panel
 				lf.ms, lf.ours, lf.at = ms, ours, now()
 				lf.label, lf.labelMs = perf.frameTopLabel, perf.frameTop
+				-- The last 30, for the performance report.
+				local list = perf.freezes
+				list[#list + 1] = { when = date and date("%H:%M:%S") or "", ms = ms, ours = ours, label = perf.frameTopLabel,
+					labelMs = perf.frameTop, combat = InCombatLockdown and InCombatLockdown() or false,
+					zone = GetZoneText and GetZoneText() or nil }
+				if #list > 30 then table.remove(list, 1) end
 				if ME.SessionLog and now() - loggedAt > 20 then
 					loggedAt = now()
 					local top = perf.frameTopLabel and (", most in %s (%d ms)"):format(perf.frameTopLabel, perf.frameTop) or ""
@@ -292,6 +314,7 @@ function ME.PerfReset()
 	perf.used, perf.spikes, perf.hitches, perf.oursHitches, perf.worstHitch = 0, 0, 0, 0, 0
 	perf.usedAtFrame, perf.since = 0, now()
 	wipe(perf.lastFreeze)
+	wipe(perf.freezes)
 end
 perf.since = now()
 
@@ -339,9 +362,10 @@ function ME:Fire(msg, ...)
 	local names = msgLabels[msg]
 	for i = 1, #list do
 		local t0 = clock and clock()
+		local k0 = t0 and memKB()
 		if t0 then depth = depth + 1 end
 		call(msg, list[i], ...)
-		if t0 then depth = depth - 1; note(names[i], clock() - t0) end
+		if t0 then depth = depth - 1; note(names[i], clock() - t0, memKB() - k0) end
 	end
 end
 
@@ -366,11 +390,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	end
 	local names = labels[event]
 	for i = 1, #list do
-		local t0 = clock()
+		local t0, k0 = clock(), memKB()
 		depth = depth + 1
 		call(event, list[i], ...)
 		depth = depth - 1
-		note(names[i], clock() - t0)
+		note(names[i], clock() - t0, memKB() - k0)
 	end
 end)
 

@@ -4368,8 +4368,9 @@ function Routes:OnLogin()
 	local wm = G("WorldMapFrame")
 	if type(wm) == "table" then
 		pcall(function()
-			wm:HookScript("OnShow", function() Routes:RefreshWorld() end)
-			if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", function() Routes:RefreshWorld() end) end
+			local refresh = ME.Timed("world map: route", function() Routes:RefreshWorld() end)
+			wm:HookScript("OnShow", refresh)
+			if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", refresh) end
 		end)
 	end
 end

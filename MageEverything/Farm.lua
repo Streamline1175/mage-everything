@@ -647,7 +647,7 @@ function Farm:OnLogin()
 	local proc = G("TooltipDataProcessor")
 	local kinds = G("Enum") and Enum.TooltipDataType
 	if proc and proc.AddTooltipPostCall and kinds then
-		if kinds.Unit then pcall(proc.AddTooltipPostCall, kinds.Unit, function(tip) pcall(unitTip, tip) end) end
-		if kinds.Item then pcall(proc.AddTooltipPostCall, kinds.Item, function(tip, d) pcall(itemTip, tip, d) end) end
+		if kinds.Unit then pcall(proc.AddTooltipPostCall, kinds.Unit, ME.Timed("tooltip: unit (Farm)", function(tip) pcall(unitTip, tip) end)) end
+		if kinds.Item then pcall(proc.AddTooltipPostCall, kinds.Item, ME.Timed("tooltip: item (Farm)", function(tip, d) pcall(itemTip, tip, d) end)) end
 	end
 end

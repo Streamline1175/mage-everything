@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.8"] = {
+		"Performance report to share: Copy report on the performance panel (or /mage perf copy) opens everything in a copy window. It starts with the most likely causes in this add-on: each part ranked by how often it took over 50 ms and over 16 ms (a whole frame), with its worst and average time, how much garbage it makes and how many freezes it was part of. Then every add-on's times from the game's profiler, memory per add-on, the last 30 freezes (time, length, this add-on's share, in combat or not, zone), this add-on's slowest and busiest parts, and how big each part of its saved data is. The same report is saved at every logout, in WTF\\Account\\<account>\\SavedVariables\\MageEverything.lua (look for perfReport).",
+		"Tooltip additions, world map pins and the route on the world map are now timed too, so nothing of this add-on's is left out of the report.",
+		"The reminder row no longer checks itself every second: it already refreshes when your buffs, bags, cooldowns, target or mana change, so the once-a-second check is now only made while you target a corpse you could Cannibalize. The healing buttons after a fight are removed by one timed refresh instead.",
+	},
 	["1.42.7"] = {
 		"Lag spikes found with the new panel: the reminder row refreshes every time your buffs, bags or cooldowns change, and with spells waiting at the trainer it rebuilt the Trainer button's tooltip each time, including the cost line, for which What's Training? works out its whole spell list. That could take 50 to 100 ms, hundreds of times a session. The tooltip is now built only when you point at the button, and the costs are kept for a minute or until you level or learn a spell. Each part of the reminder check is now timed separately, so /mage perf names the slow part if one remains.",
 		"Performance panel: the freeze and memory lines no longer run into each other, and the slowest-part rows are no longer cut off.",

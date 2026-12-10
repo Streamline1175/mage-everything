@@ -510,9 +510,10 @@ function HerbMap:OnLogin()
 	local _, wm = worldCanvas()
 	if wm then
 		pcall(function()
-			wm:HookScript("OnShow", function() HerbMap:RefreshWorld() end)
-			if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", function() HerbMap:RefreshWorld() end) end
-			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", function() HerbMap:RefreshWorld() end) end
+			local refresh = ME.Timed("world map: gathering pins", function() HerbMap:RefreshWorld() end)
+			wm:HookScript("OnShow", refresh)
+			if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", refresh) end
+			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", refresh) end
 		end)
 	end
 	ME.NewTicker(0.25, function() ME.Call("herb minimap", HerbMap.RefreshMinimap, HerbMap) end)

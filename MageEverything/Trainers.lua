@@ -600,9 +600,10 @@ function Trainers:OnLogin()
 	local _, wm = worldCanvas()
 	if wm then
 		pcall(function()
-			wm:HookScript("OnShow", function() Trainers:RefreshWorld() end)
-			if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", function() Trainers:RefreshWorld() end) end
-			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", function() Trainers:RefreshWorld() end) end
+			local refresh = ME.Timed("world map: trainer pins", function() Trainers:RefreshWorld() end)
+			wm:HookScript("OnShow", refresh)
+			if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", refresh) end
+			if wm.OnCanvasScaleChanged then hooksecurefunc(wm, "OnCanvasScaleChanged", refresh) end
 		end)
 	end
 	ME.NewTicker(0.5, function() ME.Call("trainer minimap", Trainers.RefreshMinimap, Trainers) end)
