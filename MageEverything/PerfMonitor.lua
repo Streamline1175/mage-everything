@@ -641,6 +641,7 @@ function PM.FullReport(measure)
 		add("%s %5d ms  ours %4d ms  memory %+7.1f MB%s  %s%s%s", f.when, f.ms, f.ours, f.memMB or 0,
 			(f.memMB or 0) <= -1 and " (cleanup)" or "", f.label and ("%s (%d ms)"):format(f.label, f.labelMs or 0) or "-",
 			f.combat and "  [combat]" or "", f.forced and ("  forced by " .. f.forced) or "")
+		if f.others then add("           add-ons in that frame (game profiler): %s", f.others) end
 	end
 	add("")
 	add("-- saved data (approximate size) --")
@@ -692,8 +693,27 @@ local function sinceLogin(P, name, m)
 end
 PM.SinceLogin = sinceLogin
 
+-- On a freeze: the add-ons the game's profiler timed longest in the last
+-- frame (its "last time"), so a freeze can be put on the add-on that ran.
+function PM.OnFreeze(entry)
+	local P = profiler()
+	if not P then return end
+	rebuildNames() -- freezes are rare; the list may have changed
+	local m = metric("LastTime")
+	local top = {}
+	for _, name in ipairs(names) do
+		local v = addonMetric(P, name, m)
+		if v and v >= 16 then top[#top + 1] = { name = name, ms = v } end
+	end
+	table.sort(top, function(a, b) return a.ms > b.ms end)
+	local parts = {}
+	for i = 1, math.min(3, #top) do parts[#parts + 1] = ("%s %d ms"):format(top[i].name, top[i].ms) end
+	entry.others = #parts > 0 and table.concat(parts, ", ") or "no add-on over 16 ms"
+end
+
 function PM:OnLogin()
 	takeBaseline()
+	ME.OnFreeze = PM.OnFreeze
 	-- /mage perf, /mage diag and the session snapshot get the profiler line too.
 	local base = ME.PerfReport
 	function ME.PerfReport(limit)

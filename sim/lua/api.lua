@@ -1174,7 +1174,7 @@ A["C_AddOns.EnableAddOn"] = function() end
 W.addonCPU = { MageEverything = { recent = 0.12, peak = 8, over50 = 0, over100 = 0 } }
 W.addonMemKB = { MageEverything = 2400 }
 W.profilerOn = true
-local METRIC_FIELD = { [1] = "recent", [4] = "peak", [8] = "over50", [9] = "over100" }
+local METRIC_FIELD = { [1] = "recent", [3] = "last", [4] = "peak", [8] = "over50", [9] = "over100" }
 A["C_AddOnProfiler.IsEnabled"] = function() return W.profilerOn end
 A["C_AddOnProfiler.GetAddOnMetric"] = function(name, m)
 	local row = W.addonCPU[name]

@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.10"] = {
+		"Performance report: each freeze now lists the add-ons the game's profiler timed in that frame, so a freeze can be put on the add-on that caused it. Buff answers are kept a little longer (until your auras change), which removes most of the garbage left from the buff sync every 2 seconds.",
+	},
 	["1.42.9"] = {
 		"Less garbage, from your performance report. To tell which rank of a spell sits on an action button, the add-on asked the game for that button's whole tooltip, for every button, each time any button changed (even a water count): four scans (keybinds on the HUD, the Polymorph focus keys, the low-rank check) made about 450 KB of garbage each. Each button's answer is now kept until that button changes or you learn a spell.",
 		"Asking whether you have a buff you do not have walked all your buffs, and the game makes a new table for each; the HUD asks ten times a second. Answers are now kept until your auras change. The reminder row no longer refreshes on every cooldown event, only when Evocation becomes ready or used, or your mana crosses the drink line. Quest XP for the XP bar is worked out once per quest log change.",

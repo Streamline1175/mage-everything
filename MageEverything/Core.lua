@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.9"
+ME.version = "1.42.10"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -280,6 +280,8 @@ do
 					labelMs = perf.frameTop, combat = InCombatLockdown and InCombatLockdown() or false,
 					zone = GetZoneText and GetZoneText() or nil, memMB = memChange / 1024, forced = forced }
 				if #list > 30 then table.remove(list, 1) end
+				-- Which add-ons ran in that frame (the performance panel asks the game).
+				if ME.OnFreeze then pcall(ME.OnFreeze, list[#list]) end
 				if ME.SessionLog and now() - loggedAt > 20 then
 					loggedAt = now()
 					local top = perf.frameTopLabel and (", most in %s (%d ms)"):format(perf.frameTopLabel, perf.frameTop) or ""

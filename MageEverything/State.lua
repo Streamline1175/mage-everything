@@ -143,10 +143,11 @@ end
 
 -- Asking for a buff you do not have walks all your buffs, and the game
 -- makes a new table for each one. The HUD asks many times a second, so an
--- answer is kept until your auras change (or a second at most).
+-- answer is kept until your auras change (or ten seconds at most; the
+-- buff sync every 2 seconds then reuses it too).
 local buffGen = 0
 local buffAt, buffGenOf, buffHas, buffAura = {}, {}, {}, {}
-local BUFF_TTL = 1
+local BUFF_TTL = 10
 function ME.HasBuff(key)
 	local t = now()
 	if buffGenOf[key] == buffGen and t - buffAt[key] < BUFF_TTL and t >= buffAt[key] then

@@ -499,9 +499,11 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		-- A 300 ms freeze, 50 ms of it this add-on's code, so the panel has one to show.
 		local frameTick = perf.frame:GetScript("OnUpdate")
 		frameTick(perf.frame, 0.016)
+		W.addonCPU.Questie.last = 240
 		ME.Timed("stall test", function() W.now = W.now + 0.05 end)()
 		W.now = W.now + 0.25
 		frameTick(perf.frame, 0.3)
+		W.addonCPU.Questie.last = 0
 		SlashCmdList.MAGEEVERYTHING("perf")
 		e.expect(PM:Shown(), "/mage perf opens the panel")
 		local f = MageEverythingPerf
@@ -584,6 +586,7 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 			"The report starts with this add-on's parts ranked by slow runs (" .. causes:sub(1, 300) .. ")")
 		e.expect(report:find("most garbage made") ~= nil or not ME.perf.measuresGarbage, "and the parts that make the most garbage")
 		e.expect(report:find("clean%-ups seen") and report:find("full collections asked for by add%-ons"), "and what garbage collection did")
+		e.expect(report:find("add%-ons in that frame %(game profiler%): Questie 240 ms"), "Each freeze names the add-on that ran in that frame")
 		e.expect(report:find("since login: %d+ frames over 50 ms"), "Slow-frame counts are for this login, not since the game started")
 		e.expect(report:find("last %d+ game freezes") and report:find("ours%s+50 ms%s+memory%s+[%+%-][%d%.]+ MB[^\n]-stall test"), "the freezes, newest first, with this add-on's part")
 		e.expect(report:find("saved data") and report:find("\nsession%s+%d+ KB"), "and which saved data is biggest")
