@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.8"
+ME.version = "1.42.9"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -244,11 +244,26 @@ end
 do
 	local f = CreateFrame("Frame")
 	local last, loggedAt = nil, -1e9
+	-- Lua memory each frame: a big drop means the game cleaned up garbage
+	-- in that frame, which is a pause no add-on's own timing shows.
+	local lastMem
+	perf.cleanups, perf.cleanupFreezes, perf.cleanupFreed = 0, 0, 0
+	perf.forcedGC, perf.forcedThisFrame = {}, nil
 	local function onUpdate()
 		local t = clock()
+		local mem = gc and gc("count")
+		local memChange = (mem and lastMem) and (mem - lastMem) or 0
+		lastMem = mem
+		local cleaned = memChange <= -1024 -- over 1 MB freed between two frames
+		if cleaned and now() > perf.quietUntil then
+			perf.cleanups, perf.cleanupFreed = perf.cleanups + 1, perf.cleanupFreed - memChange
+		end
+		local forced = perf.forcedThisFrame
+		perf.forcedThisFrame = nil
 		if last and now() > perf.quietUntil then
 			local ms = t - last
 			if ms >= perf.HITCH_MS then
+				if cleaned then perf.cleanupFreezes = perf.cleanupFreezes + 1 end
 				local ours = perf.used - perf.usedAtFrame
 				perf.hitches = perf.hitches + 1
 				if ms > perf.worstHitch then perf.worstHitch = ms end
@@ -263,7 +278,7 @@ do
 				local list = perf.freezes
 				list[#list + 1] = { when = date and date("%H:%M:%S") or "", ms = ms, ours = ours, label = perf.frameTopLabel,
 					labelMs = perf.frameTop, combat = InCombatLockdown and InCombatLockdown() or false,
-					zone = GetZoneText and GetZoneText() or nil }
+					zone = GetZoneText and GetZoneText() or nil, memMB = memChange / 1024, forced = forced }
 				if #list > 30 then table.remove(list, 1) end
 				if ME.SessionLog and now() - loggedAt > 20 then
 					loggedAt = now()
@@ -283,6 +298,24 @@ do
 	pcall(f.RegisterEvent, f, "LOADING_SCREEN_DISABLED")
 	f:SetScript("OnEvent", function() perf.quietUntil = now() + 5; last = nil end)
 	perf.quietUntil = now() + 20
+end
+
+-- Another add-on asking for a full garbage collection pauses the game for
+-- as long as it takes to walk all add-ons' memory. Noted with who asked.
+if rawget(_G, "hooksecurefunc") and gc and stackOf then
+	pcall(hooksecurefunc, "collectgarbage", function(opt)
+		if opt == "count" or opt == "isrunning" then return end
+		local s = stackOf(2, 8, 0)
+		local who = type(s) == "string" and s:match("AddOns[/\\]([^/\\]+)[/\\]") or "the game"
+		local key = who .. ": " .. tostring(opt or "collect")
+		local e = perf.forcedGC[key]
+		if not e then
+			e = { n = 0 }
+			perf.forcedGC[key] = e
+		end
+		e.n, e.at = e.n + 1, now()
+		perf.forcedThisFrame = key
+	end)
 end
 
 -- Lines for /mage perf and the session log.
@@ -315,6 +348,8 @@ function ME.PerfReset()
 	perf.usedAtFrame, perf.since = 0, now()
 	wipe(perf.lastFreeze)
 	wipe(perf.freezes)
+	if perf.forcedGC then wipe(perf.forcedGC) end
+	perf.cleanups, perf.cleanupFreezes, perf.cleanupFreed = 0, 0, 0
 end
 perf.since = now()
 

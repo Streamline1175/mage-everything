@@ -47,9 +47,11 @@ end
 -- all (every quest in the log), and how many quests gave a number. The
 -- reward needs GetQuestLogRewardXP with a quest ID; a client without it
 -- gives 0 and the lines that use it stay hidden.
-local qcache, qcacheAt = nil, -1
+local qcache, qcacheAt, qdirty = nil, -1, true
 function XP.QuestLogXP()
-	if qcache and GetTime() - qcacheAt < 2 then return qcache.ready, qcache.all, qcache.n end
+	-- Kept until the quest log changes (or a minute at most).
+	if qcache and not qdirty and GetTime() - qcacheAt < 60 then return qcache.ready, qcache.all, qcache.n end
+	qdirty = false
 	local ready, all, n = 0, 0, 0
 	local reward = rawget(_G, "GetQuestLogRewardXP")
 	local Q = rawget(_G, "C_QuestLog")
@@ -659,9 +661,21 @@ function XP:OnLogin()
 	ME:On("PLAYER_XP_UPDATE", onXP)
 	ME:On("UPDATE_EXHAUSTION", function() XP:Update() end)
 	ME:On("PLAYER_UPDATE_RESTING", function() XP:Update() end)
-	ME:On("QUEST_LOG_UPDATE", function() XP:Update() end)
+	-- The quest log changes in bursts (and with Questie, often): redraw once after.
+	local questPending
+	ME:On("QUEST_LOG_UPDATE", function()
+		qdirty = true
+		if questPending then return end
+		questPending = true
+		ME.After(1, function()
+			questPending = false
+			XP:Update()
+		end)
+	end)
 	ME:On("PLAYER_ENTERING_WORLD", function() XP:Update() end)
+	ME:On("QUEST_TURNED_IN", function() qdirty = true end)
 	ME:On("PLAYER_LEVEL_UP", function()
+		qdirty = true
 		if ME.db.xp.effects and root:IsShown() then
 			flash.anim:Stop(); flash.anim:Play()
 			emblem.pop:Stop(); emblem.pop:Play()

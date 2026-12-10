@@ -28,19 +28,41 @@ local function shortKey(k)
 	return k
 end
 
+-- The spell ID an action slot really casts. Since the late-November client
+-- builds GetActionInfo can name a spell's first rank (Ice Armor read as
+-- Frost Armor rank 1); the action's tooltip still carries the real spell.
+-- Building that tooltip makes a big table, and the action bars are scanned
+-- every time any slot changes (item counts included), so the answer is
+-- kept per slot until that slot changes or you learn a spell.
+local realCache, realKind, realID, realAt = {}, {}, {}, {}
+local REAL_TTL = 120
+function ME.ActionSpellID(slot, fresh)
+	local kind, id = ME.Try(GetActionInfo, slot)
+	if kind ~= "spell" or not id then return nil, kind, id end
+	local t = GetTime()
+	if not fresh and realCache[slot] and realKind[slot] == kind and realID[slot] == id and t - realAt[slot] < REAL_TTL then
+		return realCache[slot], kind, id
+	end
+	local real = id
+	local TI = rawget(_G, "C_TooltipInfo")
+	local tip = TI and TI.GetAction and ME.Try(TI.GetAction, slot)
+	local tid = type(tip) == "table" and ME.Plain(tip.id)
+	if type(tid) == "number" and tid > 0 then real = tid end
+	realCache[slot], realKind[slot], realID[slot], realAt[slot] = real, kind, id, t
+	return real, kind, id
+end
+function ME.ForgetActionSlots(slot)
+	if type(slot) == "number" and slot > 0 then realCache[slot] = nil else wipe(realCache) end
+end
+ME:On("ACTIONBAR_SLOT_CHANGED", function(slot) ME.ForgetActionSlots(slot) end)
+ME:Listen("SPELLS_UPDATED", function() ME.ForgetActionSlots() end)
+
 -- The spell (or "item:<id>") an action slot casts, by name.
 local function slotName(slot)
-	local kind, id = ME.Try(GetActionInfo, slot)
+	local real, kind, id = ME.ActionSpellID(slot)
 	local name
 	if kind == "spell" and id then
-		-- Since the late-November client builds GetActionInfo can name a
-		-- spell's first rank (Ice Armor read as Frost Armor rank 1); the
-		-- action's tooltip still carries the real spell.
-		local TI = rawget(_G, "C_TooltipInfo")
-		local tip = TI and TI.GetAction and ME.Try(TI.GetAction, slot)
-		local real = type(tip) == "table" and ME.Plain(tip.id)
-		if type(real) == "number" and real > 0 then id = real end
-		name = ME.Spells.SpellName(id)
+		name = ME.Spells.SpellName(real or id)
 	elseif kind == "macro" and id and GetMacroSpell then
 		local spellID = ME.Try(GetMacroSpell, id)
 		name = spellID and ME.Spells.SpellName(spellID)

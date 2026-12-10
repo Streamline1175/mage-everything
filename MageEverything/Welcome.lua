@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.9"] = {
+		"Less garbage, from your performance report. To tell which rank of a spell sits on an action button, the add-on asked the game for that button's whole tooltip, for every button, each time any button changed (even a water count): four scans (keybinds on the HUD, the Polymorph focus keys, the low-rank check) made about 450 KB of garbage each. Each button's answer is now kept until that button changes or you learn a spell.",
+		"Asking whether you have a buff you do not have walked all your buffs, and the game makes a new table for each; the HUD asks ten times a second. Answers are now kept until your auras change. The reminder row no longer refreshes on every cooldown event, only when Evocation becomes ready or used, or your mana crosses the drink line. Quest XP for the XP bar is worked out once per quest log change.",
+		"Performance report: the game's profiler keeps counting through reloads (its peak and counts are since the game was started), so the counts are now shown since this login. New: whether each freeze came with a garbage clean-up (Lua memory dropping in that frame), how many clean-ups there were, and any add-on that forces a full garbage collection, by name.",
+	},
 	["1.42.8"] = {
 		"Performance report to share: Copy report on the performance panel (or /mage perf copy) opens everything in a copy window. It starts with the most likely causes in this add-on: each part ranked by how often it took over 50 ms and over 16 ms (a whole frame), with its worst and average time, how much garbage it makes and how many freezes it was part of. Then every add-on's times from the game's profiler, memory per add-on, the last 30 freezes (time, length, this add-on's share, in combat or not, zone), this add-on's slowest and busiest parts, and how big each part of its saved data is. The same report is saved at every logout, in WTF\\Account\\<account>\\SavedVariables\\MageEverything.lua (look for perfReport).",
 		"Tooltip additions, world map pins and the route on the world map are now timed too, so nothing of this add-on's is left out of the report.",

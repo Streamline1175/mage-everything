@@ -354,7 +354,6 @@ function PM:Update()
 
 	-- Busiest add-ons right now.
 	local recent, peak = metric("RecentAverageTime"), metric("PeakTime")
-	local over50, over100 = metric("CountTimeOver50Ms"), metric("CountTimeOver100Ms")
 	frame.noProfiler:SetShown(P == nil)
 	frame.colHead:SetShown(P ~= nil)
 	pickGen = pickGen + 1
@@ -367,7 +366,7 @@ function PM:Update()
 			r.name:SetText(name)
 			if name == "MageEverything" then r.name:SetTextColor(0.41, 0.8, 0.94) else r.name:SetTextColor(0.9, 0.9, 0.9) end
 			r.vals:SetFormattedText("%.2f   %6.1f   %5d   %5d", v, addonMetric(P, name, peak) or 0,
-				addonMetric(P, name, over50) or 0, addonMetric(P, name, over100) or 0)
+				PM.SinceLogin(P, name, "CountTimeOver50Ms"), PM.SinceLogin(P, name, "CountTimeOver100Ms"))
 			r.name:Show(); r.vals:Show()
 		else
 			r.name:Hide(); r.vals:Hide()
@@ -379,8 +378,8 @@ function PM:Update()
 	local mine = P and addonMetric(P, "MageEverything", recent)
 	if mine then
 		frame.ownTotal:SetFormattedText("now %.2f ms   peak %.1f ms   >50ms %d   >100ms %d", mine,
-			addonMetric(P, "MageEverything", peak) or 0, addonMetric(P, "MageEverything", over50) or 0,
-			addonMetric(P, "MageEverything", over100) or 0)
+			addonMetric(P, "MageEverything", peak) or 0, PM.SinceLogin(P, "MageEverything", "CountTimeOver50Ms"),
+			PM.SinceLogin(P, "MageEverything", "CountTimeOver100Ms"))
 	else
 		frame.ownTotal:SetFormattedText("%.2f ms a second   calls over %d ms: %d", perf.used / math.max(1, t - (perf.since or 0)),
 			perf.SPIKE_MS, perf.spikes)
@@ -450,22 +449,22 @@ end
 ---------------------------------------------------------------------------
 -- Text for /mage perf, /mage diag and the session log
 ---------------------------------------------------------------------------
--- The add-ons with the highest peak, with their slow-frame counts.
+-- The add-ons with the most slow frames since login.
 function PM.ProfilerLine(limit)
 	local P = profiler()
 	if not P then return "game add-on profiler: not available on this client" end
 	if #names == 0 then rebuildNames() end
-	local peak, over50, over100 = metric("PeakTime"), metric("CountTimeOver50Ms"), metric("CountTimeOver100Ms")
-	pickGen = pickGen + 1
-	local parts = {}
-	for _ = 1, limit or 5 do
-		local idx, v = nextTop(P, peak)
-		if not idx or v <= 0 then break end
-		local name = names[idx]
-		parts[#parts + 1] = ("%s %.0f ms (over 50 ms %dx, over 100 ms %dx)"):format(name, v,
-			addonMetric(P, name, over50) or 0, addonMetric(P, name, over100) or 0)
+	local rows = {}
+	for _, name in ipairs(names) do
+		local n50, n100 = PM.SinceLogin(P, name, "CountTimeOver50Ms"), PM.SinceLogin(P, name, "CountTimeOver100Ms")
+		if n50 > 0 then rows[#rows + 1] = { name = name, n50 = n50, n100 = n100 } end
 	end
-	return "add-ons by slowest frame (game profiler): " .. (#parts > 0 and table.concat(parts, ", ") or "nothing measured yet")
+	table.sort(rows, function(a, b) if a.n100 ~= b.n100 then return a.n100 > b.n100 end return a.n50 > b.n50 end)
+	local parts = {}
+	for i = 1, math.min(limit or 5, #rows) do
+		parts[#parts + 1] = ("%s (over 50 ms %dx, over 100 ms %dx)"):format(rows[i].name, rows[i].n50, rows[i].n100)
+	end
+	return "add-ons with slow frames since login (game profiler): " .. (#parts > 0 and table.concat(parts, ", ") or "none")
 end
 
 ---------------------------------------------------------------------------
@@ -547,9 +546,11 @@ function PM.FullReport(measure)
 	add("")
 	add("== Most likely causes in Mage Everything ==")
 	if P then
-		add("game profiler, Mage Everything: %d frames over 50 ms, %d over 100 ms, worst %.0f ms, %.2f ms a frame on average",
-			addonMetric(P, "MageEverything", metric("CountTimeOver50Ms")) or 0, addonMetric(P, "MageEverything", metric("CountTimeOver100Ms")) or 0,
-			addonMetric(P, "MageEverything", metric("PeakTime")) or 0, addonMetric(P, "MageEverything", metric("SessionAverageTime")) or 0)
+		add("game profiler, Mage Everything since login: %d frames over 50 ms, %d over 100 ms; now %.2f ms a frame",
+			PM.SinceLogin(P, "MageEverything", "CountTimeOver50Ms"), PM.SinceLogin(P, "MageEverything", "CountTimeOver100Ms"),
+			addonMetric(P, "MageEverything", metric("RecentAverageTime")) or 0)
+		add("  (since the game was started, reloads included: %d over 50 ms, worst %.0f ms)",
+			addonMetric(P, "MageEverything", metric("CountTimeOver50Ms")) or 0, addonMetric(P, "MageEverything", metric("PeakTime")) or 0)
 	end
 	table.sort(list, function(a, b)
 		if a.p.over50 ~= b.p.over50 then return (a.p.over50 or 0) > (b.p.over50 or 0) end
@@ -582,20 +583,24 @@ function PM.FullReport(measure)
 	if P then
 		if #names == 0 then rebuildNames() end
 		add("")
-		add("== Every add-on (game profiler, ms) ==")
-		add("%-26s %8s %8s %8s %6s %6s %6s %6s", "add-on", "recent", "session", "peak", ">50", ">100", ">500", ">1000")
+		add("== Every add-on (game profiler, ms; frame counts since this login) ==")
+		add("%-26s %8s %8s %6s %6s %6s %6s", "add-on", "recent", "peak*", ">50", ">100", ">500", ">1000")
 		local rows = {}
 		for _, name in ipairs(names) do
-			rows[#rows + 1] = { name = name, peak = addonMetric(P, name, metric("PeakTime")) or 0 }
+			rows[#rows + 1] = { name = name, n50 = PM.SinceLogin(P, name, "CountTimeOver50Ms"),
+				n100 = PM.SinceLogin(P, name, "CountTimeOver100Ms"), peak = addonMetric(P, name, metric("PeakTime")) or 0 }
 		end
-		table.sort(rows, function(a, b) return a.peak > b.peak end)
+		table.sort(rows, function(a, b)
+			if a.n100 ~= b.n100 then return a.n100 > b.n100 end
+			if a.n50 ~= b.n50 then return a.n50 > b.n50 end
+			return a.peak > b.peak
+		end)
 		for _, r in ipairs(rows) do
 			local n = r.name
-			add("%-26s %8.2f %8.2f %8.1f %6d %6d %6d %6d", n:sub(1, 26), addonMetric(P, n, metric("RecentAverageTime")) or 0,
-				addonMetric(P, n, metric("SessionAverageTime")) or 0, r.peak, addonMetric(P, n, metric("CountTimeOver50Ms")) or 0,
-				addonMetric(P, n, metric("CountTimeOver100Ms")) or 0, addonMetric(P, n, metric("CountTimeOver500Ms")) or 0,
-				addonMetric(P, n, metric("CountTimeOver1000Ms")) or 0)
+			add("%-26s %8.2f %8.1f %6d %6d %6d %6d", n:sub(1, 26), addonMetric(P, n, metric("RecentAverageTime")) or 0, r.peak,
+				r.n50, r.n100, PM.SinceLogin(P, n, "CountTimeOver500Ms"), PM.SinceLogin(P, n, "CountTimeOver1000Ms"))
 		end
+		add("* peak: the slowest frame since the game was started (the game does not reset it on a reload)")
 	else
 		add("game add-on profiler: not available on this client")
 	end
@@ -621,11 +626,21 @@ function PM.FullReport(measure)
 	table.sort(list, function(a, b) return a.p.total > b.p.total end)
 	for i = 1, math.min(20, #list) do add("%-40s %8.3f", list[i].label:sub(1, 40), list[i].p.total / up) end
 	add("")
-	add("-- last %d game freezes over %d ms (time, length, this add-on's part, its slowest call) --", #perf.freezes, perf.HITCH_MS)
+	-- Garbage collection: pauses that belong to no add-on's own code.
+	add("-- garbage collection --")
+	add("clean-ups seen (over 1 MB freed in one frame): %d, freeing %.0f MB in all; %d of the %d freezes had one",
+		perf.cleanups or 0, (perf.cleanupFreed or 0) / 1024, perf.cleanupFreezes or 0, perf.hitches)
+	local forced = {}
+	for key, e in pairs(perf.forcedGC or {}) do forced[#forced + 1] = ("%s %dx"):format(key, e.n) end
+	table.sort(forced)
+	add("full collections asked for by add-ons: %s", #forced > 0 and table.concat(forced, ", ") or "none")
+	add("")
+	add("-- last %d game freezes over %d ms (time, length, this add-on's part, Lua memory change in that frame, its slowest call) --", #perf.freezes, perf.HITCH_MS)
 	for i = #perf.freezes, 1, -1 do
 		local f = perf.freezes[i]
-		add("%s %5d ms  ours %4d ms  %s%s%s", f.when, f.ms, f.ours, f.label and ("%s (%d ms)"):format(f.label, f.labelMs or 0) or "-",
-			f.combat and "  [combat]" or "", f.zone and ("  " .. f.zone) or "")
+		add("%s %5d ms  ours %4d ms  memory %+7.1f MB%s  %s%s%s", f.when, f.ms, f.ours, f.memMB or 0,
+			(f.memMB or 0) <= -1 and " (cleanup)" or "", f.label and ("%s (%d ms)"):format(f.label, f.labelMs or 0) or "-",
+			f.combat and "  [combat]" or "", f.forced and ("  forced by " .. f.forced) or "")
 	end
 	add("")
 	add("-- saved data (approximate size) --")
@@ -654,7 +669,31 @@ function PM:Hide() if frame then frame:Hide() end end
 function PM:Shown() return frame ~= nil and frame:IsShown() end
 function PM:Toggle() if self:Shown() then self:Hide() else self:Show() end end
 
+-- The game's profiler counts from when the game was started, through
+-- reloads: its counts at login are kept so the report can show this
+-- session alone.
+local baseline = {}
+local COUNT_METRICS = { "CountTimeOver50Ms", "CountTimeOver100Ms", "CountTimeOver500Ms", "CountTimeOver1000Ms" }
+local function takeBaseline()
+	local P = profiler()
+	if not P then return end
+	rebuildNames()
+	for _, name in ipairs(names) do
+		local b = baseline[name] or {}
+		for _, m in ipairs(COUNT_METRICS) do b[m] = addonMetric(P, name, metric(m)) or 0 end
+		baseline[name] = b
+	end
+	PM.baselineAt = GetTime()
+end
+local function sinceLogin(P, name, m)
+	local v = addonMetric(P, name, metric(m)) or 0
+	local b = baseline[name]
+	return math.max(0, v - (b and b[m] or 0))
+end
+PM.SinceLogin = sinceLogin
+
 function PM:OnLogin()
+	takeBaseline()
 	-- /mage perf, /mage diag and the session snapshot get the profiler line too.
 	local base = ME.PerfReport
 	function ME.PerfReport(limit)

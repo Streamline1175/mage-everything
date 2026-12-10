@@ -66,7 +66,9 @@ end
 -- The spell on an action slot. Since the late-November client builds
 -- GetActionInfo can report a spell's first rank; the action tooltip still
 -- carries the real one.
-local function actionSpell(slot)
+-- (Kept per slot by the HUD; `fresh` asks again, right before a swap.)
+local function actionSpell(slot, fresh)
+	if ME.ActionSpellID then return (ME.ActionSpellID(slot, fresh)) end
 	local kind, id = ME.Try(GetActionInfo, slot)
 	if kind ~= "spell" or not id then return nil end
 	local TI = G("C_TooltipInfo")
@@ -109,7 +111,7 @@ function LR:Update(list)
 	if not (pickup and G("PlaceAction")) then return 0 end
 	local n = 0
 	for _, e in ipairs(list or self:Scan()) do
-		if actionSpell(e.slot) == e.old and pcall(pickup, e.new) then
+		if actionSpell(e.slot, true) == e.old and pcall(pickup, e.new) then
 			pcall(PlaceAction, e.slot)
 			if G("ClearCursor") then ClearCursor() end
 			n = n + 1

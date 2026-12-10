@@ -538,8 +538,8 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		e.expect(not PM:Shown(), "/mage perf again closes it")
 		W.fire("PLAYER_LOGOUT")
 		local log = table.concat(ME.root.session or {}, "\n")
-		e.expect(log:find("PERF%s+add%-ons by slowest frame %(game profiler%): Questie 240 ms %(over 50 ms 6x, over 100 ms 3x%), TradeSkillMaster 120 ms"),
-			"Logout writes the add-ons with the worst peaks to the session log")
+		e.expect(log:find("PERF%s+add%-ons with slow frames since login %(game profiler%): Questie %(over 50 ms 6x, over 100 ms 3x%), TradeSkillMaster %(over 50 ms 2x"),
+			"Logout writes the add-ons with the most slow frames to the session log")
 		e.expect(log:find("PERF%s+game freezes over 150 ms"), "and this add-on's own timings")
 		SlashCmdList.MAGEEVERYTHING("perf")
 		-- The trainer reminder asks What's Training? (slow to answer) only when pointed at.
@@ -578,12 +578,14 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		local copy = MageEverythingCopy
 		local report = copy and copy:IsShown() and copy.edit:GetText() or ""
 		e.expect(report:find("performance report") and report:find("== Every add%-on"), "/mage perf copy opens the full report to copy")
-		e.expect(report:find("\nQuestie%s+1%.80%s+[%d%.]+%s+240%.0%s+6%s+3"), "with every add-on's times")
+		e.expect(report:find("\nQuestie%s+1%.80%s+240%.0%s+6%s+3"), "with every add-on's times")
 		local causes = report:match("== Most likely causes in Mage Everything ==\n(.-)\n\n") or ""
 		e.expect(causes:find("frames over 50 ms") and causes:find("\nstall test%s+1%s+1%s+50%.0"),
 			"The report starts with this add-on's parts ranked by slow runs (" .. causes:sub(1, 300) .. ")")
 		e.expect(report:find("most garbage made") ~= nil or not ME.perf.measuresGarbage, "and the parts that make the most garbage")
-		e.expect(report:find("last %d+ game freezes") and report:find("ours%s+50 ms%s+stall test"), "the freezes, newest first, with this add-on's part")
+		e.expect(report:find("clean%-ups seen") and report:find("full collections asked for by add%-ons"), "and what garbage collection did")
+		e.expect(report:find("since login: %d+ frames over 50 ms"), "Slow-frame counts are for this login, not since the game started")
+		e.expect(report:find("last %d+ game freezes") and report:find("ours%s+50 ms%s+memory%s+[%+%-][%d%.]+ MB[^\n]-stall test"), "the freezes, newest first, with this add-on's part")
 		e.expect(report:find("saved data") and report:find("\nsession%s+%d+ KB"), "and which saved data is biggest")
 		local firstSaved = report:match("all saved data: %d+ KB\n(%S+)")
 		e.expect(firstSaved == "session", "Biggest saved part listed first (" .. tostring(firstSaved) .. ")")
@@ -592,6 +594,31 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		ME.root.perfReport = nil
 		W.fire("PLAYER_LOGOUT")
 		e.expect(type(ME.root.perfReport) == "string" and ME.root.perfReport:find("performance report"), "A report is saved at logout")
+		-- Garbage fixes: action bar scans and buff checks reuse their answers.
+		local TI = rawget(_G, "C_TooltipInfo")
+		local origTip, tips = TI.GetAction, 0
+		TI.GetAction = function(...) tips = tips + 1 return origTip(...) end
+		ME.ForgetActionSlots()
+		for slot = 1, 72 do ME.ActionName(slot) end
+		local first = tips
+		for slot = 1, 72 do ME.ActionName(slot) end
+		e.expect(first > 0 and tips == first, ("Scanning the bars again asks for no action tooltips (%d, then %d)"):format(first, tips - first))
+		W.fire("ACTIONBAR_SLOT_CHANGED", 1)
+		for slot = 1, 72 do ME.ActionName(slot) end
+		e.expect(tips - first <= 1, ("A changed slot is asked again, and only that one (%d)"):format(tips - first))
+		TI.GetAction = origTip
+		local UA = rawget(_G, "C_UnitAuras")
+		local origAura, auras = UA.GetAuraDataByIndex, 0
+		UA.GetAuraDataByIndex = function(...) auras = auras + 1 return origAura(...) end
+		ME.ForgetBuffs()
+		ME.HasBuff("Combustion")
+		local walk = auras
+		for _ = 1, 20 do ME.HasBuff("Combustion") end
+		e.expect(auras == walk, ("Asking again for a missing buff does not walk the buffs again (%d, then %d)"):format(walk, auras - walk))
+		W.fire("UNIT_AURA", "player")
+		ME.HasBuff("Combustion")
+		e.expect(auras > walk or walk == 0, "After an aura change it is asked again")
+		UA.GetAuraDataByIndex = origAura
 	end })
 
 add({ key = "perfspike", name = "Lag tracker: slow calls and game freezes are logged", group = "Setup",

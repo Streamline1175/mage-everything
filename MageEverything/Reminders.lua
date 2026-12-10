@@ -558,8 +558,25 @@ function Rem:OnLogin()
 	end)
 	ME:On("PLAYER_EQUIPMENT_CHANGED", queue)
 	ME:On("PLAYER_TARGET_CHANGED", queue)
-	ME:On("SPELL_UPDATE_COOLDOWN", queue)
-	ME:On("SPELL_UPDATE_USABLE", queue) -- mana crossing a spell's cost
+	-- These two fire several times a second while you cast. Of what they
+	-- tell, the row only shows whether Evocation (or Cannibalize) is ready
+	-- and whether you are low on mana, so it refreshes only when one of
+	-- those changes.
+	local lastSig
+	local function spellsChanged()
+		if InCombatLockdown() then lastSig = nil return end
+		local db = ME.db.reminders
+		local evo = ME.Known("Evocation") and ME.Ready("Evocation") or false
+		local can = db.cannibalize and ME.Known("Cannibalize") and ME.Ready("Cannibalize") or false
+		local low = db.drink and ME.ManaBelow(db.drinkAt)
+		local sig = (evo and 1 or 0) + (can and 2 or 0) + (low == true and 4 or low == nil and 8 or 0)
+		if sig ~= lastSig then
+			lastSig = sig
+			queue()
+		end
+	end
+	ME:On("SPELL_UPDATE_COOLDOWN", spellsChanged)
+	ME:On("SPELL_UPDATE_USABLE", spellsChanged) -- mana crossing a spell's cost
 	ME:On("CVAR_UPDATE", queue)
 	ME:On("PLAYER_LEVEL_UP", queue)
 	ME:On("GROUP_ROSTER_UPDATE", queue)

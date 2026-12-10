@@ -96,7 +96,7 @@ local function noteID(key, aura)
 	end
 end
 
-function ME.HasBuff(key)
+local function readBuff(key)
 	local def = ME.Spells.DEFS[key]
 	if not def then return false end
 	local UA = C_UnitAuras
@@ -140,6 +140,26 @@ function ME.HasBuff(key)
 	end
 	return false
 end
+
+-- Asking for a buff you do not have walks all your buffs, and the game
+-- makes a new table for each one. The HUD asks many times a second, so an
+-- answer is kept until your auras change (or a second at most).
+local buffGen = 0
+local buffAt, buffGenOf, buffHas, buffAura = {}, {}, {}, {}
+local BUFF_TTL = 1
+function ME.HasBuff(key)
+	local t = now()
+	if buffGenOf[key] == buffGen and t - buffAt[key] < BUFF_TTL and t >= buffAt[key] then
+		return buffHas[key], buffAura[key]
+	end
+	local has, aura = readBuff(key)
+	buffGenOf[key], buffAt[key], buffHas[key], buffAura[key] = buffGen, t, has, aura
+	return has, aura
+end
+function ME.ForgetBuffs() buffGen = buffGen + 1 end
+ME:On("PLAYER_REGEN_DISABLED", ME.ForgetBuffs) -- buffs can turn hidden in combat
+ME:On("PLAYER_REGEN_ENABLED", ME.ForgetBuffs)
+ME:On("PLAYER_ENTERING_WORLD", ME.ForgetBuffs)
 
 function ME.AurasHidden()
 	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
@@ -213,7 +233,7 @@ end
 ME:On("SPELL_UPDATE_COOLDOWN", function() cdGen = cdGen + 1 end)
 -- Clearcasting, Arcane Blast stacks and Heating Up change costs and cast
 -- times through auras; a cast or a new rank can change them too.
-ME:On("UNIT_AURA", function(unit) if unit == "player" then costGen = costGen + 1 end end)
+ME:On("UNIT_AURA", function(unit) if unit == "player" then costGen = costGen + 1; ME.ForgetBuffs() end end)
 ME:On("UNIT_SPELLCAST_SUCCEEDED", function(unit)
 	if unit == "player" then cdGen, costGen = cdGen + 1, costGen + 1 end
 end)
