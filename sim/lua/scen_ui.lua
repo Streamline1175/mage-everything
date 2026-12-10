@@ -481,6 +481,69 @@ add({ key = "uiaddons", name = "Add-ons tab: recommended add-ons and which you h
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
 
+add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons, this add-on's slowest parts", group = "Setup",
+	desc = "/mage perf opens a live panel: frame rate, a 30 second graph of the slowest frame in each half second, add-on memory, the busiest add-ons from the game's profiler with their slow-frame counts, this add-on's slowest parts and the last freeze. Memory per add-on is measured only on a click. The add-ons with the worst peaks go in the session log at logout.",
+	zone = TARREN,
+	setup = function(e)
+		W.addons.Questie, W.addons.GatherMate2, W.addons.TradeSkillMaster = true, true, true
+		W.addonCPU.Questie = { recent = 1.8, peak = 240, over50 = 6, over100 = 3 }
+		W.addonCPU.GatherMate2 = { recent = 0.6, peak = 35, over50 = 0, over100 = 0 }
+		W.addonCPU.TradeSkillMaster = { recent = 0.9, peak = 120, over50 = 2, over100 = 1 }
+		W.addonMemKB.Questie, W.addonMemKB.TradeSkillMaster = 61000, 23000
+	end,
+	script = function(e)
+		local ME = SIMAPI.ns
+		local PM = ME.PerfMonitor
+		local perf = ME.perf
+		perf.quietUntil = 0
+		-- A 300 ms freeze, 50 ms of it this add-on's code, so the panel has one to show.
+		local frameTick = perf.frame:GetScript("OnUpdate")
+		frameTick(perf.frame, 0.016)
+		ME.Timed("stall test", function() W.now = W.now + 0.05 end)()
+		W.now = W.now + 0.25
+		frameTick(perf.frame, 0.3)
+		SlashCmdList.MAGEEVERYTHING("perf")
+		e.expect(PM:Shown(), "/mage perf opens the panel")
+		local f = MageEverythingPerf
+		-- Frames: mostly smooth, one of 180 ms.
+		local tick = f:GetScript("OnUpdate")
+		for i = 1, 40 do tick(f, i == 20 and 0.18 or 0.016) end
+		local fps = f.fps:GetText() or ""
+		e.expect(fps:find("%d+ fps") and fps:find("add%-ons [%d%.]+ ms"), "The top line has the frame rate and the add-ons' share (" .. fps .. ")")
+		local red = 0
+		for _, bar in ipairs(f.frameGraph.bars) do if bar:GetHeight() > 30 then red = red + 1 end end
+		e.expect(red == 1, ("The 180 ms frame stands out as one tall bar (%d)"):format(red))
+		local r1, r2 = PM.rows[1], PM.rows[2]
+		e.expect(r1.name:GetText() == "Questie" and r2.name:GetText() == "TradeSkillMaster",
+			("Busiest add-ons first (%s, %s)"):format(tostring(r1.name:GetText()), tostring(r2.name:GetText())))
+		e.expect((r1.vals:GetText() or ""):find("240%.0%s+6%s+3"), "Peak and slow-frame counts shown (" .. tostring(r1.vals:GetText()) .. ")")
+		e.expect(PM.own[1].name:IsShown() and (PM.own[1].name:GetText() or "") ~= "", "This add-on's slowest part is listed (" .. tostring(PM.own[1].name:GetText()) .. ")")
+		local fr = f.freeze:GetText() or ""
+		e.expect(fr:find("Last: 3%d%d ms") and fr:find("ran 5%d ms of it"), "The last freeze and this add-on's share (" .. fr .. ")")
+		-- Memory only on a click.
+		e.expect(W.memoryMeasured == nil, "Memory per add-on is not measured until asked")
+		f.measure:Click()
+		e.expect(W.memoryMeasured == 1, "Measure memory asks the game once")
+		local mem = f.memResult:GetText() or ""
+		e.expect(mem:find("Questie 59%.6 MB") and mem:find("MageEverything|r 2%.3 MB"), "Memory per add-on, biggest first (" .. mem .. ")")
+		e.wait(0.5)
+		-- With the profiler off, the panel says so instead of showing rows.
+		W.profilerOn = false
+		PM:Update()
+		e.expect(f.noProfiler:IsShown() and not r1.name:IsShown(), "Without the game's profiler the panel explains why the list is empty")
+		W.profilerOn = true
+		PM:Update()
+		-- Closing stops all work; logout writes who froze the game.
+		SlashCmdList.MAGEEVERYTHING("perf")
+		e.expect(not PM:Shown(), "/mage perf again closes it")
+		W.fire("PLAYER_LOGOUT")
+		local log = table.concat(ME.root.session or {}, "\n")
+		e.expect(log:find("PERF%s+add%-ons by slowest frame %(game profiler%): Questie 240 ms %(over 50 ms 6x, over 100 ms 3x%), TradeSkillMaster 120 ms"),
+			"Logout writes the add-ons with the worst peaks to the session log")
+		e.expect(log:find("PERF%s+game freezes over 150 ms"), "and this add-on's own timings")
+		SlashCmdList.MAGEEVERYTHING("perf")
+	end })
+
 add({ key = "perfspike", name = "Lag tracker: slow calls and game freezes are logged", group = "Setup",
 	desc = "Every event handler, timer and frame update of the add-on is timed. A call slower than 30 ms goes in the session log by name, a game freeze is logged with how much of it was the add-on's own code, and /mage perf lists the slowest parts.",
 	zone = TARREN,

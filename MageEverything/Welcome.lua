@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.6"] = {
+		"New performance panel (/mage perf): frame rate and how much of each frame is add-on code, a 30 second graph of the slowest frame in each half second (freezes show red), add-on memory, the five busiest add-ons from the game's own profiler with how often each one took over 50 and 100 ms in a frame, this add-on's slowest parts, and the last freeze with how much of it was this add-on. It does nothing while closed and updates twice a second while open. Memory per add-on is only measured when you press Measure memory, since the game pauses briefly to count it. At logout the add-ons with the worst peaks go in the session log. /mage perf report prints the old text version.",
+	},
 	["1.42.5"] = {
 		"Lag spikes: the net worth snapshot after looting priced every item in your bags through TSM and asked Pawn about every piece of gear, each time your bags changed (at most every 10 seconds), which could freeze the game for a moment. It now only adds up prices, auction addon prices are kept per item for five minutes, and Pawn's upgrade answers are kept until your gear, level or spec changes, so the loot window and auction tab are quicker too.",
 		"New lag tracker: every part of the add-on is timed. A game freeze over 150 ms goes in the session log with how much of it was this add-on's code (so a hitch from another add-on is not blamed on it), and so does any single call of ours over 30 ms, by name. /mage perf lists the freezes and the slowest parts; /mage diag and the session log include it.",

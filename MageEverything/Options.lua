@@ -1795,7 +1795,7 @@ local function help()
 	print("  /mage portals - teleport and portal menu")
 	print("  /mage spec auto|arcane|fire|frost - override spec detection")
 	print("  /mage diag - show what the client lets the addon read (opens a window to copy from)")
-	print("  /mage perf - game freezes, and which part of the addon was slowest (/mage perf reset)")
+	print("  /mage perf - live performance panel: frame rate, freezes, the busiest addons and this addon's slowest parts (/mage perf report prints it, /mage perf reset clears it)")
 	print("  /mage profile - per-character settings: list, share, copy, new, delete, export, import, reset (/mage profiles opens the Profiles page)")
 	print("  /mage demo - play sample content in every section, for arranging the layout")
 	print("  /mage herbs - Herbalism tracker: skill, next herb, timeline and herbs gathered")
@@ -1867,7 +1867,9 @@ local function slash(msg)
 		ME.Welcome:Toggle()
 	elseif msg == "diag" or msg == "debug" then
 		Options:Diagnose()
-	elseif msg == "perf" or msg == "lag" or msg == "cpu" then
+	elseif msg == "perf" or msg == "lag" or msg == "cpu" or msg == "monitor" then
+		if ME.PerfMonitor then ME.PerfMonitor:Toggle() else for _, line in ipairs(ME.PerfReport(8)) do ME:Print(line) end end
+	elseif msg == "perf report" or msg == "lag report" then
 		for _, line in ipairs(ME.PerfReport(8)) do ME:Print(line) end
 	elseif msg == "perf reset" or msg == "lag reset" then
 		ME.PerfReset()

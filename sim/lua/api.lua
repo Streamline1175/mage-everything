@@ -48,6 +48,9 @@ Enum = {
 	StatusBarInterpolation = { Immediate = 0, ExponentialEaseOut = 1 },
 	StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 },
 	TooltipDataType = { Item = 0, Spell = 1, Unit = 2, Corpse = 3, Object = 4 },
+	AddOnProfilerMetric = { SessionAverageTime = 0, RecentAverageTime = 1, EncounterAverageTime = 2, LastTime = 3, PeakTime = 4,
+		CountTimeOver1Ms = 5, CountTimeOver5Ms = 6, CountTimeOver10Ms = 7, CountTimeOver50Ms = 8, CountTimeOver100Ms = 9,
+		CountTimeOver500Ms = 10, CountTimeOver1000Ms = 11 },
 	ItemQuality = { Poor = 0, Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 },
 	ItemClass = { Consumable = 0, Container = 1, Weapon = 2, Gem = 3, Armor = 4, Reagent = 5, Projectile = 6, Tradegoods = 7, Recipe = 9, Quest = 12, Key = 13, Miscellaneous = 15 },
 	QuestFrequency = { Default = 0, Daily = 1, Weekly = 2 },
@@ -1167,6 +1170,25 @@ end
 A["C_AddOns.IsAddOnLoadOnDemand"] = function(i) local n = addonName(i) return n ~= nil and (W.addonsInstalled or {})[n] == "demand" end
 A["C_AddOns.DoesAddOnExist"] = function(n) return W.addons[n] ~= nil end
 A["C_AddOns.EnableAddOn"] = function() end
+-- The game's add-on profiler: W.addonCPU[folder] = { recent, peak, over50, over100 } in ms / counts.
+W.addonCPU = { MageEverything = { recent = 0.12, peak = 8, over50 = 0, over100 = 0 } }
+W.addonMemKB = { MageEverything = 2400 }
+W.profilerOn = true
+local METRIC_FIELD = { [1] = "recent", [4] = "peak", [8] = "over50", [9] = "over100" }
+A["C_AddOnProfiler.IsEnabled"] = function() return W.profilerOn end
+A["C_AddOnProfiler.GetAddOnMetric"] = function(name, m)
+	local row = W.addonCPU[name]
+	local f = METRIC_FIELD[m]
+	return row and f and row[f] or 0
+end
+A["C_AddOnProfiler.GetOverallMetric"] = function(m)
+	local f, sum = METRIC_FIELD[m], 0
+	for _, row in pairs(W.addonCPU) do sum = sum + (f and row[f] or 0) end
+	return sum
+end
+A["C_AddOnProfiler.GetApplicationMetric"] = function(m) if m == 1 then return 16.7 end return 0 end
+A.UpdateAddOnMemoryUsage = function() W.memoryMeasured = (W.memoryMeasured or 0) + 1 end
+A.GetAddOnMemoryUsage = function(name) return W.memoryMeasured and (W.addonMemKB[name] or 50) or 0 end
 A.IsAddOnLoaded = A["C_AddOns.IsAddOnLoaded"]
 A.LoadAddOn = A["C_AddOns.LoadAddOn"]
 A.GetAddOnMetadata = A["C_AddOns.GetAddOnMetadata"]

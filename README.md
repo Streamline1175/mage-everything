@@ -122,7 +122,8 @@ Mage Everything keeps no databases of its own; when these are installed it reads
 /mage portals         teleport / portal menu
 /mage spec auto|arcane|fire|frost
 /mage diag            show what the client lets the addon read, in a window you can copy from
-/mage perf            game freezes and the slowest parts of the addon (/mage perf reset clears it)
+/mage perf            live performance panel: frame rate, freezes, busiest addons, this addon's slowest parts
+/mage perf report     the same as text in chat (/mage perf reset clears this addon's timings)
 /mage session         everything since you logged in, ready to copy
 /mage plates          quick nameplate editor with sample enemies
 /mage loot            loot window: session, last kills, mobs, dungeon runs, party loot

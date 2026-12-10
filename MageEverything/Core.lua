@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.5"
+ME.version = "1.42.6"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -165,7 +165,7 @@ end
 local clock = rawget(_G, "debugprofilestop")
 local stackOf = rawget(_G, "debugstack")
 local perf = { places = {}, used = 0, spikes = 0, hitches = 0, oursHitches = 0, worstHitch = 0,
-	frameTop = 0, frameTopLabel = nil, usedAtFrame = 0 }
+	frameTop = 0, frameTopLabel = nil, usedAtFrame = 0, lastFreeze = {} }
 ME.perf = perf
 perf.SPIKE_MS, perf.HITCH_MS = 30, 150
 
@@ -240,6 +240,9 @@ do
 				perf.hitches = perf.hitches + 1
 				if ms > perf.worstHitch then perf.worstHitch = ms end
 				if ours >= ms / 2 then perf.oursHitches = perf.oursHitches + 1 end
+				local lf = perf.lastFreeze -- reused, for the performance panel
+				lf.ms, lf.ours, lf.at = ms, ours, now()
+				lf.label, lf.labelMs = perf.frameTopLabel, perf.frameTop
 				if ME.SessionLog and now() - loggedAt > 20 then
 					loggedAt = now()
 					local top = perf.frameTopLabel and (", most in %s (%d ms)"):format(perf.frameTopLabel, perf.frameTop) or ""
@@ -288,6 +291,7 @@ function ME.PerfReset()
 	wipe(perf.places)
 	perf.used, perf.spikes, perf.hitches, perf.oursHitches, perf.worstHitch = 0, 0, 0, 0, 0
 	perf.usedAtFrame, perf.since = 0, now()
+	wipe(perf.lastFreeze)
 end
 perf.since = now()
 
