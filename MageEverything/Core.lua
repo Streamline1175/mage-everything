@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.11"
+ME.version = "1.42.12"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -88,6 +88,7 @@ ME.defaults = {
 		showKeybind = true, showBars = true, showRing = true, onlyWithTarget = true,
 		aoeThreshold = 3, useBlizzardAssist = false, useWand = true, fireballFiller = false,
 		wandFinish = true, wandFinishAt = 0.2, sheepTimer = true, markSheep = true, sheepFocus = true, frostInstant = true, csButton = true,
+		shieldIcon = true,
 	},
 	reaction = { enabled = true, nova = true, counterspell = true, shields = true, evocation = true,
 		polymorph = true, gem = true, magicWard = true, forsaken = true, wards = true, flee = true, gemEarly = true },

@@ -80,6 +80,100 @@ add({ key = "fsheepend", name = "Sheep runs out, then you hit that mob", group =
 		e.expect(ME().state.sheepBrokeAt == 0, "Sheep button not turned red")
 	end })
 
+-- The game re-creates the sheep's plate (and in combat hides enemies'
+-- GUIDs); another mob's plate shows up in between.
+local function recreatePlate(sheep, other)
+	W.releasePlate(sheep)
+	if W.plates[other.guid] then W.releasePlate(other) end
+	W.assignPlate(other)
+end
+add({ key = "fsheeptab", name = "Sheep, a new plate appears, tab to the other mob", group = "Fight",
+	desc = "Polymorph the target in combat, where the game hides enemies' GUIDs. Its plate is re-created as it turns into a sheep, and another mob's plate shows up first. That mob must not be taken for the sheep: tab to the other mobs and Frostbolt them with no 'sheep broke', then hit the real sheep and it is a break. Then the same with the target changed before the plate comes back, where nothing can tell the two apart: the timer runs on and no break is called.",
+	zone = TARREN,
+	setup = function(e)
+		W.mode.secrets = "combat"
+		e.SC.a = SC.spawn("footman", { dist = 18, angle = -0.15 })
+		e.SC.b = SC.spawn("farmer", { dist = 20, angle = 0.2 })
+		e.SC.c = SC.spawn("farmer", { dist = 26, angle = 0.45 })
+		e.SC.broke = counter("SHEEP_BROKE")
+	end,
+	script = function(e)
+		local a, b, c = e.SC.a, e.SC.b, e.SC.c
+		local S = ME().state
+		W.aggro(a); W.aggro(b)
+		a.rooted, b.rooted, c.rooted = true, true, true
+		e.wait(0.3)
+		e.expect(ME().Plain(UnitGUID("nameplate1")) == nil, "In combat the game hides enemies' GUIDs (as on Forever)")
+		e.target(a)
+		e.castWait("Polymorph")
+		e.expect(a.sheeped and ME().SheepRemaining() > 0, "Footman polymorphed")
+		recreatePlate(a, c)
+		e.wait(0.2)
+		e.expect(S.sheepUnit and W.unit(S.sheepUnit) == a, "The sheep is followed on its new plate, not on the mob whose plate came first")
+		e.target(b)
+		e.castWait("Frostbolt")
+		e.wait(0.5)
+		e.target(c)
+		e.castWait("Frostbolt")
+		e.wait(0.5)
+		e.expect(e.SC.broke.v == 0 and a.sheeped, "Frostbolts on the other two mobs: no 'sheep broke'")
+		e.expect(ME().SheepRemaining() > 0, "...and the sheep timer runs on")
+		e.target(a)
+		e.castWait("Frostbolt")
+		e.wait(0.5)
+		e.expect(e.SC.broke.v == 1, "Frostbolt on the sheep itself: 'sheep broke'")
+		-- Again, but tab away before the plate is re-created: no anchor left.
+		e.target(a)
+		e.castWait("Polymorph")
+		e.target(b)
+		recreatePlate(a, c)
+		e.wait(0.2)
+		e.castWait("Frostbolt")
+		e.wait(0.5)
+		e.target(c)
+		e.castWait("Frostbolt")
+		e.wait(0.5)
+		e.expect(e.SC.broke.v == 1 and a.sheeped, "Two plates that could be the sheep: neither is called a break when hit")
+		e.expect(ME().SheepRemaining() > 0, "...the timer keeps running")
+		W.mode.secrets = "off"
+	end })
+
+add({ key = "fshield", name = "Ice Barrier left: number, percent, fill", group = "Fight",
+	desc = "Cast Ice Barrier: an icon beside the HUD shows the shield's full size (read from the spell's description) and 100%. A mob hits you in combat, where the game keeps the amount secret: the number, percent and fill follow it without the add-on reading it. The shield breaks: the icon fades out; out of combat it goes away.",
+	zone = TARREN,
+	player = { level = 50 },
+	setup = function(e)
+		W.mode.secrets = "combat"
+		e.SC.a = SC.spawn("footman", { dist = 6, angle = 0 })
+	end,
+	script = function(e)
+		local ME = ME()
+		local f = rawget(_G, "MageEverythingShield")
+		local function txt(fs) return tostring(UI.reveal(fs:GetText()) or "") end
+		e.expect(f and not f:IsShown(), "No shield, no icon")
+		e.castWait("Ice Barrier")
+		e.wait(0.4)
+		local body = ME.Shield.Body()
+		e.expect(f:IsShown(), "Ice Barrier cast: the icon shows")
+		e.expect(ME.Shield.FullSize(W.highest("Ice Barrier")) == 700, "Full size read from the spell's description (700)")
+		e.expect(txt(body.value) == "700" and txt(body.pct) == "100%", ("Full shield: %s, %s"):format(txt(body.value), txt(body.pct)))
+		W.aggro(e.SC.a)
+		e.wait(0.3)
+		W.damagePlayer(350, e.SC.a)
+		e.wait(0.4)
+		e.expect(UI.issecret(UnitGetTotalAbsorbs("player")), "In combat the amount is secret")
+		e.expect(txt(body.value) == "350" and txt(body.pct) == "50%", ("After a 350 hit: %s, %s"):format(txt(body.value), txt(body.pct)))
+		e.expect(f:IsShown() and (UI.reveal(f:GetAlpha()) or 0) > 0.9, "Still up: fully shown")
+		W.damagePlayer(500, e.SC.a)
+		e.wait(0.4)
+		e.expect(txt(body.pct) == "0%" and (UI.reveal(f:GetAlpha()) or 1) < 0.1, "Broken: 0% and faded out")
+		W.kill(e.SC.a)
+		e.wait(2.5)
+		e.expect(not f:IsShown(), "Out of combat with no shield: the icon is gone")
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+		W.mode.secrets = "off"
+	end })
+
 add({ key = "fchannel", name = "Interrupts: channels, new targets, heals, range", group = "Fight",
 	desc = "A channelled cast keeps the Counterspell prompt; a target already casting when you click it gets one; an uninterruptible cast and one out of range get none; a heal on your focus comes before a plain bolt.",
 	zone = TARREN,

@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.12"] = {
+		"Polymorph: no more 'sheep broke' after you sheep one mob and tab to another. In combat the game hides which mob is which, and when the sheep's nameplate was re-created the add-on took the next plate that appeared (often another mob joining the fight) for the sheep. The sheep is now followed through your focus or target (exact, never hidden); without either, only a plate that looks sheeped is taken, and if two could be it, neither is called a break. A Polymorph made instant by Presence of Mind goes to the target of that moment, and tabbing during the cast no longer moves the sheep to your new target.",
+		"New: Ice Barrier left. While Ice Barrier or Mana Shield is up, an icon beside the HUD shows how much damage it can still take, as a number and a percent of the full shield, drains as it is hit, counts down its minute and fades out when it breaks (Options: HUD, 'Ice Barrier left').",
+	},
 	["1.42.11"] = {
 		"Loot and gold window: every tab is now a real table. Values sit in their own columns, right-aligned under their headings (post at, sold/day, sells, deposit, expected net on the Auction tab; in and out, gold, bags, bank and total on Gold; value, per hour and kills on History; per kill, time and gold or XP an hour on Mobs; and so on), whatever the width of the coin amounts.",
 		"Stats window: the XP an hour line's shading now follows the line (it was drawn as blocks that ran past the chart), the level line labels every level when there are only a few, stat tiles keep their note clear of the heading, the session average label no longer sits on the bars, and charts use the window's full height.",

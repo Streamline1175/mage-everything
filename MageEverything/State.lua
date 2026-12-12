@@ -462,12 +462,36 @@ end
 --   * it dies or its nameplate goes away (and does not come back: the
 --     game often drops and re-creates a plate when the enemy turns into a
 --     sheep, so a plate that returns within a moment is followed again).
+--
+-- Which enemy is the sheep. In combat the game hides enemies' GUIDs, so a
+-- plate that is dropped and re-created cannot be matched by GUID. Your
+-- focus and target are exact (UnitIsUnit is never hidden): when the sheep
+-- was your focus or target as the cast began, and still is, that "anchor"
+-- names it. Only without an anchor is a re-created plate matched by
+-- timing, and then only a plate that looks sheeped (no target, no cast)
+-- and is the only such one; if two qualify, the sheep is "unknown": its
+-- timer runs on, but nothing is called a break.
+S.targetSerial, S.focusSerial = 0, 0
+local function anchorValid()
+	local a = S.sheepAnchor
+	if a == "focus" then return S.focusSerial == S.sheepAnchorSerial and Bool(UnitExists("focus")) end
+	if a == "target" then return S.targetSerial == S.sheepAnchorSerial and Bool(UnitExists("target")) end
+	return false
+end
+-- Is `unit` the sheep? true / false, or nil when it cannot be told.
+local function isSheep(unit)
+	if anchorValid() then return Bool(UnitIsUnit(unit, S.sheepAnchor)) end
+	if S.sheepUnit then return Bool(UnitIsUnit(unit, S.sheepUnit)) end
+	return nil
+end
+ME.IsSheep = isSheep
+
 local function endSheep(broke, why)
 	if S.sheepDur == 0 then return end
 	-- A sheep whose timer has run out cannot "break": it simply ended.
 	if broke and ME.SheepRemaining() <= 0 then broke = false end
 	S.sheepStart, S.sheepDur, S.sheepUnit, S.sheepSignal = 0, 0, nil, nil
-	S.sheepGUID, S.sheepLostAt = nil, nil
+	S.sheepGUID, S.sheepLostAt, S.sheepAnchor, S.sheepAdopted = nil, nil, nil, nil
 	if broke then
 		S.sheepBrokeAt = now()
 		S.sheepBrokeWhy = why
@@ -497,18 +521,33 @@ ME.resheepClickAt, ME.resheepMode = 0, nil
 
 local function startSheep(duration)
 	local t = now()
-	local unit
-	if t - ME.resheepClickAt < 1.5 then
-		-- Cast from the re-sheep button: it went to the focus, or to the
-		-- enemy that was sheeped before.
-		if ME.resheepMode == "focus" then unit = nameplateFor("focus") end
-		if not unit and sheepAlive(S.lastSheepUnit) then unit = S.lastSheepUnit end
+	local unit, anchor, serial
+	if not (S.castStartKey and S.castStartKey:find("^Polymorph") and t - (S.castStartAt or 0) < 10) then
+		-- No cast start seen (Presence of Mind makes it instant): it went to
+		-- the target of this moment.
+		S.castTargetPlate = nameplateFor("target")
+		S.castTargetGUID = Plain(ME.Try(UnitGUID, "target"))
+		S.castTargetSerial, S.castFocusSerial = S.targetSerial, S.focusSerial
+		S.castAnchor = Bool(UnitExists("target")) and (Bool(UnitIsUnit("target", "focus")) and "focus" or "target") or nil
 	end
-	-- Otherwise the enemy targeted when the cast began.
-	unit = unit or S.castTargetPlate or nameplateFor("target")
+	-- The enemy targeted when the cast began. If you have tabbed away since,
+	-- the current target is not the sheep: never fall back to it.
+	local sameTarget = S.castTargetSerial == S.targetSerial
+	if S.castAnchor == "focus" and S.castFocusSerial == S.focusSerial then
+		anchor, serial = "focus", S.focusSerial
+	elseif S.castAnchor and sameTarget then
+		anchor, serial = "target", S.targetSerial
+	end
+	if t - ME.resheepClickAt < 3 and ME.resheepMode == "focus" and not anchor then
+		-- Cast from the re-sheep button on the focus.
+		anchor, serial = "focus", S.focusSerial
+	end
+	unit = S.castTargetPlate or (anchor and nameplateFor(anchor)) or nil
 	S.sheepStart, S.sheepDur = t, duration
 	S.sheepUnit, S.lastSheepUnit = unit, unit
-	S.sheepGUID = unit and Plain(ME.Try(UnitGUID, unit)) or nil
+	S.sheepAnchor, S.sheepAnchorSerial, S.sheepAdopted = anchor, serial, nil
+	S.sheepGUID = S.castTargetGUID or (unit and Plain(ME.Try(UnitGUID, unit))) or nil
+	S.castTargetPlate, S.castTargetGUID, S.castAnchor = nil, nil, nil
 	S.sheepLostAt = nil
 	S.sheepSignal, S.sheepCalibrateAt, S.sheepTargetSince = nil, t + 1, nil
 	ME:Fire("SHEEP", duration)
@@ -530,6 +569,17 @@ local function watchSheep()
 	if S.sheepLostAt and now() - S.sheepLostAt >= SHEEP_GRACE then
 		endSheep(false)
 		return
+	end
+	-- With an anchor, the plate is always the anchor's (re-found if lost).
+	if anchorValid() then
+		local a = S.sheepAnchor
+		if Bool(UnitIsDead(a)) then endSheep(false) return end
+		local g = S.sheepGUID and S.sheepUnit and Plain(Try(UnitGUID, S.sheepUnit))
+		if g ~= S.sheepGUID and not (S.sheepUnit and Bool(UnitIsUnit(S.sheepUnit, a))) then
+			local plate = nameplateFor(a)
+			local pg = plate and S.sheepGUID and Plain(Try(UnitGUID, plate))
+			if plate and (not pg or pg == S.sheepGUID) then S.sheepUnit, S.lastSheepUnit, S.sheepLostAt = plate, plate, nil end
+		end
 	end
 	local unit = S.sheepUnit
 	if not unit then return end
@@ -1006,14 +1056,14 @@ local function onPlayerCast(key, spellID)
 		-- action bar lasts less than the top one).
 		local id = (type(spellID) == "number" and SHEEP_SECONDS[spellID]) and spellID or ME.Spell(key)
 		startSheep((id and SHEEP_SECONDS[id]) or 50)
-	elseif SINGLE_TARGET[key] and S.sheepUnit and ME.SheepRemaining() > 0 then
+	elseif SINGLE_TARGET[key] and (S.sheepUnit or anchorValid()) and ME.SheepRemaining() > 0 then
 		-- Any damage breaks Polymorph. What counts is the target when the cast
 		-- began (you may have tabbed away mid-cast); instants use the target now.
 		local onSheep
 		if S.castStartKey == key and now() - S.castStartAt < 10 then
 			onSheep = S.castOnSheep
 		else
-			onSheep = Bool(UnitIsUnit("target", S.sheepUnit))
+			onSheep = isSheep("target")
 		end
 		if onSheep then endSheep(true, "you hit it") end
 	end
@@ -1098,6 +1148,7 @@ function State:OnLogin()
 	end
 
 	ME:On("PLAYER_TARGET_CHANGED", function()
+		S.targetSerial = S.targetSerial + 1
 		S.targetIsCaster = false
 		S.scorchStacks, S.wcStacks, S.frozenHits = 0, 0, 0
 		-- The new target may already be casting or channelling.
@@ -1110,6 +1161,7 @@ function State:OnLogin()
 		ME:Fire("TARGET")
 	end)
 	ME:On("PLAYER_FOCUS_CHANGED", function()
+		S.focusSerial = S.focusSerial + 1
 		local busy, chan = noteCast("focus")
 		S.focusCasting, S.focusChanneling = busy, chan
 	end)
@@ -1140,15 +1192,24 @@ function State:OnLogin()
 		end
 	end)
 	ME:On("UNIT_SPELLCAST_START", function(unit, _, spellID)
-		if unit == S.sheepUnit and unit ~= nil and ME.SheepRemaining() > 0 then
+		if unit ~= nil and unit ~= "player" and ME.SheepRemaining() > 0
+			and (unit == S.sheepUnit or (unit == S.sheepAnchor and anchorValid())) then
 			endSheep(true, "it started casting")
 		end
 		if unit == "player" then
 			S.casting = ME.KeyForSpell(spellID) or "?"
 			-- Remember what was targeted as the cast began.
 			S.castStartKey, S.castStartAt = S.casting, now()
-			S.castOnSheep = S.sheepUnit ~= nil and Bool(UnitIsUnit("target", S.sheepUnit))
-			S.castTargetPlate = (S.casting:find("^Polymorph")) and nameplateFor("target") or nil
+			S.castOnSheep = S.sheepDur > 0 and isSheep("target") == true
+			if S.casting:find("^Polymorph") then
+				-- What the Polymorph is going to: the target as the cast begins.
+				-- If it is also your focus (the sheep keys set it), the focus
+				-- names it for the rest of the sheep.
+				S.castTargetPlate = nameplateFor("target")
+				S.castTargetGUID = Plain(ME.Try(UnitGUID, "target"))
+				S.castTargetSerial, S.castFocusSerial = S.targetSerial, S.focusSerial
+				S.castAnchor = Bool(UnitExists("target")) and (Bool(UnitIsUnit("target", "focus")) and "focus" or "target") or nil
+			end
 			return
 		end
 		if type(unit) ~= "string" then return end
@@ -1250,16 +1311,28 @@ function State:OnLogin()
 	ME:On("NAME_PLATE_UNIT_ADDED", function(unit)
 		-- Note its creature type while the game still shows it.
 		if unit then sheepableByPlate[unit] = nil ME.CanSheep(unit) end
-		if not (S.sheepLostAt and unit) or S.sheepDur == 0 then return end
-		local guid = Plain(ME.Try(UnitGUID, unit))
+		if not unit or S.sheepDur == 0 then return end
 		local same
+		local guid = Plain(ME.Try(UnitGUID, unit))
 		if S.sheepGUID and guid then
+			-- GUIDs readable (out of combat): exact.
 			same = guid == S.sheepGUID
+		elseif anchorValid() then
+			-- Exact too: the sheep is still your focus or target.
+			same = Bool(UnitIsUnit(unit, S.sheepAnchor))
 		else
-			-- No readable GUID: a plate that appears right after is taken as the sheep's.
-			same = now() - S.sheepLostAt < 0.5
+			if S.sheepAdopted and S.sheepAdopted ~= unit and now() - S.sheepAdoptedAt < 0.5 then
+				-- A second plate that could be the sheep: cannot tell which.
+				S.sheepUnit, S.sheepAdopted = nil, nil
+				return
+			elseif S.sheepLostAt then
+				-- No GUID: a plate that appears right after, and looks
+				-- sheeped (no target, not casting), is taken as the sheep's.
+				same = now() - S.sheepLostAt < 0.5 and not Bool(UnitExists(unit .. "target")) and not casts[unit]
+				if same then S.sheepAdopted, S.sheepAdoptedAt = unit, now() end
+			end
 		end
-		if same then
+		if same and S.sheepUnit ~= unit then
 			S.sheepUnit, S.lastSheepUnit, S.sheepLostAt = unit, unit, nil
 			S.sheepCalibrateAt = now() + 1
 		end
@@ -1269,7 +1342,7 @@ function State:OnLogin()
 			S.channeling = ME.KeyForSpell(spellID) or "?"
 			S.casting = S.channeling
 			S.castStartKey, S.castStartAt = S.channeling, now()
-			S.castOnSheep = S.sheepUnit ~= nil and Bool(UnitIsUnit("target", S.sheepUnit))
+			S.castOnSheep = S.sheepDur > 0 and isSheep("target") == true
 			return
 		end
 		if type(unit) ~= "string" then return end

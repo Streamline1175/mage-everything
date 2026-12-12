@@ -305,7 +305,14 @@ end
 A["C_Spell.DoesSpellExist"] = function(id) return S(id) ~= nil end
 A["C_Spell.GetSpellSubtext"] = function(id) local s = S(id) return s and s.rank and ("Rank " .. s.rank) or "" end
 A["C_Spell.GetSpellLink"] = function(id) local s = S(id) return s and ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(s.id, s.name) end
-A["C_Spell.GetSpellDescription"] = function(id) local s = S(id) return s and (s.desc or "") end
+A["C_Spell.GetSpellDescription"] = function(id)
+	local s = S(id)
+	if not s then return nil end
+	-- The shields say how much they absorb (the amount the sim world gives them).
+	if s.name == "Ice Barrier" then return ("Instantly shields you with a barrier of ice, absorbing %d damage. Lasts 1 min. While the shield holds, spells will not be interrupted."):format(100 + P.level * 12) end
+	if s.name == "Mana Shield" then return ("Absorbs %d damage, draining mana instead. Lasts 1 min."):format(100 + P.level * 12) end
+	return s.desc or ""
+end
 A["C_Spell.GetSpellIDForSpellIdentifier"] = function(id) local s = S(id) return s and s.id end
 A["C_Spell.GetOverrideSpell"] = function(id) local s = S(id) return s and s.id or reveal(id) end
 A["C_Spell.IsSpellUsable"] = function(id)

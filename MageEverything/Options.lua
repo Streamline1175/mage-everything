@@ -94,6 +94,7 @@ local function define()
 		"The keys that cast Polymorph from your action bars also make the sheep your focus, so the sheep button re-sheeps the right mob. Clicking the action button with the mouse casts it as before.")
 	check(db.hud, "markSheep", "Mark the remembered sheep with a moon",
 		"The 'Polymorph target and remember it' keybind also puts a moon marker on it.")
+	check(db.hud, "shieldIcon", "Ice Barrier left", "While Ice Barrier or Mana Shield is up, an icon beside the HUD shows how much damage it can still take (number and percent), drains as it is hit, and counts down its minute. Drag it with the other parts when they are unlocked.")
 	check(db.hud, "sheepTimer", "Polymorph timer", "Countdown from your own Polymorph cast, and the 'sheep ending' / 'sheep broke' banners. Ends early when the sheep is seen to break or die.")
 	check(db.hud, "csButton", "Counterspell button",
 		"A clickable Counterspell next to the sheep button: interrupts your focus if it is an enemy, otherwise your target, without changing targets. Lights up when one of them casts something you can interrupt. Drag it with /mage unlock.")
