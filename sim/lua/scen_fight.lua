@@ -151,6 +151,20 @@ add({ key = "fshield", name = "Ice Barrier left: number, percent, fill", group =
 		local f = rawget(_G, "MageEverythingShield")
 		local function txt(fs) return tostring(UI.reveal(fs:GetText()) or "") end
 		e.expect(f and not f:IsShown(), "No shield, no icon")
+		-- The game may announce the cast before the buff is on you.
+		local id = W.highest("Ice Barrier")
+		W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0000000001", id)
+		e.wait(0.3)
+		local early = W.addAura(P, id, { duration = 60 })
+		early.absorb = 700
+		W.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+		e.wait(0.5)
+		e.expect(f:IsShown() and tostring(UI.reveal(ME.Shield.Body().value:GetText())) == "700",
+			"Cast announced before the buff landed: the icon still shows the new shield")
+		W.removeAura(P, early)
+		W.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+		e.wait(4)
+		e.expect(not f:IsShown(), "That shield gone (out of combat): the icon goes away")
 		e.castWait("Ice Barrier")
 		e.wait(0.4)
 		local body = ME.Shield.Body()

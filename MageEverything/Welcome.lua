@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.13"] = {
+		"Ice Barrier left: the icon now shows for every new shield. The game sometimes announces the cast a moment before the buff is on you; the icon checked for the buff at that moment, found none, and dropped the new shield (so it showed only some of the time). A shield found on you is now picked up even if its cast was missed.",
+	},
 	["1.42.12"] = {
 		"Polymorph: no more 'sheep broke' after you sheep one mob and tab to another. In combat the game hides which mob is which, and when the sheep's nameplate was re-created the add-on took the next plate that appeared (often another mob joining the fight) for the sheep. The sheep is now followed through your focus or target (exact, never hidden); without either, only a plate that looks sheeped is taken, and if two could be it, neither is called a break. A Polymorph made instant by Presence of Mind goes to the target of that moment, and tabbing during the cast no longer moves the sheep to your new target.",
 		"New: Ice Barrier left. While Ice Barrier or Mana Shield is up, an icon beside the HUD shows how much damage it can still take, as a number and a percent of the full shield, drains as it is hit, counts down its minute and fades out when it breaks (Options: HUD, 'Ice Barrier left').",

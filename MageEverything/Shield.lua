@@ -40,6 +40,9 @@ function Shield.FullSize(spellID)
 end
 
 local function now() return GetTime() end
+-- The cast event can come before the buff is on you: for this long after
+-- a cast, "no buff" is not taken to mean the shield is gone.
+local GRACE = 3
 
 -- Shields still up, as far as can be told: within their minute, and not
 -- seen gone (auras are readable out of combat).
@@ -48,7 +51,7 @@ local function active()
 	for key, s in pairs(shields) do
 		local left = s.at + DURATION - now()
 		local has = ME.HasBuff(key)
-		if left <= 0 or has == false then
+		if left <= 0 or (has == false and now() - s.at > GRACE) then
 			shields[key] = nil
 		else
 			list[#list + 1] = key
@@ -81,8 +84,10 @@ local function short(v)
 	return v
 end
 
+local adopt
 local function render()
 	if not root then return end
+	if adopt then adopt() end
 	local list, max = active()
 	local demo = ME.demo or not ME.db.locked
 	if #list == 0 and not demo then
@@ -133,7 +138,7 @@ end
 
 -- A shield already up (after a reload): its time left from the aura,
 -- readable out of combat.
-local function adopt()
+function adopt()
 	for _, key in ipairs({ "IceBarrier", "ManaShield" }) do
 		local has, aura = ME.HasBuff(key)
 		if has == true and not shields[key] then
@@ -187,7 +192,9 @@ function Shield:OnLogin()
 	end)
 	local function update() if not root.off then render() end end
 	ME:On("UNIT_ABSORB_AMOUNT_CHANGED", function(unit) if unit == "player" then update() end end)
-	ME:On("UNIT_AURA", function(unit) if unit == "player" then update() end end)
+	-- Read the buffs afresh (the shared buff answer may still be from just
+	-- before the shield went on).
+	ME:On("UNIT_AURA", function(unit) if unit == "player" then ME.ForgetBuffs() update() end end)
 	ME:On("PLAYER_REGEN_ENABLED", update)
 	ME:Listen("DEMO", update)
 	ME:Listen("LOCK_CHANGED", update)
