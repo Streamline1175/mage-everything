@@ -159,8 +159,10 @@ end
 function Shield:OnLogin()
 	root = CreateFrame("Frame", "MageEverythingShield", UIParent)
 	root:SetSize(SIZE, SIZE + 14)
-	ME:MakeMovable(root, "shield", "Ice Barrier left", "CENTER", -200, -150)
-	ME:Dock(root, "RIGHT", function() return rawget(_G, "MageEverythingHUD") end, "LEFT", -10, 0)
+	-- Right of the HUD, level with the Polymorph button on its left: the
+	-- left side already holds Polymorph and Counterspell.
+	ME:MakeMovable(root, "shield", "Ice Barrier left", "CENTER", 200, -150)
+	ME:Dock(root, "TOPLEFT", function() return rawget(_G, "MageEverythingHUD") end, "TOPRIGHT", 6, -91)
 	body = FX.Icon(root, SIZE)
 	body:SetPoint("TOP")
 	body.border = FX.Border(body, 1, 0, 0, 0, 1)

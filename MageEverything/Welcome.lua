@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.14"] = {
+		"Ice Barrier left: the icon moved to the right side of the HUD, level with the Polymorph button on the left, so it no longer covers Polymorph. If you had already dragged it somewhere yourself, it stays where you put it.",
+	},
 	["1.42.13"] = {
 		"Ice Barrier left: the icon now shows for every new shield. The game sometimes announces the cast a moment before the buff is on you; the icon checked for the buff at that moment, found none, and dropped the new shield (so it showed only some of the time). A shield found on you is now picked up even if its cast was missed.",
 	},

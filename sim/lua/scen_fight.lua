@@ -176,6 +176,16 @@ add({ key = "fshield", name = "Ice Barrier left: number, percent, fill", group =
 		W.damagePlayer(350, e.SC.a)
 		e.wait(0.4)
 		e.expect(UI.issecret(UnitGetTotalAbsorbs("player")), "In combat the amount is secret")
+		do
+			local function box(fr) return fr and fr:IsShown() and fr:GetLeft() and { l = fr:GetLeft(), r = fr:GetRight(), t = fr:GetTop(), b = fr:GetBottom() } end
+			local function hit(a, b2) return math.min(a.r, b2.r) - math.max(a.l, b2.l) > 1 and math.min(a.t, b2.t) - math.max(a.b, b2.b) > 1 end
+			local me = box(f)
+			e.expect(me ~= nil, "The shield icon has a place on screen")
+			for _, name in ipairs({ "MageEverythingHUD", "MageEverythingSheep", "MageEverythingCounterspell", "MageEverythingCooldowns", "MageEverythingProcs" }) do
+				local o = box(rawget(_G, name))
+				if me and o then e.expect(not hit(me, o), "The shield icon does not cover " .. name) end
+			end
+		end
 		e.expect(txt(body.value) == "350" and txt(body.pct) == "50%", ("After a 350 hit: %s, %s"):format(txt(body.value), txt(body.pct)))
 		e.expect(f:IsShown() and (UI.reveal(f:GetAlpha()) or 0) > 0.9, "Still up: fully shown")
 		W.damagePlayer(500, e.SC.a)
