@@ -565,7 +565,7 @@ end
 function Auction:Show(id)
 	if not win then build() end
 	view.item = id
-	if win:IsShown() then self:Refresh() else win:Show() end
+	if win:IsShown() then self:Refresh() FX.Front(win) else win:Show() end
 end
 
 function Auction:Toggle()

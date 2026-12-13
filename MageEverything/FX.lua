@@ -622,8 +622,41 @@ function FX.Window(f, opts)
 	if not opts.noAppear and f.HookScript then
 		f:HookScript("OnShow", function(self) FX.Appear(self) end)
 	end
+	if opts.drag ~= false then FX.Movable(f) end
 	f.meWindow = w
 	return w
+end
+
+-- A window: drag it anywhere on its body (where nothing else takes the
+-- mouse), and it comes in front of other windows when it opens or is
+-- clicked, children and all (so no other window's text or tabs show
+-- through it). Windows that drag their own way keep it. The spot is kept
+-- under the window's /mage unlock key.
+function FX.Movable(f)
+	if not (f and f.SetMovable) then return end
+	f:EnableMouse(true)
+	f:SetMovable(true)
+	f:SetClampedToScreen(true)
+	if f.SetToplevel then f:SetToplevel(true) end
+	if not f:GetScript("OnDragStart") then
+		f:RegisterForDrag("LeftButton")
+		f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+		f:SetScript("OnDragStop", function(self)
+			self:StopMovingOrSizing()
+			local key = self.meKey
+			if key and ME.db and ME.db.pos then
+				local p, _, rp, x, y = self:GetPoint(1)
+				if p then ME.db.pos[key] = { p, rp, x, y } end
+			end
+		end)
+	end
+	if f.HookScript and f.Raise then f:HookScript("OnShow", function(self) self:Raise() end) end
+end
+
+-- Brings an open window in front of the others (opening one that is
+-- already open from another window, say).
+function FX.Front(f)
+	if f and f.Raise and f.IsShown and f:IsShown() then f:Raise() end
 end
 
 -- Flat button. Keeps the fields older code uses: .bg, .border, .text,

@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.16"] = {
+		"Loot window, Mobs tab: clicking a mob opens its drop table again (since 1.42.11 it failed for any mob with drops).",
+		"Windows: the one you open or click last is fully in front. The Graphs window opened from the loot window had the loot window's text and tabs showing through it, and clicks on it went to the window behind.",
+		"Every window now drags by its body, including Graphs, Auction pile, Herb routes, Route details, Where to farm, Gathering trainers and Performance (before, some moved only with /mage unlock). Each keeps its spot.",
+	},
 	["1.42.15"] = {
 		"Error log: other add-ons' errors are no longer logged as Mage Everything's. The log's own catching code is part of every error the game reports, and that made any add-on's error look like ours (for example hundreds of OpenMap aura errors in a fight). Those already in your log are cleared out on login. The log's first line also shows your client version again instead of 'nil'.",
 	},

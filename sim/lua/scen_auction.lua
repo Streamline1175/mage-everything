@@ -260,7 +260,7 @@ local function seedStats(ME)
 	for i, n in ipairs(names) do
 		local k = 8 + rnd(i, 40)
 		mobs[n] = { k = k, l = k, e = 0, c = k * (60 + rnd(i * 3, 300)), v = k * (40 + rnd(i * 5, 500)), x = k * (180 + rnd(i * 7, 260)), xk = k,
-			t = k * (14 + rnd(i * 11, 30)), tk = k, items = {}, zone = i % 2 == 0 and "Arathi Highlands" or "Hillsbrad Foothills" }
+			t = k * (14 + rnd(i * 11, 30)), tk = k, items = { [4306] = { d = math.max(1, math.floor(k / 3)), n = k, at = k - 1 }, [818] = { d = 1, n = 1, at = 2 } }, zone = i % 2 == 0 and "Arathi Highlands" or "Hillsbrad Foothills" }
 	end
 	-- Dungeons.
 	local runs = ME.Dungeon:Runs()
@@ -357,6 +357,11 @@ for tab, tname in ipairs(TAB_NAMES) do
 			if tab == 3 then
 				-- Open one mob's drop table too.
 				for _, c in ipairs({ win:GetChildren() }) do if c.item and c.item.mob and c.item.expand then UI.Click(c, "LeftButton", false) break end end
+				local drops = 0
+				for _, c in ipairs({ win:GetChildren() }) do
+					if c:IsShown() and c.item and c.item.layout == ME.LootWindow.LAY.mobDrops and c.item.link then drops = drops + 1 end
+				end
+				e.expect(drops >= 2, ("Clicking a mob opens its drops (%d drop rows)"):format(drops))
 			end
 			-- Rows with columns: each cell's right edge matches its heading's.
 			local heads, rows = {}, 0

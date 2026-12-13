@@ -54,7 +54,7 @@ function Hub:Menu(anchor)
 		menu:SetFrameStrata("DIALOG")
 		menu:SetClampedToScreen(true)
 		menu:EnableMouse(true)
-		menu.chrome = FX.Window(menu, { title = "|cff69ccf0Mage|r Everything", header = 28, close = false, noAppear = true,
+		menu.chrome = FX.Window(menu, { title = "|cff69ccf0Mage|r Everything", header = 28, close = false, noAppear = true, drag = false,
 			accent = { 0.41, 0.8, 0.94 } })
 		FX.Font(menu.chrome.title, 12)
 		menu:HookScript("OnShow", function(self) FX.Appear(self, 0.95) end)

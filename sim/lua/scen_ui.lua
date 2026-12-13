@@ -657,3 +657,70 @@ add({ key = "perfspike", name = "Lag tracker: slow calls and game freezes are lo
 		e.expect(report:find("game freezes over 150 ms: %d+") and report:find("slowest single calls: stall test"),
 			"/mage perf lists the freezes and the slowest call first")
 	end })
+
+---------------------------------------------------------------------------
+-- Windows over windows: the one you opened or clicked last is in front,
+-- children and all, and every window drags by its body.
+add({ key = "uiwindows", name = "Windows: the last one opened or clicked is in front, and every window drags", group = "Setup",
+	desc = "Graphs opened from the loot window sits fully in front of it (no loot rows or tabs show through); clicking the loot window brings it back in front; the Graphs window drags by its body and keeps the spot.",
+	zone = TARREN,
+	script = function(e)
+		local ME = SIMAPI.ns
+		local function mouse(x, y) SIMAPI.MouseMove(x, UI.H - y) end
+		local function centre(f) local r = UI.Rect(f) return (r[1] + r[3]) / 2, (r[2] + r[4]) / 2 end
+		-- Draw order as the game uses it: strata, level, then the rest.
+		local function before(a, b)
+			local a1, a2, a3, a4 = UI.sortKey(UI.state[a])
+			local b1, b2, b3, b4 = UI.sortKey(UI.state[b])
+			if a1 ~= b1 then return a1 < b1 end
+			if a2 ~= b2 then return a2 < b2 end
+			if a3 ~= b3 then return a3 < b3 end
+			return a4 < b4
+		end
+		-- Every shown part of `win` (frames, all levels down) draws below `top`.
+		local function allBelow(win, top)
+			local bad = 0
+			local function walk(f)
+				if f:IsShown() and f:GetFrameStrata() == top:GetFrameStrata() and not before(f, top) then bad = bad + 1 end
+				for _, c in ipairs({ f:GetChildren() }) do walk(c) end
+			end
+			walk(win)
+			return bad
+		end
+		ME.LootWindow:Toggle(2)
+		local loot = G("MageEverythingLootWindow")
+		e.expect(loot and loot:IsShown(), "The loot window is open")
+		e.wait(0.3)
+		-- Open Graphs with the loot window's own button, as you would.
+		local gx, gy = centre(loot.graphsBtn)
+		mouse(gx, gy) SIMAPI.MouseDown("LeftButton") SIMAPI.MouseUp("LeftButton")
+		e.wait(0.5)
+		local stats = G("MageEverythingStats")
+		e.expect(stats and stats:IsShown(), "Graphs opens from the loot window")
+		if not stats then return end
+		local n = allBelow(loot, stats)
+		e.expect(n == 0, ("Nothing of the loot window draws over Graphs (%d parts did)"):format(n))
+		local sx, sy = centre(stats)
+		local hit = UI.hitTest(sx, sy)
+		local p, onStats = hit, false
+		while p do if p == stats then onStats = true break end p = p:GetParent() end
+		e.expect(onStats, "A click on Graphs lands on Graphs, not on the window behind it")
+		-- Click the loot window where Graphs does not cover it: it comes back in front.
+		local lr, sr = UI.Rect(loot), UI.Rect(stats)
+		local cx = lr[1] + 12 < sr[1] and lr[1] + 12 or lr[3] - 12
+		mouse(cx, lr[4] - 10) SIMAPI.MouseDown("LeftButton") SIMAPI.MouseUp("LeftButton")
+		e.wait(0.2)
+		n = allBelow(stats, loot)
+		e.expect(n == 0, ("Clicking the loot window brings it in front (%d parts of Graphs still over it)"):format(n))
+		-- Drag Graphs by its header.
+		sr = UI.Rect(stats)
+		local x0, y0 = sr[1] + 200, sr[4] - 8
+		mouse(x0, y0) SIMAPI.MouseDown("LeftButton")
+		mouse(x0 + 10, y0 - 5) mouse(x0 + 80, y0 - 40) SIMAPI.MouseUp("LeftButton")
+		e.wait(0.2)
+		local nr = UI.Rect(stats)
+		-- (the window follows from where the drag began: 10, 5 in)
+		e.expect(math.abs(nr[1] - sr[1] - 70) < 2 and math.abs(nr[4] - sr[4] + 35) < 2, ("Graphs drags by its header (moved %.0f, %.0f)"):format(nr[1] - sr[1], nr[4] - sr[4]))
+		e.expect(ME.db.pos.stats ~= nil, "...and keeps the spot")
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })

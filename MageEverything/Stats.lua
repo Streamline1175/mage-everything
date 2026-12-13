@@ -450,7 +450,7 @@ function Stats:Show(page)
 		win:Hide()
 	end
 	if page and pages[page] then Stats.page = page end
-	if win:IsShown() then self:Refresh() else win:Show() end
+	if win:IsShown() then self:Refresh() FX.Front(win) else win:Show() end
 end
 
 function Stats:Toggle(page)

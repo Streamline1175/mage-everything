@@ -68,23 +68,6 @@ local function classed(name, class)
 	return ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name)
 end
 
--- A mob's drop table as rows under it.
-local function dropRows(out, name)
-	local drops = ME.Farm:Drops(name)
-	if #drops == 0 then out[#out + 1] = { "        nothing looted from it yet", "", 0.6, 0.6, 0.6 } end
-	if #drops > 0 then out[#out + 1] = { "        drops", "", 0.6, 0.6, 0.6, cols = { "", "chance", "+-", "each" }, layout = LAY.mobDrops } end
-	for i = 1, math.min(12, #drops) do
-		local d = drops[i]
-		local info = Value:Info(d.id)
-		local luck = ""
-		if d.odds and d.dry >= 5 and d.rate < 0.5 then
-			luck = ("|cffff9a4dnone in %d (%d%% luck)|r"):format(d.dry, d.odds * 100 + 0.5)
-		end
-		out[#out + 1] = { "        " .. (info and info.name or ("item " .. d.id)), "", 0.9, 0.9, 0.9,
-			cols = { luck, ("%d%%"):format(d.rate * 100 + 0.5), ("|cff888888%d|r"):format(d.margin * 100 + 0.5), ("x%.1f"):format(d.avg) }, layout = LAY.mobDrops,
-			link = "item:" .. d.id, icon = info and info.icon }
-	end
-end
 local function zone() return (rawget(_G, "GetZoneText") and GetZoneText()) or nil end
 
 ---------------------------------------------------------------------------
@@ -115,6 +98,24 @@ local LAY = {
 	note = { 150, M },                -- note, value
 }
 Win.LAY = LAY
+
+-- A mob's drop table as rows under it.
+local function dropRows(out, name)
+	local drops = ME.Farm:Drops(name)
+	if #drops == 0 then out[#out + 1] = { "        nothing looted from it yet", "", 0.6, 0.6, 0.6 } end
+	if #drops > 0 then out[#out + 1] = { "        drops", "", 0.6, 0.6, 0.6, cols = { "", "chance", "+-", "each" }, layout = LAY.mobDrops } end
+	for i = 1, math.min(12, #drops) do
+		local d = drops[i]
+		local info = Value:Info(d.id)
+		local luck = ""
+		if d.odds and d.dry >= 5 and d.rate < 0.5 then
+			luck = ("|cffff9a4dnone in %d (%d%% luck)|r"):format(d.dry, d.odds * 100 + 0.5)
+		end
+		out[#out + 1] = { "        " .. (info and info.name or ("item " .. d.id)), "", 0.9, 0.9, 0.9,
+			cols = { luck, ("%d%%"):format(d.rate * 100 + 0.5), ("|cff888888%d|r"):format(d.margin * 100 + 0.5), ("x%.1f"):format(d.avg) }, layout = LAY.mobDrops,
+			link = "item:" .. d.id, icon = info and info.icon }
+	end
+end
 -- Stat tiles above the list on some tabs: each returns
 -- { { label, value, note, r, g, b }, ... } (up to four).
 local tiles = {}

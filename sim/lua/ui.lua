@@ -938,7 +938,23 @@ class("Frame", "ScriptRegion", { "SimpleFrameAPI" }, {
 	GetFrameLevel = function(self) return S(self).level or 0 end,
 	SetFixedFrameStrata = function() end, SetFixedFrameLevel = function() end,
 	SetToplevel = function(self, v) S(self).toplevel = v end,
-	Raise = function(self) local st = S(self); UI.raiseSeq = (UI.raiseSeq or 0) + 1; st.raised = UI.raiseSeq end,
+	-- As in the game: the frame goes above every other frame of its strata,
+	-- and its children move up with it (they stay above their parent).
+	Raise = function(self)
+		local st = S(self)
+		UI.raiseSeq = (UI.raiseSeq or 0) + 1
+		st.raised = UI.raiseSeq
+		local strata = self:GetFrameStrata()
+		local mine = {}
+		local function mark(o) mine[o] = true for _, c in ipairs(S(o).children or {}) do mark(c) end end
+		mark(self)
+		local top = 0
+		for _, f in ipairs(frames) do
+			if not mine[f] and f:GetFrameStrata() == strata then top = math.max(top, S(f).level or 0) end
+		end
+		local delta = top + 1 - (st.level or 0)
+		if delta > 0 then for o in pairs(mine) do local so = S(o) so.level = (so.level or 0) + delta end end
+	end,
 	Lower = function(self) S(self).raised = -1 end,
 	EnableMouseWheel = function(self, v) S(self).wheel = v and true or false end,
 	IsMouseWheelEnabled = function(self) return S(self).wheel or false end,
@@ -1856,6 +1872,13 @@ function UI.MouseDown(button)
 	UI.downFrame = f
 	if UI.focus and f ~= UI.focus then UI.SetFocus(nil) end
 	if not f then return end
+	-- A click brings its top-level window to the front (SetToplevel).
+	local p = f
+	while p do
+		local ps = S(p)
+		if ps.toplevel then p:Raise() break end
+		p = ps.parent
+	end
 	local st = S(f)
 	if st.class == "EditBox" and not st.disabled then UI.SetFocus(f) end
 	if st.class == "Slider" and not st.disabled then UI.slider = f; UI.SlideTo(f) end
