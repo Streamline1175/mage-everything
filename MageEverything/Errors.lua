@@ -41,12 +41,6 @@ local function inCombat()
 	return ok and v == true
 end
 
--- Whether a message or stack is the add-on's own.
-local function ours(msg, stack)
-	local pat = "AddOns[\\/]" .. ADDON .. "[\\/]"
-	return tostring(msg):find(pat) ~= nil or tostring(stack or ""):find(pat) ~= nil
-end
-
 -- Lines of the stack that are not this file's catching code.
 local function trimStack(stack)
 	local out = {}
@@ -54,6 +48,14 @@ local function trimStack(stack)
 		if not line:find("Errors%.lua") then out[#out + 1] = line end
 	end
 	return table.concat(out, "\n")
+end
+
+-- Whether a message or stack is the add-on's own. The catching code's own
+-- lines (this file) are left out first: they are on every stack the game's
+-- error handler sees, which made other add-ons' errors look like ours.
+local function ours(msg, stack)
+	local pat = "AddOns[\\/]" .. ADDON .. "[\\/]"
+	return tostring(msg):find(pat) ~= nil or trimStack(stack):find(pat) ~= nil
 end
 
 -- Records one error: where (event, message or "game"), the message, stack, locals.
@@ -160,7 +162,9 @@ end
 function Errors:Text()
 	local s = store()
 	local list = s.list or {}
-	local _, build, _, iface = G("GetBuildInfo") and GetBuildInfo()
+	-- ("a and f()" would keep only f's first value.)
+	local _, build, _, iface
+	if G("GetBuildInfo") then _, build, _, iface = GetBuildInfo() end
 	local lines = {
 		("Mage Everything %s error log - client %s (%s) - %s"):format(ME.version, tostring(build), tostring(iface), when(time())),
 		("%d distinct error(s), %d in all, %d this session. In combat now: %s."):format(#list, s.total or 0, session.seen or 0, inCombat() and "yes" or "no"),
@@ -212,11 +216,25 @@ function Errors:Count()
 	return #(s.list or {}), session.seen or 0
 end
 
+-- Other add-ons' errors that older versions logged as ours go.
+function Errors:Prune()
+	local s = store()
+	s.list = s.list or {}
+	for i = #s.list, 1, -1 do
+		local e = s.list[i]
+		if type(e) ~= "table" or (e.where == "game" and not ours(e.msg, e.stack)) then
+			if type(e) == "table" then s.total = math.max(0, (s.total or 0) - (tonumber(e.count) or 0)) end
+			table.remove(s.list, i)
+		end
+	end
+end
+
 function Errors:OnLogin()
 	-- Errors from before the saved log was loaded join it.
 	local s = store()
 	s.list = s.list or {}
 	for i = #session.list, 1, -1 do table.insert(s.list, 1, session.list[i]) end
+	Errors:Prune()
 	s.total = (s.total or 0) + (session.total or 0)
 	session.list, session.total = {}, 0
 	while #s.list > MAX do table.remove(s.list) end

@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.15"] = {
+		"Error log: other add-ons' errors are no longer logged as Mage Everything's. The log's own catching code is part of every error the game reports, and that made any add-on's error look like ours (for example hundreds of OpenMap aura errors in a fight). Those already in your log are cleared out on login. The log's first line also shows your client version again instead of 'nil'.",
+	},
 	["1.42.14"] = {
 		"Ice Barrier left: the icon moved to the right side of the HUD, level with the Polymorph button on the left, so it no longer covers Polymorph. If you had already dragged it somewhere yourself, it stays where you put it.",
 	},
