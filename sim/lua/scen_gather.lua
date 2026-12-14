@@ -487,6 +487,136 @@ add({ key = "gatherregrow", name = "Herb routes learn how fast herbs grow back",
 	end })
 
 ---------------------------------------------------------------------------
+add({ key = "gatherlayer", name = "Herb spots are kept per layer", group = "Gathering",
+	desc = "The layer is read from creature IDs (two must agree). Hopping to another layer puts this layer's picked and empty spots away, so the route goes back to them, and hopping back brings them back; a herb seen while the hop is under way teaches no regrowth. Few herbs in a row on a route suggest another layer.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1424
+		polestar(e, 0.1)
+		seedSpots(1424, 30, { 3818, 3355 }, 61, 0.2, 0.8, 0.2, 0.8)
+		local ME = SIMAPI.ns
+		ME.root.ground = nil
+		ME.db.overlay.enabled = false
+		P.mapX, P.mapY = 0.5, 0.5
+	end,
+	script = function(e)
+		local ME, R, L, O, Y = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.LiveNodes, SIMAPI.ns.Overlay, SIMAPI.ns.Layer
+		local map = 1424
+		local list = ME.root.nodes[map]
+		local function K(i) return L.Key(list[i].x, list[i].y) end
+		e.expect(Y.FromGUID("GameObject-0-4455-0-10-1617-00001234") == nil, "Herb and ore IDs say nothing about the layer")
+		e.expect(Y.FromGUID("Player-4455-0001ABCD") == nil, "Nor do players'")
+		e.expect(Y.FromGUID("Creature-0-4455-0-0-1000-00001234") == nil, "A creature ID without a zone part is ignored")
+		local function mob(name) return W.addUnit({ name = name, hostile = true, dist = 35, angle = 1 }) end
+		if W.mode.secrets == "strict" then
+			-- Creature IDs hidden: the layer stays unknown and nothing is swapped.
+			ME.root.picked = { [map] = { [K(1)] = time() - 100 } }
+			local before = ME.root.picked
+			for _, l in ipairs({ 10, 22, 10 }) do
+				W.layer = l
+				W.target(mob("Hillsbrad Farmer"))
+				W.target(mob("Hillsbrad Peasant"))
+			end
+			W.target(nil)
+			e.wait(0.1)
+			e.expect(Y:Current() == nil and ME.root.picked == before, "Hidden creature IDs: no layer, spots stay as they are")
+			Y:Report()
+			e.expect(e.chatHas("not known yet"), "/mage layer says it is not known")
+			W.layer = 10
+			return
+		end
+		W.layer = 10
+		W.target(mob("Hillsbrad Farmer"))
+		W.target(mob("Hillsbrad Peasant"))
+		W.target(nil)
+		e.wait(0.1)
+		e.expect(Y:Current() == "0-10" and Y:Steady(), "On layer 10, read from creature IDs (" .. tostring(Y:Current()) .. ")")
+		ME.root.regrow = nil
+		ME.root.picked = { [map] = { [K(1)] = time() - 200, [K(2)] = time() - 150, [K(3)] = time() - 100 } }
+		ME.root.liveEmpty = { [map] = { [K(4)] = time() - 60 } }
+		e.expect(O.RegrowLeft(map, K(1)) > 0 and O.RegrowLeft(map, K(4)) > 0, "Spots picked and found empty are regrowing on layer 10")
+		-- One creature on a new layer: not enough yet.
+		W.layer = 22
+		local first = mob("Dun Garok Soldier")
+		W.target(first)
+		W.target(first) -- the same creature twice counts once
+		e.wait(0.1)
+		e.expect(Y:Current() == "0-10" and Y:Switching(), "One creature on layer 22 is not enough to switch")
+		-- A herb up at a spot picked 200 s ago, seen mid-hop: no regrowth learned.
+		local s = list[1]
+		local w, h = ME.HerbMap.MapSize(map)
+		P.mapX, P.mapY, P.facing = s.x, s.y + 10 / h, 0
+		local node = W.addUnit({ name = "Fadeleaf", kind = "node", node = "herb", herb = 3818, hostile = false, dist = 10, angle = 0 })
+		W.setToken("softinteract", node.guid)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, node.guid)
+		e.wait(0.3)
+		W.setToken("softinteract", nil)
+		W.fire("PLAYER_SOFT_INTERACT_CHANGED", node.guid, nil)
+		W.removeUnit(node)
+		e.expect(select(3, L:Regrow(map)) == 0, "A herb seen while the layer is changing teaches no regrowth")
+		-- A second creature: switched.
+		W.target(mob("Dun Garok Rifleman"))
+		W.target(nil)
+		e.wait(0.1)
+		e.expect(Y:Current() == "0-22" and not Y:Switching(), "A second creature confirms layer 22")
+		e.expect(e.chatHas("New layer %(22%)") and e.chatHas("4 spots you picked or found empty"), "Chat says the hop and how many spots are fresh here")
+		local fresh = true
+		for i = 1, 4 do if O.RegrowLeft(map, K(i)) > 0 then fresh = false end end
+		e.expect(fresh, "On the new layer those spots are not regrowing: routes go back to them")
+		e.expect(Y:Count() == 2, "Two layers of this continent seen (" .. Y:Count() .. ")")
+		-- Picked on layer 22, then back to 10.
+		ME.root.picked = ME.root.picked or {}
+		ME.root.picked[map] = ME.root.picked[map] or {}
+		ME.root.picked[map][K(5)] = time() - 30
+		W.layer = 10
+		W.target(mob("Hillsbrad Farmer"))
+		W.target(mob("Hillsbrad Peasant"))
+		W.target(nil)
+		e.wait(0.1)
+		e.expect(Y:Current() == "0-10", "Back on layer 10")
+		e.expect(O.RegrowLeft(map, K(1)) > 0 and O.RegrowLeft(map, K(4)) > 0, "Layer 10's picked and empty spots come back")
+		e.expect(O.RegrowLeft(map, K(5)) == 0, "The spot picked on layer 22 is kept with layer 22")
+		local saved = ME.root.layers.saved
+		local key22
+		for k in pairs(saved) do if k:find("/0%-22$") then key22 = k end end
+		e.expect(key22 and saved[key22].picked and saved[key22].picked[map][K(5)], "Layer 22's spots wait in the saved variables")
+		-- Route hint: stops in a row with nothing on them.
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Start()
+		e.expect(R:Following(), "Following a loop")
+		local f = R.FollowState()
+		for _ = 1, 7 do R.noteStop(false) end
+		e.expect(not e.chatHas("looks picked over"), "Seven bare stops: no hint yet")
+		R.noteStop(false)
+		e.expect(e.chatHas("looks picked over") and f.hints == 1, "Eight bare stops in a row: the hint to try another layer")
+		for _ = 1, 8 do R.noteStop(false) end
+		e.expect(f.hints == 1, "The hint is not repeated within 10 minutes")
+		-- A hop resets the tally and counts in the run's stats.
+		W.layer = 22
+		W.target(mob("Dun Garok Soldier"))
+		W.target(mob("Dun Garok Rifleman"))
+		W.target(nil)
+		e.wait(0.1)
+		e.expect(#f.recent == 0 and (f.layers or 0) == 1, "A hop starts the tally again and is counted for the run")
+		R:Stop()
+		-- Keeping spots per layer turned off: hops change nothing.
+		ME.db.routes.perLayer = false
+		local before = ME.root.picked
+		W.layer = 10
+		W.target(mob("Hillsbrad Farmer"))
+		W.target(mob("Hillsbrad Peasant"))
+		W.target(nil)
+		e.wait(0.1)
+		e.expect(Y:Current() == "0-10" and ME.root.picked == before, "With keeping per layer off, spots stay as they are")
+		ME.db.routes.perLayer = true
+		Y:Report()
+		e.expect(e.chatHas("Layer 10 %("), "/mage layer says the layer")
+		W.layer = 10
+	end })
+
+---------------------------------------------------------------------------
 add({ key = "gatherhistory", name = "Herb route run history", group = "Gathering",
 	desc = "Each run's summary is kept when you stop (zone, minutes, loops, herbs, gold, and the gold an hour expected against what it brought), and the routes details window shows your last runs in the zone. The Herbalism skill is read once a second, not for every stop drawn.",
 	zone = { "Hillsbrad Foothills", "Darrow Hill" },

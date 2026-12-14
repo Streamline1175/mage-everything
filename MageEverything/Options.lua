@@ -342,6 +342,12 @@ local function define()
 	check(db.routes, "bagWarnRun", "Herb routes: warn once per run when bags are nearly full", "3 free slots or fewer (bags for herbs or other special bags are not counted).")
 	check(db.routes, "skipRegrowing", "Herb routes: skip stops still regrowing",
 		"A stop you picked, or found empty, within the regrow time is passed over and the arrow goes on to the next.")
+	check(db.routes, "perLayer", "Herb routes: keep picked spots per layer",
+		"Each layer of the world has its own herbs and veins. Spots you picked or found empty are kept for the layer you were on; after a layer change (LayerSwap, a group invite) "
+		.. "the route goes back to them, as they are likely up on the new layer. The layer is read from creatures near you out of combat. /mage layer shows it.")
+	check(db.routes, "layerChat", "Herb routes: say when the layer changes", "With how many spots in this zone are fresh on the new layer.")
+	check(db.routes, "layerHint", "Herb routes: say when a layer looks picked over",
+		"When nearly all of the last 8 stops on a loop were bare and you can switch layers (LayerSwap installed, or two layers seen lately): at most every 10 minutes.")
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn. Drag it to move it, mouse wheel to resize; click to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
@@ -356,6 +362,9 @@ local function define()
 	head("Mining (shows only once Mining is learned)")
 	check(db.herbs, "orePins", "Vein spots on the world map", "Every vein you have mined, and GatherMate2's when installed, with the ore's own icon, coloured by its skill-up chance for you now.")
 	check(db.herbs, "oreMinimapPins", "Vein spots on the minimap", nil)
+	check(db.herbs, "smeltPanel", "Smelt or sell: a panel beside the Mining window",
+		"Opens beside the Mining (Smelting) window at a forge: the ore in your bags, whether its bars sell for more than the ore (after the auction cut), and the Mining skill smelting would give. /mage smelt opens it anywhere.")
+	check(db.herbs, "smeltTips", "Smelt or sell: on ore and bar tooltips", "Smelt or sell it, by how much, and whether the smelt still gives skill.")
 	button("Routes: herbs, ore, or both (click for the next)",
 		"With Herbalism and Mining both learned, routes can gather herbs, ore, or both in one loop. Each keeps its own saved loops and numbers. The routes window has the same button.",
 		function() ME.Routes:CycleKind() end)
@@ -1879,6 +1888,10 @@ local function slash(msg)
 		ME:Print("Timings cleared. /mage perf shows them again after a while.")
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "layer" or msg == "layers" then
+		ME.Layer:Report()
+	elseif msg == "smelt" or msg == "smelting" then
+		ME.Smelt:Toggle()
 	elseif msg == "auction" or msg == "ah" then
 		ME.LootWindow:Toggle(10)
 	elseif msg == "auction charts" or msg == "ah charts" or msg == "auction pile" then

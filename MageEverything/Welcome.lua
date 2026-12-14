@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.17"] = {
+		"New: herb and ore spots kept per layer. Each layer of a continent has its own herbs and veins, so after a hop (LayerSwap or a group invite) the spots you picked or found empty on the old layer are put away and the route goes straight back to them. Hopping back brings them back. The layer is read from nearby creatures (target, mouseover, nameplates) out of combat; see it with /mage layer. A herb seen mid-hop teaches no regrowth time. Options, Gathering: 'Herb routes: keep picked spots per layer' and 'say when the layer changes'.",
+		"Herb routes: when the last 8 stops had far fewer herbs or veins than usual on that loop, chat suggests trying another layer (only once you have seen two layers, or have LayerSwap; at most once every 10 minutes). Route details show your layer and how many hops this run. Options, Gathering: 'Herb routes: say when a layer looks picked over'.",
+		"New: Smelt or sell. Ore tooltips say whether smelting pays (bars sold against the ore sold, after the auction cut, with coal at the vendor price) and the smelt's skill-up colour. A Smelt or sell panel opens beside the Mining window: what your bags hold (total gain and likely skill points) and every smelt within your skill, colours read from the window itself. Also /mage smelt. The Herb prices scan at the auction house now prices bars too. Options, Gathering.",
+	},
 	["1.42.16"] = {
 		"Loot window, Mobs tab: clicking a mob opens its drop table again (since 1.42.11 it failed for any mob with drops).",
 		"Windows: the one you open or click last is fully in front. The Graphs window opened from the loot window had the loot window's text and tabs showing through it, and clicks on it went to the window behind.",
@@ -954,6 +959,8 @@ local function buildPages()
 		"  /mage portals           teleport and portal menu",
 		"  /mage herbs             Herbalism tracker",
 		"  /mage routes            Herb routes: best herbs here and a farming loop",
+		"  /mage layer             the layer you are on (spots are kept per layer)",
+		"  /mage smelt             smelt or sell: ore in your bags against its bars",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

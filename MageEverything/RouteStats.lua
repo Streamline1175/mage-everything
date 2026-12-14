@@ -222,6 +222,9 @@ function RS:Refresh()
 			atStop = atStop + (lap.atStop or 0)
 			pairsLine("Stops passed", passed, ore and "Vein up" or "Herb up", pct(atStop, passed))
 			pairsLine("Regrowing", ("%d skipped"):format(run.skipped or 0), "From above", run.overlooked or 0)
+			local L = ME.Layer
+			local cur = L and L:Current()
+			pairsLine("Layer", cur and L.Label(cur) or "unknown", "Layer changes", run.layers or 0)
 			pairsLine("Off route", ("%d picks"):format(run.offRoute or 0), "Re-routed", run.rerouted or 0)
 			local walked = run.walked or 0
 			pairsLine("Walked", ("%.2f km"):format(walked / 1094), "Speed", ("%.1f yd/s"):format(walked / secs))

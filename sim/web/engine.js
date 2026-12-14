@@ -250,7 +250,8 @@ SIMHOST = {
 			else if (k.toLowerCase().startsWith("atlas:")) k = k.toLowerCase();
 			else k = k.toLowerCase().replace(/\\/g, "/").replace(/\.(blp|tga|png)$/, "");
 			const a = art.map[k];
-			if (!a) { E.missingArt.set(k, (E.missingArt.get(k) || 0) + 1); return null; }
+			// No art, or its sheet did not load (sim/art not fetched): a placeholder.
+			if (!a || !art.images[a[0]]) { E.missingArt.set(k, (E.missingArt.get(k) || 0) + 1); return null; }
 			return a;
 		}
 		const tintCache = new Map();

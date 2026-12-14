@@ -364,7 +364,10 @@ UI.define("GameTooltip", {
 	SetItemByID = function(self, id)
 		local item = SIMWORLD.item(id)
 		if not item then return end
-		SIMWORLD.itemTooltip(self, item)
+		self:ClearLines()
+		local qc = ({ [0] = { 0.62, 0.62, 0.62 }, { 1, 1, 1 }, { 0.12, 1, 0 }, { 0, 0.44, 0.87 }, { 0.64, 0.21, 0.93 } })[item.q or 1] or { 1, 1, 1 }
+		self:AddLine(item.name or ("Item " .. id), qc[1], qc[2], qc[3])
+		if (item.sell or 0) > 0 then self:AddLine("Sell price: " .. item.sell .. "c", 1, 1, 1) end
 		ST[self].data = { type = 0, id = id, hyperlink = item.link }
 		runPostCalls(self, 0, ST[self].data)
 		self:Show()

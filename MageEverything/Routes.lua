@@ -1500,8 +1500,37 @@ local function stepOn()
 	end
 end
 
+-- Layers: when the last stops of a loop are nearly all bare (picked by you
+-- or others), and you can switch layers, say so once in a while. A stop
+-- counts as having a herb when you picked at it.
+-- (A field, not a local: this file is near Lua's 200-locals limit.)
+function Routes.noteStop(had)
+	local RECENT = 8
+	local r = follow.recent or {}
+	follow.recent = r
+	r[#r + 1] = had and true or false
+	while #r > RECENT do table.remove(r, 1) end
+	if had or #r < RECENT or db().layerHint == false or not ME.Layer then return end
+	local C = G("C_AddOns")
+	local loaded = (C and C.IsAddOnLoaded) or G("IsAddOnLoaded")
+	local function addonLoaded(name) return loaded and ME.Bool((ME.Try(loaded, name))) or false end
+	local found = 0
+	for _, v in ipairs(r) do if v then found = found + 1 end end
+	local usual = (Routes:Active(follow.map)) * #r
+	if usual < 2 or found > usual * 0.4 then return end
+	if not (ME.Layer:Count() >= 2 or addonLoaded("LayerSwap")) then return end
+	if follow.hintAt and GetTime() - follow.hintAt < 600 then return end
+	follow.hintAt = GetTime()
+	follow.hints = (follow.hints or 0) + 1
+	ME:Print(("This layer looks picked over: %d of the last %d stops had a %s (about %d is usual here). Another layer may have them up (LayerSwap, or a group invite); the spots you picked here are kept for this layer."):format(
+		found, #r, follow.mode == "ore" and "vein" or (follow.mode == "both" and "node" or "herb"), usual + 0.5))
+	ME:Fire("LAYER_HINT", found, #r)
+end
+
 local function advance(passed)
 	if passed and not follow.route[follow.idx].via then
+		Routes.noteStop(follow.hadHerb == follow.idx)
+		follow.hadHerb = nil
 		follow.passed = follow.passed + 1
 		follow.lap.passed = follow.lap.passed + 1
 		local c, k = calib(), calKey(follow.map, follow.mode)
@@ -1518,6 +1547,7 @@ local function advance(passed)
 	end
 	follow.lap.skipped = follow.lap.skipped + skipped
 	follow.skipped = (follow.skipped or 0) + skipped
+	for _ = 1, skipped do Routes.noteStop(false) end
 	follow.dist, follow.live, follow.wp, follow.ptsRef, follow.stuck, follow.stray = nil, nil, 1, nil, nil, nil
 	follow.direct = skipped > 0 or nil
 	pointAt(follow.idx)
@@ -2560,7 +2590,7 @@ local function onHerb(id, qty)
 		if atStop then lap.atStop = lap.atStop + 1 end
 		-- Picked at the stop (spots from other sources sit a little off): on you go.
 		local d = yardsTo(follow.route[follow.idx])
-		if d and d <= math.max(45, reach()) then advance(true) Routes:RefreshHUD() end
+		if d and d <= math.max(45, reach()) then follow.hadHerb = follow.idx advance(true) Routes:RefreshHUD() end
 	end
 end
 
@@ -4341,6 +4371,13 @@ function Routes:OnLogin()
 		if follow then return end
 		Routes:ApplySettings()
 		Routes:Refresh()
+	end)
+	-- A new layer: its spots are not the old one's, so the bare streak
+	-- starts again and stops passed over as regrowing may be up here.
+	ME:Listen("LAYER_CHANGED", function()
+		if not follow then return end
+		follow.recent, follow.layers = {}, (follow.layers or 0) + 1
+		Routes:RefreshHUD()
 	end)
 	-- Live herb detection: the stop you head for found empty, on you go;
 	-- a herb up, the arrow and bar show it.

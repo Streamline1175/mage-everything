@@ -76,7 +76,7 @@
 		const imgs = await Promise.all(Array.from({ length: B.sheets }, (_, i) => new Promise((res) => {
 			const im = new Image();
 			im.onload = () => { done++; $("loading").textContent = `Loading client art ${done} / ${B.sheets}`; res(im); };
-			im.onerror = () => { addLog("error", "art sheet " + i + " did not load"); res(im); };
+			im.onerror = () => { addLog("error", "art sheet " + i + " did not load"); res(null); };
 			im.src = `art/sheet${i}.png`;
 		})));
 		await Promise.all(fontJobs);

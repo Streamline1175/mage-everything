@@ -355,3 +355,118 @@ add({ key = "trainers", name = "Herbalism and Mining trainers", group = "Gatheri
 		e.wait(0.3)
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "smelt", name = "Smelt or sell: bars against ore, and smelting skill-ups", group = "Gathering",
+	desc = "Each ore's tooltip says whether its bars sell for more than the ore (after the auction cut, coal bought counted) and the smelt's colour; the Smelt or sell panel opens beside the Mining window with what your bags hold and every smelt within your skill, colours read from the window.",
+	zone = { "Loch Modan", "Thelsamar" },
+	player = { level = 24, herbalism = 120 },
+	script = function(e)
+		local ME, S = SIMAPI.ns, SIMAPI.ns.Smelt
+		-- Bars as the game has them.
+		W.items[2840] = { id = 2840, name = "Copper Bar", icon = 133216, q = 1, sell = 10, buy = 0, stack = 20, inv = 0, class = 7, sub = 7 }
+		W.items[3576] = { id = 3576, name = "Tin Bar", icon = 133217, q = 1, sell = 25, buy = 0, stack = 20, inv = 0, class = 7, sub = 7 }
+		W.items[2841] = { id = 2841, name = "Bronze Bar", icon = 133217, q = 1, sell = 50, buy = 0, stack = 20, inv = 0, class = 7, sub = 7 }
+		W.providerDefs.TSM(true)
+		local function price(v) return { dbmarket = v, dbminbuyout = v, dbhistorical = v, dbregionmarketavg = v, dbregionsaleavg = v, dbregionhistorical = v, dbregionsalerate = 0.6, dbregionsoldperday = 50 } end
+		W.tsmOverride = { [2770] = price(30), [2840] = price(150), [2771] = price(250), [3576] = price(120), [2841] = price(300) }
+		e.expect(S:TipLines(2770) == nil, "No smelt lines on ore without Mining")
+		learnMining(55, 75)
+		W.addItem(2770, 20, true)
+		W.addItem(2771, 10, true)
+		local R = S.RECIPES
+		local copper, tin, bronze
+		for _, r in ipairs(R) do
+			if r[1] == 2657 then copper = r elseif r[1] == 3304 then tin = r elseif r[1] == 2659 then bronze = r end
+		end
+		local wc, wt = S:Weigh(copper), S:Weigh(tin)
+		e.expect(wc.gain > 0 and wc.have == 20 and wc.priced, ("Copper: a bar sells for more than its ore (%+d c a smelt, 20 in bags)"):format(wc.gain))
+		e.expect(wt.gain < 0 and wt.have == 10, ("Tin: the ore sells for more than the bar (%+d c a smelt)"):format(wt.gain))
+		e.expect(S.Color(copper, 55) == "green" and S.Color(tin, 55) == "yellow" and S.Color(bronze, 49) == "orange" and S.Color(copper, 60) == "grey",
+			"Colours from the smelts' skill levels")
+		e.expect(S.SkillUps(tin, 55, 10) > 2 and S.SkillUps(copper, 60, 10) == 0, "Skill-ups likely from smelting: some from yellow, none from grey")
+		local inBags = S:List(true)
+		e.expect(#inBags == 2 and inBags[1].recipe == copper, "In your bags: copper first (it pays), tin listed too")
+		local all = S:List(false)
+		local hasBronze, hasSilver = false, false
+		for _, w in ipairs(all) do
+			if w.recipe == bronze then hasBronze = true end
+			if w.recipe[1] == 2658 then hasSilver = true end
+		end
+		e.expect(hasBronze and not hasSilver, "Every smelt within your skill (bronze at 55, not silver at 65)")
+		-- Tooltips.
+		local tc, tt = S:TipLines(2770), S:TipLines(2771)
+		e.expect(tc and tc[1][1]:find("smelt: %+") and tc[1][1]:find("green"), "Copper Ore's tooltip: smelt, and the colour")
+		e.expect(tt and tt[1][1]:find("sell it"), "Tin Ore's tooltip: sell it")
+		local barLines = ""
+		for _, l in ipairs(S:TipLines(2840) or {}) do barLines = barLines .. l[1] .. "\n" end
+		e.expect(barLines:find("Bronze Bar x2"), "A bar used in another smelt gets that smelt's line")
+		GameTooltip:SetOwner(UIParent, "ANCHOR_CURSOR")
+		GameTooltip:SetItemByID(2770)
+		e.wait(0.1)
+		local found = false
+		for i = 1, GameTooltip:NumLines() do
+			local fs = rawget(_G, "GameTooltipTextLeft" .. i)
+			local t = fs and fs:GetText()
+			if t and t:find("Smelt Copper Bar") then found = true end
+		end
+		e.expect(found, "The game tooltip of Copper Ore shows the smelt line")
+		GameTooltip:Hide()
+		ME.db.herbs.smeltTips = false
+		e.expect(S:TipLines(2770) == nil, "Tooltip lines can be turned off")
+		ME.db.herbs.smeltTips = true
+		-- The Mining window opens: the panel opens beside it, colours read from it.
+		local info = {
+			[2657] = { learned = true, relativeDifficulty = 3 },
+			[3304] = { learned = true, relativeDifficulty = 1 },
+			[2659] = { learned = false, relativeDifficulty = 1 },
+		}
+		local prof = { professionID = 186, professionName = "Mining" }
+		rawset(_G, "C_TradeSkillUI", {
+			GetRecipeInfo = function(id) return info[id] end,
+			GetBaseProfessionInfo = function() return prof end,
+		})
+		local pf = CreateFrame("Frame", "ProfessionsFrame", UIParent)
+		pf:SetSize(400, 500)
+		pf:SetPoint("TOPLEFT", 20, -100)
+		pf:Show()
+		W.fire("TRADE_SKILL_SHOW")
+		e.wait(0.2)
+		local win = rawget(_G, "MageEverythingSmelt")
+		e.expect(S:Shown() and win:GetLeft() >= pf:GetRight(), "The panel opens beside the Mining window")
+		e.expect(S.Color(copper, 55) == "grey", "The window's own colour wins (grey there)")
+		local list = S:List(false)
+		local bronzeListed = false
+		for _, w in ipairs(list) do if w.recipe == bronze then bronzeListed = true end end
+		e.expect(not bronzeListed, "A smelt the window says you have not learned is left out")
+		e.expect(ME.root.smeltKnown[ME.charKey][2657], "Known smelts are kept for this character")
+		local text = {}
+		for _, r in ipairs({ win:GetChildren() }) do
+			if r:IsShown() and r.name then text[#text + 1] = (r.head and r.head:IsShown() and r.head:GetText() or "") .. (r.name:GetText() or "") .. " " .. (r.verdict and r.verdict:GetText() or "") end
+		end
+		local joined = table.concat(text, "\n")
+		e.expect(joined:find("In your bags") and joined:find("20 x Copper Ore") and joined:find("smelt") and joined:find("sell as is"), "Rows: what your bags hold, smelt or sell")
+		e.expect((win.foot:GetText() or ""):find("Smelting what pays"), "The footer sums what smelting pays")
+		e.wait(0.5)
+		W.fire("TRADE_SKILL_CLOSE")
+		e.expect(not S:Shown(), "Closing the Mining window closes the panel")
+		-- Another profession's window: no panel.
+		prof = { professionID = 182, professionName = "Herbalism" }
+		info = {}
+		W.fire("TRADE_SKILL_SHOW")
+		e.expect(not S:Shown(), "Another profession's window opens no panel")
+		W.fire("TRADE_SKILL_CLOSE")
+		prof = { professionID = 186, professionName = "Mining" }
+		ME.db.herbs.smeltPanel = false
+		W.fire("TRADE_SKILL_SHOW")
+		e.expect(not S:Shown(), "The panel beside the Mining window can be turned off")
+		ME.db.herbs.smeltPanel = true
+		W.fire("TRADE_SKILL_CLOSE")
+		-- /mage smelt
+		SlashCmdList.MAGEEVERYTHING("smelt")
+		e.expect(S:Shown(), "/mage smelt opens it")
+		e.wait(0.5)
+		pf:Hide()
+		rawset(_G, "C_TradeSkillUI", nil)
+		W.tsmOverride = nil
+	end })

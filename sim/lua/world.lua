@@ -173,10 +173,14 @@ end
 -- Units
 ---------------------------------------------------------------------------
 local guidSeq = 0
+-- The layer of the world you are on: the zone UID in every creature's ID
+-- (Creature-0-<server>-<instance>-<zone UID>-<npc>-<spawn>), as the game
+-- has it. Herbs and veins are game objects.
+W.layer = 10
 function W.addUnit(o)
 	guidSeq = guidSeq + 1
 	local u = {
-		guid = o.guid or ("Creature-0-4455-0-10-%d-%08X"):format(o.npc or 1000 + guidSeq, guidSeq * 7919),
+		guid = o.guid or (((o.kind == "node") and "GameObject-0-4455-0-%d-%d-%08X" or "Creature-0-4455-0-%d-%d-%08X")):format(W.layer, o.npc or 1000 + guidSeq, guidSeq * 7919),
 		name = o.name or "Mob", level = o.level or P.level, hpMax = o.hp or (40 + (o.level or P.level) * 30),
 		manaMax = o.mana or 0, hostile = o.hostile ~= false, reaction = o.reaction or (o.hostile == false and 5 or 2),
 		classification = o.classification or "normal", creature = o.creature or "Humanoid", creatureID = o.creatureID or 7,

@@ -221,7 +221,9 @@ local function seeHerb(id, name)
 			count(map, k, "up")
 			-- Picked or found empty before, up again now: a regrowth seen.
 			local was = math.max(emptyOn(map)[k] or 0, (ME.root.picked and ME.root.picked[map] and ME.root.picked[map][k]) or 0)
-			if was > 0 then
+			-- (Not while a layer change is under way: a herb up on the new
+			-- layer says nothing about how fast the old one's grew back.)
+			if was > 0 and not (ME.Layer and ME.Layer:Switching()) then
 				Live:LearnRegrow(map, time() - was)
 				if ME.root.picked and ME.root.picked[map] then ME.root.picked[map][k] = nil end
 			end
