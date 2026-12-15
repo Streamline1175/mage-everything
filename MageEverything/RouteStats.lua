@@ -268,6 +268,43 @@ function RS:Refresh()
 				pairsLine("Best gold/h", t.bestGph > 0 and money(t.bestGph) or "-", "Best loop", mmss(t.bestLap))
 				if t.walked > 0 then pairsLine("Walked", ("%.1f km"):format(t.walked / 1094), nil, nil) end
 			end
+			-- Picks a loop by hour of the day (FarmHours.lua).
+			local FH = ME.FarmHours
+			local z = FH and FH:Zone(run.map, run.mode or "herb")
+			if z then
+				head("BY HOUR OF DAY (YOUR CLOCK)")
+				local nowS = z.now
+				pairsLine("Best hours", z.best and FH.Span(z.best.from, z.best.to) or "not yet", "Picks/loop", z.best and ("%.1f"):format(z.best.rate) or "-")
+				pairsLine("Now", FH.HourName(z.hour), "Picks/loop", FH.Rate(nowS) and (("%.1f"):format(FH.Rate(nowS)) .. (FH.Reliable(nowS) and "" or "?")) or "-")
+				pairsLine("Usual", z.avg and ("%.1f a loop"):format(z.avg) or "-", "Hours known", ("%d of 24"):format(z.reliable))
+				-- A bar per hour, the best hours in green, this hour marked.
+				local hi = 0
+				for hr = 0, 23 do hi = math.max(hi, FH.Rate(z.hours[hr]) or 0) end
+				local slot, H = (W - 24) / 24, 30
+				y = y - 4
+				for hr = 0, 23 do
+					local s = z.hours[hr]
+					local r = FH.Rate(s) or 0
+					local inBest = z.best and (hr - z.best.from) % 24 < (z.best.to - z.best.from) % 24
+					local c = hr == z.hour and { 1, 0.82, 0.25 } or (inBest and ACCENT or { 0.55, 0.75, 1 })
+					local bh = hi > 0 and math.max(1, r / hi * H) or 1
+					bar(0, 1, 1, 0, 0, 0)
+					local t = frame.bars[nBar]
+					t:ClearAllPoints()
+					t:SetPoint("TOPLEFT", frame.body, "TOPLEFT", (hr + 0.15) * slot, y - (H - bh))
+					t:SetSize(slot * 0.7, bh)
+					t:SetColorTexture(c[1], c[2], c[3], FH.Reliable(s) and 0.85 or 0.3)
+				end
+				y = y - H - 2
+				for _, hr in ipairs({ 0, 6, 12, 18 }) do
+					local l = text(9)
+					l:SetPoint("TOPLEFT", frame.body, "TOPLEFT", hr * slot, y)
+					l:SetWidth(slot * 6 - 2)
+					l:SetTextColor(0.6, 0.6, 0.6)
+					l:SetText(FH.HourShort(hr))
+				end
+				y = y - 13
+			end
 		end
 	end
 	for i = nText + 1, #frame.texts do frame.texts[i]:Hide() end

@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Mage|r Everything
 ## Notes: Personal mage companion for WoW Forever: next-spell HUD, proc alerts, cooldowns, spec-themed XP bar, reminders and portals.
 ## Author: Personal use
-## Version: 1.42.17
+## Version: 1.42.18
 ## Category: Combat
 ## IconTexture: Interface\AddOns\MageEverything\Media\Icon
 ## SavedVariables: MageEverythingDB
@@ -47,6 +47,7 @@ Layer.lua
 Routes.lua
 Overlay.lua
 RouteStats.lua
+FarmHours.lua
 HerbPrices.lua
 Smelt.lua
 Group.lua

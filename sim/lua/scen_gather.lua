@@ -617,6 +617,113 @@ add({ key = "gatherlayer", name = "Herb spots are kept per layer", group = "Gath
 	end })
 
 ---------------------------------------------------------------------------
+add({ key = "gatherhours", name = "Best time of day to farm, from your runs", group = "Gathering",
+	desc = "Each few seconds on a route are filed by the hour of the day: picks a loop per hour, the best two hours, this hour against your usual. A route started at a slow or a good hour says so; Stats (Gathering) and Route stats show a bar per hour; /mage hours lists them.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1424
+		polestar(e, 0.1)
+		seedSpots(1424, 30, { 3818, 3355 }, 61, 0.2, 0.8, 0.2, 0.8)
+		local ME = SIMAPI.ns
+		ME.root.ground, ME.root.farmHours, ME.root.runHistory = nil, nil, nil
+		ME.db.overlay.enabled = false
+		P.mapX, P.mapY = 0.5, 0.5
+	end,
+	script = function(e)
+		local ME, R, FH = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.FarmHours
+		local map = 1424
+		local clock = { hour = 12, wday = 3 }
+		FH.Now = function() return { hour = clock.hour, wday = clock.wday, min = 0 } end
+		e.expect(FH:Zone(map, "herb") == nil, "Nothing kept before any run")
+		FH:Report()
+		e.expect(e.chatHas("Best time to farm: nothing yet"), "/mage hours says there is nothing yet")
+		-- Half an hour of runs at most hours: 6 picks a loop; 7-9 pm 9; 8 am 4.
+		local function farm(h, wday, mins, loops, perLoop)
+			clock.hour, clock.wday = h, wday
+			FH.Add("herb", map, { sec = mins * 60, st = loops * 20, f = loops * perLoop, q = loops * perLoop * 2, g = loops * perLoop * 900, l = loops })
+		end
+		for h = 6, 23 do
+			local r = (h == 19 or h == 20) and 9 or (h == 8 and 4 or 6)
+			farm(h, 3, 30, 3, r)
+			farm(h, 7, 10, 1, r)
+		end
+		farm(2, 3, 5, 0.5, 2) -- a few minutes after midnight: too little to count
+		local z = FH:Zone(map, "herb")
+		e.expect(z.best and z.best.from == 19 and z.best.to == 21 and math.abs(z.best.rate - 9) < 0.01, ("The best two hours: 7-9 pm (%s, %.1f a loop)"):format(z.best and FH.Span(z.best.from, z.best.to) or "-", z.best and z.best.rate or 0))
+		e.expect(z.worst and z.worst.from == 8, "The slowest hour: 8 am")
+		e.expect(z.reliable == 18 and not FH.Reliable(z.hours[2]), ("Hours farmed 15 minutes count (%d); 5 minutes at 2 am does not"):format(z.reliable))
+		e.expect(z.avg > 6 and z.avg < 6.5, ("The usual rate: %.2f a loop"):format(z.avg))
+		e.expect(FH.Span(19, 21) == "7-9 pm" and FH.Span(23, 1) == "11 pm-1 am" and FH.Span(11, 13) == "11 am-1 pm" and FH.HourName(0) == "12 am", "Hours read as on a clock")
+		-- Old numbers fade.
+		clock.hour, clock.wday = 4, 1
+		FH.Add("herb", map, { sec = 5 * 3600, f = 50, l = 10 })
+		FH.Add("herb", map, { sec = 2 * 3600, f = 20, l = 4 })
+		local slot = ME.root.farmHours.herb[map][4]
+		e.expect(math.abs(slot.sec - 3.5 * 3600) < 1 and math.abs(slot.f - 35) < 0.01, "Past 6 hours farmed, a slot is halved (recent runs count most)")
+		ME.root.farmHours.herb[map][4] = nil
+		-- A route started at a slow hour, then at a good one.
+		clock.hour, clock.wday = 8, 3
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
+		R:Start()
+		e.wait(0.2)
+		e.expect(e.chatHas("8 am here has been slow on your runs") and e.chatHas("best time here is 7%-9 pm"), "Started at a slow hour: chat says so and names the best time")
+		R:Stop()
+		clock.hour = 19
+		R:Start()
+		e.wait(0.2)
+		e.expect(e.chatHas("Good time to farm here: 7%-9 pm"), "Started in the best hours: chat says it is a good time")
+		-- Live: what the run gains is filed under the hour now.
+		local f = R.FollowState()
+		local before = { sec = z.hours[19].sec, f = z.hours[19].f }
+		local s19 = ME.root.farmHours.herb[map][(3 - 1) * 24 + 19]
+		local sec0, f0, l0 = s19.sec, s19.f, s19.l
+		f.passed, f.found, f.qty, f.earned = f.passed + 6, f.found + 3, f.qty + 5, f.earned + 4000
+		e.wait(5.5)
+		e.expect(s19.sec - sec0 >= 4 and s19.sec - sec0 <= 7, ("Seconds on the route are filed under 7 pm (+%.1f s)"):format(s19.sec - sec0))
+		e.expect(s19.f - f0 == 3 and s19.l > l0, "Picks and loops gone round are filed too")
+		-- Away from keyboard: no time counted.
+		local sec1 = s19.sec
+		local afk = rawget(_G, "UnitIsAFK")
+		rawset(_G, "UnitIsAFK", function(u) return u == "player" end)
+		e.wait(5.5)
+		e.expect(s19.sec == sec1, "Time away from the keyboard is not farming")
+		rawset(_G, "UnitIsAFK", afk)
+		-- Route stats, More: the hours section.
+		ME.db.routes.statsFull = true
+		ME.RouteStats:Show()
+		e.wait(0.3)
+		local found = false
+		for _, t in ipairs(rawget(_G, "MageEverythingRouteStats").texts or {}) do
+			if t:IsShown() and (t:GetText() or ""):find("BY HOUR OF DAY") then found = true end
+		end
+		e.expect(found, "Route stats show picks a loop by hour of day")
+		R:Stop()
+		ME.RouteStats:Hide()
+		-- /mage hours
+		SlashCmdList.MAGEEVERYTHING("hours")
+		e.expect(e.chatHas("Best: 7%-9 pm, 9.0 a loop") and e.chatHas("By day: Tue"), "/mage hours: the hours, best first, and the days of the week")
+		-- Stats, Gathering: a bar per hour.
+		ME.Stats:Show("gathering")
+		e.wait(0.5)
+		e.expect(ME.Stats:Shown(), "The Stats window's Gathering page shows the hours chart")
+		e.wait(0.5)
+		local function goodLines()
+			local n = 0
+			for _, l in ipairs(UI.chat) do if l.text:find("Good time to farm here") then n = n + 1 end end
+			return n
+		end
+		local n0 = goodLines()
+		ME.db.routes.hourHint = false
+		R:Start()
+		e.wait(0.2)
+		e.expect(goodLines() == n0, "With the hint off, starting says nothing about the hour")
+		R:Stop()
+		ME.db.routes.hourHint = true
+	end })
+
+---------------------------------------------------------------------------
 add({ key = "gatherhistory", name = "Herb route run history", group = "Gathering",
 	desc = "Each run's summary is kept when you stop (zone, minutes, loops, herbs, gold, and the gold an hour expected against what it brought), and the routes details window shows your last runs in the zone. The Herbalism skill is read once a second, not for every stop drawn.",
 	zone = { "Hillsbrad Foothills", "Darrow Hill" },

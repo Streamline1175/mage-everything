@@ -348,6 +348,8 @@ local function define()
 	check(db.routes, "layerChat", "Herb routes: say when the layer changes", "With how many spots in this zone are fresh on the new layer.")
 	check(db.routes, "layerHint", "Herb routes: say when a layer looks picked over",
 		"When nearly all of the last 8 stops on a loop were bare and you can switch layers (LayerSwap installed, or two layers seen lately): at most every 10 minutes.")
+	check(db.routes, "hourHint", "Herb routes: say when it is a good or slow hour to farm",
+		"From your own runs: each hour you follow a route is filed by the hour of the day. When a route starts in your best hours, or an hour that has been slow, chat says so. /mage hours, and Stats, Gathering.")
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn. Drag it to move it, mouse wheel to resize; click to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
@@ -1888,6 +1890,8 @@ local function slash(msg)
 		ME:Print("Timings cleared. /mage perf shows them again after a while.")
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "hours" or msg == "besttime" or msg == "best time" then
+		ME.FarmHours:Report()
 	elseif msg == "layer" or msg == "layers" then
 		ME.Layer:Report()
 	elseif msg == "smelt" or msg == "smelting" then

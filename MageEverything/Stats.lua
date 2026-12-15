@@ -373,7 +373,7 @@ pages.gathering = function()
 			r = GOOD[1], g = GOOD[2], b = GOOD[3], tip = { info and info.name or ("item " .. id), { "Gathered", tostring(c) }, { "Worth now", money(each * c) } } }
 	end
 	table.sort(rows, function(a, b) return a.value > b.value end)
-	for i = #rows, 13, -1 do rows[i] = nil end
+	for i = #rows, 10, -1 do rows[i] = nil end
 	local tiles = {
 		{ "Route runs", tostring(#h), "kept 50", unpack(BLUE) },
 		{ "Gold from runs", money(total), nil, unpack(GOLD) },
@@ -386,13 +386,46 @@ pages.gathering = function()
 	for _, k in ipairs({ "herb", "ore", "both" }) do
 		if #series[k] > 0 then lines[#lines + 1] = { points = series[k], r = colors[k][1], g = colors[k][2], b = colors[k][3], dots = true, label = names[k] } end
 	end
-	Charts.Line(canvas, X0, 154, CW, 120, lines, { title = "Gold an hour, route run by route run", fmt = Charts.ShortMoney, xmin = 1, xmax = math.max(2, #h),
+	Charts.Line(canvas, X0, 154, CW, 84, lines, { title = "Gold an hour, route run by route run", fmt = Charts.ShortMoney, xmin = 1, xmax = math.max(2, #h),
 		empty = "Follow a gathering route (/mage routes) and each run shows here.",
 		tips = function(i, pt) local r = h[pt[1]] or {} return { "Run " .. pt[1], { "Minutes", tostring(r.min or 0) }, { "Picks", tostring(r.herbs or 0) },
 			{ "Gold", money(r.gold) }, { "Gold an hour", money(pt[2]) }, r.est and { "Expected", money(r.est) } or nil } end })
-	if #rows == 0 then canvas:Text(X0, 330, "Nothing gathered yet on this character.", 10) end
-	Charts.HBars(canvas, X0, 324, CW, 15, rows, { title = "What you have gathered (this character)", labelWidth = 170, textWidth = 90 })
+	Stats.HoursChart(X0, 284, CW, 66)
+	if #rows == 0 then canvas:Text(X0, 406, "Nothing gathered yet on this character.", 10) end
+	Charts.HBars(canvas, X0, 400, CW, 15, rows, { title = "What you have gathered (this character)", labelWidth = 170, textWidth = 90 })
 	return tiles
+end
+
+-- Picks a loop by hour of the day (FarmHours.lua), for the zone you farm.
+function Stats.HoursChart(x, y, w, h)
+	local FH = ME.FarmHours
+	local map, kind = FH and FH:Pick()
+	local z = map and FH:Zone(map, kind)
+	local per = FH and FH.Per(kind) or "picks"
+	local data = {}
+	for hr = 0, 23 do
+		local s = z and z.hours[hr]
+		local r = s and FH.Rate(s)
+		local ok = FH and FH.Reliable(s)
+		local inBest = z and z.best and (hr - z.best.from) % 24 < (z.best.to - z.best.from) % 24
+		local c = inBest and GOOD or BLUE
+		data[#data + 1] = { label = FH and FH.HourShort(hr) or tostring(hr), value = r or 0, r = c[1], g = c[2], b = c[3], a = ok and 0.9 or 0.3,
+			tip = s and r and { FH.HourName(hr) .. (inBest and " (your best)" or ""),
+				{ per:gsub("^%l", string.upper) .. " a loop", ("%.1f"):format(r) },
+				{ "Gold an hour", money(math.floor((s.g or 0) / math.max(60, s.sec or 0) * 3600)) },
+				{ "Picks an hour", ("%.0f"):format((s.f or 0) / math.max(60, s.sec or 0) * 3600) },
+				{ "Farmed", ("%d min, %.1f loops"):format((s.sec or 0) / 60 + 0.5, s.l or 0) },
+				not ok and { "Note", "little farmed at this hour yet" } or nil } or nil }
+	end
+	local title = z and ("%s a loop by hour of day: %s%s"):format(per:gsub("^%l", string.upper), FH.ZoneName(map),
+		z.best and (", best " .. FH.Span(z.best.from, z.best.to)) or "") or "Picks a loop by hour of day"
+	if not z then
+		canvas:Text(x, y - 16, title, 11, GOLD[1], GOLD[2], GOLD[3])
+		canvas:Text(x, y + 4, "Follow a herb or ore route and each hour you farm is filed by the hour of the day (your clock).", 10, 0.7, 0.7, 0.7)
+		return
+	end
+	Charts.Bars(canvas, x, y, w, h, data, { title = title, labelEvery = 3, maxBar = 18, fmt = function(v) return v == math.floor(v) and ("%d"):format(v) or ("%.1f"):format(v) end,
+		average = z.avg, averageLabel = z.avg and ("usual %.1f"):format(z.avg) or nil })
 end
 
 ---------------------------------------------------------------------------
