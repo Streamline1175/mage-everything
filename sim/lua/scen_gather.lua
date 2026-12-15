@@ -699,6 +699,9 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 			if t:IsShown() and (t:GetText() or ""):find("BY HOUR OF DAY") then found = true end
 		end
 		e.expect(found, "Route stats show picks a loop by hour of day")
+		e.key("ESCAPE")
+		e.wait(0.2)
+		e.expect(ME.RouteStats:Shown(), "Escape leaves Route stats open (a live panel)")
 		R:Stop()
 		ME.RouteStats:Hide()
 		-- /mage hours

@@ -322,7 +322,7 @@ local function build()
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	ME:MakeMovable(frame, "routestats", "Route stats", "RIGHT", -40, -30)
-	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingRouteStats") end
+	-- A live panel kept up while farming: Escape leaves it (close it with its X, or it stays for the run).
 	frame.w = FX.Window(frame, { title = "Route stats", subtitle = true, icon = "Interface\\Icons\\INV_Misc_Note_05", header = 40, accent = ACCENT })
 	frame.body = CreateFrame("Frame", nil, frame)
 	frame.body:SetPoint("TOPLEFT", 12, -48)

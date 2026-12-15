@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.19"] = {
+		"Route stats: Escape no longer closes it. It is a live panel you keep up while farming; close it with its X (it opens again when a route starts, if set to).",
+	},
 	["1.42.18"] = {
 		"New: the best time of day to farm, from your own runs. Every few seconds you follow a herb or ore route are filed under the hour of the day (your computer's clock) and the day of the week, per zone: minutes, picks, loops gone round and gold. Picks a loop is the measure, so part loops and bigger or smaller loops compare fairly. An hour counts once you have farmed it 15 minutes; time AFK or out of the route's zone is left out, and old numbers fade so the realm as it is now counts most.",
 		"Where it shows: Stats, Gathering (a bar per hour, your best two hours in green, your usual as a line); Route stats, More (best hours, this hour against your usual, and a small chart); /mage hours (the hours best first, and by day of the week); and in chat when a route starts in your best hours or an hour that has been slow here (Options, Gathering: 'Herb routes: say when it is a good or slow hour to farm').",
