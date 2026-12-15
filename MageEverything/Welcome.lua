@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.20"] = {
+		"Herb routes: when your picks drop, chat and the middle of the screen tell you to layer swap. It checks the last 12 stops against your usual here (under half sets it off) and each finished loop against your loops before it this run (30% under sets it off). It no longer waits for the add-on to have seen two layers or found LayerSwap. At most every 10 minutes, and not in the first 2 minutes after a layer change (Options, Gathering: 'Herb routes: tell me to layer swap when picks drop').",
+		"/mage layer now also lists what it reads from nearby creatures (how many, how many the game hides, and the parts of their IDs seen in the last 30 minutes). If the layer is not picked up after a hop, run it before and after hopping and send me both lines.",
+		"Herb routes and Where to farm: Black Lotus is counted at the rate its spots really have one up (about 1 pass in 36, not about 1 in 3 like common herbs: few spawns, long regrowth, camped), so a zone with a few lotus spots no longer shows 500g an hour and hides zones with Dreamfoil and the like. Your own runs past lotus spots refine that rate (after 40 passes). Lotus shows as 'rare' in the herb list.",
+		"Mini herb tracker: goes away once Herbalism is maxed (300, every herb unlocked). Options, Gathering: 'Mini herb tracker: keep it once Herbalism is maxed' brings it back.",
+	},
 	["1.42.19"] = {
 		"Route stats: Escape no longer closes it. It is a live panel you keep up while farming; close it with its X (it opens again when a route starts, if set to).",
 	},

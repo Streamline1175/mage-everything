@@ -904,13 +904,13 @@ A.GetProfessions = function()
 	return a, b, nil, nil, 4
 end
 A.GetProfessionInfo = function(i)
-	if i == 3 and P.skills.herbalism then return "Herbalism", 136246, P.skills.herbalism, 150, 0, 0, 182, 0, 0, 0, "Journeyman Herbalism" end
+	if i == 3 and P.skills.herbalism then return "Herbalism", 136246, P.skills.herbalism, P.skills.herbalismCap or 150, 0, 0, 182, 0, 0, 0, "Journeyman Herbalism" end
 	if i == 5 and P.skills.mining then return "Mining", 136248, P.skills.mining, P.skills.miningCap or 300, 0, 0, 186, 0, 0, 0, "Mining" end
 	if i == 4 then return "Cooking", 133971, 60, 75, 0, 0, 185, 0, 0, 0, "Apprentice Cooking" end
 end
 local function skillLines()
 	local out = {}
-	if P.skills.herbalism then out[#out + 1] = { "Herbalism", P.skills.herbalism, 150 } end
+	if P.skills.herbalism then out[#out + 1] = { "Herbalism", P.skills.herbalism, P.skills.herbalismCap or 150 } end
 	if P.skills.mining then out[#out + 1] = { "Mining", P.skills.mining, P.skills.miningCap or 300 } end
 	out[#out + 1] = { "Cooking", 60, 75 }
 	return out

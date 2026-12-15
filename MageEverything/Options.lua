@@ -269,6 +269,7 @@ local function define()
 
 	tab("Gathering")
 	check(db.herbs, "mini", "Mini herb tracker", "A small bar with the next herb to unlock. Drag it anywhere; click it for the full tracker.")
+	check(db.herbs, "miniMaxed", "Mini herb tracker: keep it once Herbalism is maxed", "Off: the bar goes away once every herb is unlocked and your skill is at its top (300).")
 	slider(db.herbs, "miniScale", "Mini herb tracker scale", nil, 0.6, 2, 0.05, "%.2f")
 	check(db.alerts, "herbs", "Banner when you can gather a new herb", nil)
 	head("Gathering overlay")
@@ -346,8 +347,8 @@ local function define()
 		"Each layer of the world has its own herbs and veins. Spots you picked or found empty are kept for the layer you were on; after a layer change (LayerSwap, a group invite) "
 		.. "the route goes back to them, as they are likely up on the new layer. The layer is read from creatures near you out of combat. /mage layer shows it.")
 	check(db.routes, "layerChat", "Herb routes: say when the layer changes", "With how many spots in this zone are fresh on the new layer.")
-	check(db.routes, "layerHint", "Herb routes: say when a layer looks picked over",
-		"When nearly all of the last 8 stops on a loop were bare and you can switch layers (LayerSwap installed, or two layers seen lately): at most every 10 minutes.")
+	check(db.routes, "layerHint", "Herb routes: tell me to layer swap when picks drop",
+		"When the last 12 stops had under half the herbs or veins usual here, or a loop came in 30% under your loops before it: chat and the middle of the screen say to layer swap. At most every 10 minutes, and not just after a layer change.")
 	check(db.routes, "hourHint", "Herb routes: say when it is a good or slow hour to farm",
 		"From your own runs: each hour you follow a route is filed by the hour of the day. When a route starts in your best hours, or an hour that has been slow, chat says so. /mage hours, and Stats, Gathering.")
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")

@@ -587,11 +587,11 @@ add({ key = "gatherlayer", name = "Herb spots are kept per layer", group = "Gath
 		R:Start()
 		e.expect(R:Following(), "Following a loop")
 		local f = R.FollowState()
-		for _ = 1, 7 do R.noteStop(false) end
-		e.expect(not e.chatHas("looks picked over"), "Seven bare stops: no hint yet")
+		for _ = 1, 11 do R.noteStop(false) end
+		e.expect(not e.chatHas("Picks are dropping"), "Eleven bare stops: no hint yet")
 		R.noteStop(false)
-		e.expect(e.chatHas("looks picked over") and f.hints == 1, "Eight bare stops in a row: the hint to try another layer")
-		for _ = 1, 8 do R.noteStop(false) end
+		e.expect(e.chatHas("Picks are dropping: 0 of the last 12 stops") and e.chatHas("Time to layer swap") and f.hints == 1, "Twelve stops far under the usual: chat says to layer swap")
+		for _ = 1, 12 do R.noteStop(false) end
 		e.expect(f.hints == 1, "The hint is not repeated within 10 minutes")
 		-- A hop resets the tally and counts in the run's stats.
 		W.layer = 22
@@ -600,6 +600,23 @@ add({ key = "gatherlayer", name = "Herb spots are kept per layer", group = "Gath
 		W.target(nil)
 		e.wait(0.1)
 		e.expect(#f.recent == 0 and (f.layers or 0) == 1, "A hop starts the tally again and is counted for the run")
+		-- Just after a hop: no hint, however bare the stops.
+		f.hintAt = nil
+		for _ = 1, 12 do R.noteStop(false) end
+		e.expect(f.hints == 1, "No hint in the first minutes on a new layer")
+		-- A loop well under the loops before it.
+		f.hintAt, f.hoppedAt = nil, nil
+		f.laps = { { picks = 10, passed = 20 }, { picks = 11, passed = 20 } }
+		local lap = { picks = 3, passed = 20 }
+		f.laps[3] = lap
+		R.NoteLap(lap)
+		e.expect(e.chatHas("Last loop: 3 picks, 71%% under your usual") and f.hints == 2, "A loop 70% under your earlier loops: chat says to layer swap")
+		f.hintAt = nil
+		local ok = { picks = 9, passed = 20 }
+		f.laps[3] = ok
+		R.NoteLap(ok)
+		e.expect(f.hints == 2, "A loop near your usual: no hint")
+		f.laps = {}
 		R:Stop()
 		-- Keeping spots per layer turned off: hops change nothing.
 		ME.db.routes.perLayer = false
@@ -724,6 +741,64 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 		e.expect(goodLines() == n0, "With the hint off, starting says nothing about the hour")
 		R:Stop()
 		ME.db.routes.hourHint = true
+	end })
+
+---------------------------------------------------------------------------
+add({ key = "gatherrare", name = "Black Lotus counted at its real rate; the herb tracker goes once maxed", group = "Gathering",
+	desc = "A Black Lotus spot has one up far less often than a common herb's spot, so routes and Where to farm count it at that share (refined by your own runs past its spots) instead of letting a few lotus spots carry a zone. At 300 Herbalism with every herb unlocked the mini tracker goes away (an option keeps it).",
+	zone = { "Winterspring", "Everlook" },
+	player = { level = 60, herbalism = 300 },
+	script = function(e)
+		local ME, R, H = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.Herbs
+		local map = 1452
+		W.zone.mapID = map
+		P.skills.herbalism, P.skills.herbalismCap = 300, 300
+		H.ForgetSkill()
+		W.fire("SKILL_LINES_CHANGED")
+		W.providerDefs.TSM(true)
+		local function price(v) return { dbmarket = v, dbminbuyout = v, dbhistorical = v, dbregionmarketavg = v, dbregionsaleavg = v, dbregionhistorical = v, dbregionsalerate = 0.5, dbregionsoldperday = 40 } end
+		W.tsmOverride = { [13468] = price(400000), [13463] = price(15000) }
+		local list = seedSpots(map, 30, { 13463 }, 17, 0.3, 0.7, 0.3, 0.7)
+		for i = 1, 4 do list[#list + 1] = { x = 0.35 + i * 0.07, y = 0.5, n = 1, ids = { [13468] = 1 } } end
+		ME.root.rareUp = nil
+		local function plan()
+			R:Plan()
+			e.until_(function() local p = R.plan return p and p.z and not p.busy end, 60)
+			return R.plan.z
+		end
+		local z = plan()
+		local lotus, dream = z.byId[13468], z.byId[13463]
+		e.expect(lotus and math.abs(lotus.share - 0.08) < 1e-6 and dream.share == 1, "Black Lotus spots count as up 0.08 as often as a common herb's")
+		local lg, dg = lotus.gph or 0, dream.gph or 0
+		R.RARE[13468] = 1
+		local lgOld = plan().byId[13468].gph or 0
+		R.RARE[13468] = 0.08
+		e.expect(lgOld > dg and lg < dg, ("Four lotus spots no longer outearn thirty Dreamfoil spots (lotus %dg/h, was %dg/h; Dreamfoil %dg/h)"):format(lg / 10000, lgOld / 10000, dg / 10000))
+		e.expect(R.RareText():find("1 pass in 36"), "Where to farm says how Black Lotus is counted: " .. R.RareText())
+		-- Your own runs past lotus spots refine it.
+		R.NoteRare({ probs = { [13468] = 1 } })
+		e.expect(ME.root.rareUp[13468].passes == 1, "A lotus stop passed on a route is counted")
+		R.NoteRarePick(13468)
+		R.NoteRarePick(13463)
+		e.expect(ME.root.rareUp[13468].picks == 1 and ME.root.rareUp[13463] == nil, "A lotus picked at a stop is counted; common herbs are not")
+		ME.root.rareUp[13468] = { passes = 40, picks = 4 }
+		local share, own = R.UpShare(13468, map)
+		e.expect(own and math.abs(share - 0.1 / R:Active(map)) < 1e-6, ("After 40 passes, your own rate is used (%.2f)"):format(share))
+		e.expect(R.RareText():find("from your own runs"), "...and Where to farm says so")
+		ME.root.rareUp = nil
+		-- The mini tracker at 300.
+		H:RefreshMini()
+		local mini = rawget(_G, "MageEverythingHerbMini")
+		e.expect(not mini:IsShown(), "At 300 of 300 with every herb unlocked, the mini herb tracker is gone")
+		ME.db.herbs.miniMaxed = true
+		H:RefreshMini()
+		e.expect(mini:IsShown(), "The option keeps it")
+		ME.db.herbs.miniMaxed = false
+		P.skills.herbalism = 290
+		H.ForgetSkill()
+		H:RefreshMini()
+		e.expect(mini:IsShown(), "Below 300 it shows (Black Lotus still to unlock)")
+		W.tsmOverride = nil
 	end })
 
 ---------------------------------------------------------------------------

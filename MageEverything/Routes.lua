@@ -201,6 +201,7 @@ function Routes:Analyze(map)
 		row.goldPick = row.cash * row.yield + row.extra
 		row.perPick = z.skillUp and row.points or row.goldPick
 		row.canPick = ks ~= nil and ks >= row.req
+		row.share, row.shareOwn = Routes.UpShare(row.id, map)
 	end
 	return z
 end
@@ -212,8 +213,9 @@ local function spotValue(z, spot, set)
 	for id, p in pairs(spot.probs) do
 		local row = z.byId[id]
 		if set[id] and row and row.canPick then
-			ev = ev + p * row.perPick
-			pp = pp + p
+			local share = row.share or 1
+			ev = ev + p * share * row.perPick
+			pp = pp + p * share
 		end
 	end
 	return ev, pp
@@ -962,7 +964,7 @@ function Routes:Breakdown(z, v, set)
 	end
 	local picksLoop, totalH, pointsH = 0, 0, 0
 	for _, h in ipairs(herbs) do
-		h.picksLoop = up * h.stops
+		h.picksLoop = up * h.stops * (h.row.share or 1)
 		h.picksH = h.picksLoop * loopsH
 		h.herbsH = h.picksH * h.row.yield
 		h.copperH = h.picksH * h.row.goldPick
@@ -1488,6 +1490,7 @@ local function finishLap()
 			lap.picks, lap.picks == 1 and "" or "s", ME.Value.Money(lap.gold), #laps > 1 and (" (best %s)"):format(mmss(best)) or ""))
 	end
 	ME:Fire("ROUTE_LAP", lap)
+	Routes.NoteLap(lap)
 end
 local function stepOn()
 	local n = #follow.route
@@ -1505,26 +1508,94 @@ end
 -- counts as having a herb when you picked at it.
 -- (A field, not a local: this file is near Lua's 200-locals limit.)
 function Routes.noteStop(had)
-	local RECENT = 8
+	local RECENT = 12
 	local r = follow.recent or {}
 	follow.recent = r
 	r[#r + 1] = had and true or false
 	while #r > RECENT do table.remove(r, 1) end
-	if had or #r < RECENT or db().layerHint == false or not ME.Layer then return end
-	local C = G("C_AddOns")
-	local loaded = (C and C.IsAddOnLoaded) or G("IsAddOnLoaded")
-	local function addonLoaded(name) return loaded and ME.Bool((ME.Try(loaded, name))) or false end
+	Routes.NoteRare(follow.route[follow.idx])
+	if had or #r < RECENT or db().layerHint == false then return end
 	local found = 0
 	for _, v in ipairs(r) do if v then found = found + 1 end end
+	-- Your usual share of stops with a herb here (from your runs), else
+	-- this run's so far, else the default.
 	local usual = (Routes:Active(follow.map)) * #r
-	if usual < 2 or found > usual * 0.4 then return end
-	if not (ME.Layer:Count() >= 2 or addonLoaded("LayerSwap")) then return end
+	if usual < 2 or found > usual * 0.45 then return end
+	Routes.LayerHint(("Picks are dropping: %d of the last %d stops had a %s (about %d is usual here)."):format(
+		found, #r, follow.mode == "ore" and "vein" or (follow.mode == "both" and "node" or "herb"), usual + 0.5))
+end
+
+-- Tells you to try another layer (chat and the middle of the screen), at
+-- most every 10 minutes and not right after a layer change.
+function Routes.LayerHint(why)
+	if not follow or db().layerHint == false then return end
 	if follow.hintAt and GetTime() - follow.hintAt < 600 then return end
+	if follow.hoppedAt and GetTime() - follow.hoppedAt < 120 then return end
 	follow.hintAt = GetTime()
 	follow.hints = (follow.hints or 0) + 1
-	ME:Print(("This layer looks picked over: %d of the last %d stops had a %s (about %d is usual here). Another layer may have them up (LayerSwap, or a group invite); the spots you picked here are kept for this layer."):format(
-		found, #r, follow.mode == "ore" and "vein" or (follow.mode == "both" and "node" or "herb"), usual + 0.5))
-	ME:Fire("LAYER_HINT", found, #r)
+	follow.recent = {}
+	ME:Print(why .. " |cffffd100Time to layer swap|r (LayerSwap or a group invite): another layer likely has them up. The spots you picked here are kept for this layer.")
+	local E = G("UIErrorsFrame")
+	if E and E.AddMessage then ME.Try(E.AddMessage, E, "Picks dropping: time to layer swap", 1, 0.82, 0.2) end
+	ME:Fire("LAYER_HINT", why)
+end
+
+-- A loop finished: its picks a stop against your earlier loops this run
+-- (or the zone's usual on the first loop).
+function Routes.NoteLap(lap)
+	if not follow or db().layerHint == false or (lap.passed or 0) < 8 then return end
+	local picks, passed = 0, 0
+	for i = 1, #follow.laps - 1 do
+		local l = follow.laps[i]
+		if not l.edited then picks, passed = picks + (l.picks or 0), passed + (l.passed or 0) end
+	end
+	local rate = passed >= 16 and picks / passed or (Routes:Active(follow.map))
+	local usual = rate * lap.passed
+	if usual < 2.5 or lap.picks > usual * 0.7 then return end
+	Routes.LayerHint(("Last loop: %d picks, %d%% under your usual (about %d a loop like it)."):format(lap.picks, (1 - lap.picks / usual) * 100 + 0.5, usual + 0.5))
+end
+
+-- Rare herbs (Black Lotus): a spot of theirs has one up far less often
+-- than a common herb's (few spawns, long regrowth, camped). Their value
+-- is counted at that share of the usual; your own runs past their spots
+-- refine it.
+Routes.RARE = { [13468] = 0.08 }
+function Routes.rareStore()
+	ME.root.rareUp = ME.root.rareUp or {}
+	return ME.root.rareUp
+end
+function Routes.UpShare(id, map)
+	local base = Routes.RARE[id]
+	if not base then return 1 end
+	local t = Routes.rareStore()[id]
+	if t and (t.passes or 0) >= 30 then
+		local share = ((t.picks or 0) / t.passes) / (Routes:Active(map))
+		return math.max(0.01, math.min(1, share)), true
+	end
+	return base, false
+end
+-- A sentence on how rare herbs are counted (Where to farm, the routes window).
+function Routes.RareText()
+	local share, own = Routes.UpShare(13468)
+	local n = 1 / math.max(0.001, share * DEFAULT_ACTIVE)
+	return (" Black Lotus counts as up about 1 pass in %d at its spots (%s), not as often as common herbs."):format(n + 0.5,
+		own and "from your own runs past them" or "few spawns, long regrowth and camped; your runs refine it")
+end
+function Routes.NoteRare(stop)
+	if not (stop and stop.probs) then return end
+	for id, p in pairs(stop.probs) do
+		if Routes.RARE[id] and p > 0 then
+			local t = Routes.rareStore()[id] or { passes = 0, picks = 0 }
+			Routes.rareStore()[id] = t
+			t.passes = t.passes + p
+		end
+	end
+end
+function Routes.NoteRarePick(id)
+	if not Routes.RARE[id] then return end
+	local t = Routes.rareStore()[id] or { passes = 0, picks = 0 }
+	Routes.rareStore()[id] = t
+	t.picks = t.picks + 1
 end
 
 local function advance(passed)
@@ -2576,6 +2647,7 @@ local function onHerb(id, qty)
 			local c, k = calib(), calKey(follow.map, follow.mode)
 			c[k] = c[k] or { passed = 0, found = 0 }
 			c[k].found = c[k].found + 1
+			Routes.NoteRarePick(id)
 		else
 			follow.offRoute = (follow.offRoute or 0) + 1
 		end
@@ -3213,7 +3285,7 @@ function Routes:Refresh()
 				else
 					r.gph:SetText(perHour(row.gph))
 					r.gph:SetTextColor(1, 0.82, 0.25)
-					r.sub:SetText(money(row.perPick) .. " a pick")
+					r.sub:SetText(money(row.perPick) .. " a pick" .. ((row.share or 1) < 1 and ", rare" or ""))
 				end
 				r:Show()
 			else
@@ -3633,7 +3705,7 @@ function Routes:RankZones()
 					if set[h.id] then list[#list + 1] = h
 					elseif not h.canPick and h.cash > 0 and h.spots >= 5 then locked[#locked + 1] = h end
 				end
-				table.sort(list, function(a, b) return a.perPick * a.spots > b.perPick * b.spots end)
+				table.sort(list, function(a, b) return a.perPick * a.spots * (a.share or 1) > b.perPick * b.spots * (b.share or 1) end)
 				row.herbs = {}
 				for i = 1, math.min(3, #list) do row.herbs[i] = list[i].name end
 				table.sort(locked, function(a, b) return a.cash * a.spots > b.cash * b.spots end)
@@ -3877,7 +3949,7 @@ function Routes:RefreshFarm()
 	farmF.foot:SetPoint("TOPLEFT", farmF, "TOPLEFT", 12, y - 6)
 	farmF.foot:SetText(("Each zone's best %s loop is checked against where its mobs stand (QuestieDB) and the elites you have seen: spots near elite camps or mobs 4+ levels above you are left out, and the loop goes around camps. Safe: nothing in reach above level %d. Careful: a little higher. Unchecked: no mob data. Zones starting above level %d are not offered.%s"):format(
 		(db().loopMinutes or 15) > 0 and ("%d-minute"):format(db().loopMinutes) or "whole-zone", (self.farm and self.farm.level or 1) + 2,
-		(self.farm and self.farm.level or 1) + 1, db().enemyZones and "" or " Enemy-side zones are left out (an option)."))
+		(self.farm and self.farm.level or 1) + 1, (db().enemyZones and "" or " Enemy-side zones are left out (an option).") .. Routes.RareText()))
 	local fh = (tonumber(ME.Plain(ME.Try(farmF.foot.GetStringHeight, farmF.foot))) or 24)
 	farmF:SetHeight(-y + 14 + fh)
 end
@@ -4376,7 +4448,7 @@ function Routes:OnLogin()
 	-- starts again and stops passed over as regrowing may be up here.
 	ME:Listen("LAYER_CHANGED", function()
 		if not follow then return end
-		follow.recent, follow.layers = {}, (follow.layers or 0) + 1
+		follow.recent, follow.layers, follow.hoppedAt = {}, (follow.layers or 0) + 1, GetTime()
 		Routes:RefreshHUD()
 	end)
 	-- Live herb detection: the stop you head for found empty, on you go;

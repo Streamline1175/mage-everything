@@ -502,6 +502,12 @@ function Herbs:RefreshMini()
 		return
 	end
 	local nxt = nextNode(skill)
+	-- Maxed out (every herb unlocked and the skill at its top): nothing to
+	-- track, unless you keep it.
+	if not nxt and skill >= (cap or 300) and (cap or 300) >= 300 and not ME.db.herbs.miniMaxed then
+		mini:Hide()
+		return
+	end
 	if nxt then
 		local prev = 0
 		for _, n in ipairs(NODES) do if n[3] < nxt[3] then prev = n[3] end end

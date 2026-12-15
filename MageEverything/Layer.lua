@@ -175,9 +175,24 @@ function Layer:Saw(key, guid)
 	if pending.n >= CONFIRM then switch(key) end
 end
 
+-- What creature IDs have shown (for /mage layer): reads, hidden ones, and
+-- the last 60 IDs' server, instance and zone parts.
+local diag = { reads = 0, hidden = 0, recent = {} }
+Layer.diag = diag
 local function look(unit)
 	if not unit then return end
-	local guid = ME.Plain((ME.Try(UnitGUID, unit)))
+	local raw = ME.Try(UnitGUID, unit)
+	if raw == nil then return end
+	local guid = ME.Plain(raw)
+	diag.reads = diag.reads + 1
+	if guid == nil then diag.hidden = diag.hidden + 1 return end
+	if type(guid) ~= "string" or not guid:find("^Creature%-") then return end
+	local server, inst, zone = guid:match("^Creature%-%d+%-(%d+)%-(%d+)%-(%d+)%-")
+	if server then
+		local r = diag.recent
+		r[#r + 1] = { t = time(), server = server, inst = inst, zone = zone }
+		if #r > 60 then table.remove(r, 1) end
+	end
 	local key = Layer.FromGUID(guid)
 	if key then Layer:Saw(key, guid) end
 end
@@ -190,16 +205,37 @@ function Layer:OnLogin()
 	ME:On("UPDATE_MOUSEOVER_UNIT", function() look("mouseover") end)
 end
 
+-- The parts of the creature IDs seen lately: "4455 (12), 4467 (3)".
+local function partsLine(field)
+	local n, order = {}, {}
+	local cutoff = time() - 1800
+	for _, r in ipairs(diag.recent) do
+		if r.t >= cutoff then
+			local v = r[field]
+			if not n[v] then n[v] = 0 order[#order + 1] = v end
+			n[v] = n[v] + 1
+		end
+	end
+	local out = {}
+	for _, v in ipairs(order) do out[#out + 1] = ("%s (%d)"):format(v, n[v]) end
+	return #out > 0 and table.concat(out, ", ") or "none"
+end
+
 -- /mage layer
 function Layer:Report()
 	local s = store()
 	if not current then
 		ME:Print("Layer: not known yet (it is read from creatures near you out of combat).")
-		return
 	end
+	local function details()
+		ME:Print(("  Creature IDs read this session: %d (%d hidden by the game). In the last 30 minutes, server part: %s; instance: %s; zone part (the layer): %s."):format(
+			diag.reads, diag.hidden, partsLine("server"), partsLine("inst"), partsLine("zone")))
+	end
+	if not current then details() return end
 	local parked = 0
 	for _ in pairs(s.saved) do parked = parked + 1 end
 	ME:Print(("Layer %s (%d of this continent seen in the last %d hours; spots kept for %d other layer%s)%s."):format(
 		Layer.Label(current), self:Count(), SEEN_SECS / 3600, parked, parked == 1 and "" or "s",
 		on() and "" or ". Keeping spots per layer is off (Options, Gathering)"))
+	details()
 end
