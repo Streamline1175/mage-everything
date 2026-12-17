@@ -121,6 +121,22 @@ function Out:KnownAlt(name)
 	local want = squash(name)
 	for _, n in ipairs(self:Alts()) do if squash(n) == want then return n end end
 end
+-- Characters you have logged in on with this add-on, by full name (kept
+-- at each login): only these can have the game's question answered.
+local function seen()
+	ME.root.mailSeen = ME.root.mailSeen or {}
+	return ME.root.mailSeen
+end
+function Out:NoteMe()
+	local full, k = myFull and myFull(), ME.charKey
+	if full then seen()[squash(full)] = true end
+	if k then seen()[squash(k)] = true end
+end
+-- Yours for sure: a character you have played with the add-on, not this one.
+function Out:Own(name)
+	if not name or self:IsMe(name) then return false end
+	return seen()[squash(name)] == true or self:KnownAlt(name) ~= nil
+end
 
 -- Sets who gets the mail ("" for nobody). Says what it understood.
 function Out:SetRecipient(name, quiet)
@@ -334,36 +350,70 @@ local function step()
 		if not ok then r.error = tostring(err) finish("failed") end
 	elseif r.state == "wait" then
 		-- The game's own "someone you don't know" question holds the mail
-		-- until you answer it: wait as long as it is up. It is yours to
-		-- answer; this add-on never clicks it.
-		if Out.AskShown(r.to) then
+		-- until it is answered: wait as long as it is up. Answered for you
+		-- only with 'Accept for my own bank alt' on, only when it names the
+		-- character you saved exactly, and only if that is one of yours.
+		local ask = Out.AskFrame(r.to)
+		if ask then
 			r.asked, r.askGone = true, nil
 			r.deadline = now + 12
-			if not Out.toldAsk then
+			if db().acceptOwn and not r.noAccept then
+				if not Out:Own(r.to) then
+					r.noAccept = true
+					ME:Print(("Mail herbs: not accepting the game's question for you: %s is not a character you have logged in on with this add-on. Accept it yourself, or log in on %s once."):format(r.to, r.to))
+				else
+					local b = ask.button1 or ask.Button1 or (ask.GetName and G((ask:GetName() or "") .. "Button1"))
+					if b and b.IsEnabled and b:IsEnabled() and b:IsShown() then
+						if not r.clickedAt then
+							r.clickedAt = now
+							pcall(b.Click, b)
+						elseif now - r.clickedAt > 4 then
+							-- Still there: the game did not let an add-on press it.
+							r.noAccept = true
+							ME:Print("Mail herbs: the game did not let the add-on press Accept. Press it yourself; the mail waits for you.")
+						end
+					end
+				end
+			elseif not Out.toldAsk then
 				Out.toldAsk = true
-				ME:Print(("Mail herbs: the game asks before mail goes to a character it does not know as a friend or guildmate. Accept it to send, Cancel to stop. To stop the question, add %s to your friends list."):format(r.to))
+				ME:Print(("Mail herbs: the game asks before mail goes to a character it does not know as a friend or guildmate. Accept it to send, Cancel to stop. To have it accepted for you when it names %s, turn on 'Accept for my own bank alt' (right-click Mail herbs)."):format(r.to))
 			end
 		elseif r.asked then
 			r.askGone = r.askGone or now
+			-- Answered: the next mail may be asked about again.
+			r.clickedAt = nil
 			if now - r.askGone > 6 then finish("cancelled") end
 		elseif now > r.deadline then finish("timeout") end
 	end
 end
 
 -- The game's question about the mail on screen (a dialog naming who it is for).
-function Out.AskShown(to)
+-- The name must stand on its own in the text: El-Montero is not
+-- El-Monteros.
+local function names(text, want)
+	local from = 1
+	while true do
+		local a, b = text:find(want, from, true)
+		if not a then return false end
+		local before, after = text:sub(a - 1, a - 1), text:sub(b + 1, b + 1)
+		if not before:find("[%w%-]") and not after:find("[%w%-]") then return true end
+		from = b + 1
+	end
+end
+function Out.AskFrame(to)
 	local want = tostring(to or ""):lower()
-	if want == "" then return false end
+	if want == "" then return nil end
 	for i = 1, tonumber(G("STATICPOPUP_NUMDIALOGS")) or 4 do
 		local f = G("StaticPopup" .. i)
 		if type(f) == "table" and f.IsShown and f:IsShown() then
 			local fs = f.text or f.Text or (f.GetTextFontString and f:GetTextFontString())
 			local t = fs and fs.GetText and ME.Plain(fs:GetText())
-			if type(t) == "string" and t:lower():find(want, 1, true) then return true end
+			if type(t) == "string" and names(t:lower(), want) then return f end
 		end
 	end
-	return false
+	return nil
 end
+function Out.AskShown(to) return Out.AskFrame(to) ~= nil end
 
 -- Sends what Check() allows. manual: from a click (says why not).
 function Out:Send(manual)
@@ -574,6 +624,8 @@ local function buildPanel()
 			function() return db().ore end, function(v) db().ore = v end),
 		toggle(panel, 0, "Cloth", "Every cloth in your bags: linen, wool, silk, mageweave, runecloth, felcloth, mooncloth and their bolts. Bound cloth stays.",
 			function() return db().cloth end, function(v) db().cloth = v end),
+		toggle(panel, 0, "Accept for my own bank alt", "The game asks 'This character might be someone you don't know' before mail goes to someone not on your friends list or in your guild. With this on, the add-on presses Accept for you, but only when the question names the character you saved here exactly and that is a character you have logged in on with this add-on. For anyone else it waits for you.",
+			function() return db().acceptOwn end, function(v) db().acceptOwn = v end),
 		toggle(panel, 0, "By itself when I open a mailbox", "Sends as soon as you open a mailbox, and says so in chat. Hold Shift while opening the mailbox to skip it once. Off: only when you click the button.",
 			function() return db().auto end, function(v) db().auto = v end),
 	}
@@ -704,6 +756,7 @@ end
 
 function Out:OnLogin()
 	self:Migrate()
+	self:NoteMe()
 	ME:On("MAIL_SHOW", function()
 		mailOpen = true
 		ensureButton()

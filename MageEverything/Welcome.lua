@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.26"] = {
+		"New: a reminder when newer TSM prices are probably waiting. TSM's prices come from the TSM desktop app and only load at login or /reload, and nothing in the game can see the app's newer file. So at each login or reload the add-on notes whether TSM's herb and ore prices changed, learns how often new data shows up for you (a guess of every 6 hours until it has seen a few), and once the loaded data is older than that it says once in chat and mid-screen that a /reload would probably bring newer prices. The price tables' top line shows how old the TSM data is. /mage tsm for the details; Options to turn the reminder off. It never reloads by itself.",
+		"New: 'Accept for my own bank alt' in the Mail herbs panel (off by default). The game's 'This character might be someone you don't know' question is then pressed for you, but only when it names the character you saved exactly, only once the game lets Accept be pressed, and only if you have logged in on that character with this add-on (log in on your bank alt once after updating). For anyone else it waits for you. If the game does not let an add-on press it, chat says so and the mail waits for you.",
+	},
 	["1.42.25"] = {
 		"New: Mail herbs can send your cloth too. Turn on 'Cloth' in the Mail herbs panel (right-click the button) or in Options: every cloth and bolt in your bags goes with the herbs, bound cloth stays.",
 		"Mail herbs and the game's 'This character might be someone you don't know' question: that question is the game's own (not TSM, not Postal), asked before mail with items goes to a character that is not on your friends list or in your guild. Mail herbs now waits as long as it is up, sends when you Accept, and stops cleanly (herbs back in your bags) when you Cancel. It never answers the question for you. Add your alt to your friends list and the game stops asking.",
@@ -998,6 +1002,7 @@ local function buildPages()
 		"  /mage hours             the best time of day to farm, from your runs",
 		"  /mage smelt             smelt or sell: ore in your bags against its bars",
 		"  /mage prices            herb and ore price tables (or: /mage prices herbs, /mage prices ore)",
+		"  /mage tsm               how old the TSM prices in game are, and whether a /reload would bring newer ones",
 		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send, /mage mailherbs bags)",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",

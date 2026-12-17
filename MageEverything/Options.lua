@@ -414,6 +414,8 @@ local function define()
 	check(db.mailout, "button", "Mail herbs button at the mailbox", "One click mails every herb in your bags to the character you named, twelve stacks a mail. Right-click it (or /mage mailherbs) to say who gets them. Herb seeds and bound items stay with you.")
 	check(db.mailout, "auto", "Mail herbs by itself when you open a mailbox", "Off by default. Needs the name of who gets them (/mage mailherbs). Says in chat what it sends; hold Shift while opening the mailbox to skip it once.")
 	check(db.mailout, "ore", "Mail ore, bars, stones and gems too", nil)
+	check(db.tsmAge, "remind", "Remind me when newer TSM prices are probably waiting", "TSM's prices come from the TSM desktop app and only load at login or /reload. This learns how often new data shows up for you and, once what is loaded is older than that, says once in chat that a /reload would probably bring newer prices. It never reloads by itself. /mage tsm shows how old the loaded data is.")
+	check(db.mailout, "acceptOwn", "Accept the game's mail question for my own bank alt", "Off by default. The game asks 'This character might be someone you don't know' before mail to someone not on your friends list or in your guild. With this on, Mail herbs presses Accept only when the question names the character you saved, and only if you have logged in on that character with this add-on. Anyone else: it waits for you.")
 	check(db.mailout, "cloth", "Mail cloth too", "Linen, wool, silk, mageweave, runecloth, felcloth, mooncloth and their bolts.")
 	button("Who gets the herbs", "Opens the Mail herbs panel: the character's name, what goes and whether it sends by itself.", function() ME.MailOut:TogglePanel(true) end)
 	head("Looting and bags")
@@ -1904,6 +1906,8 @@ local function slash(msg)
 		ME.Smelt:Toggle()
 	elseif msg == "mailherbs" or msg == "mail herbs" or msg == "mailherbs setup" then
 		ME.MailOut:TogglePanel()
+	elseif msg == "tsm" or msg == "tsm age" then
+		ME.TSMAge:Report()
 	elseif msg == "mailherbs bags" then
 		ME.MailOut:BagReport()
 	elseif msg == "mailherbs send" then

@@ -450,7 +450,14 @@ local function asOfLine(all)
 	end
 	local parts = {}
 	if scanned > 0 then parts[#parts + 1] = ("|cff73ff8cyour auction scan %s|r (%d item%s)"):format(ME.HerbPrices.AgeText(newest), scanned, scanned == 1 and "" or "s") end
-	if tsm > 0 then parts[#parts + 1] = ("TSM as of your last login or reload (%d)"):format(tsm) end
+	if tsm > 0 then
+		local A = ME.TSMAge
+		local age, due
+		if A then age, due = A:Age() end
+		if due then parts[#parts + 1] = ("|cffffd100TSM loaded %s ago, newer probably on your PC: /reload|r (%d)"):format(A.Hours(age), tsm)
+		elseif age then parts[#parts + 1] = ("TSM first seen %s ago, as of your last login or reload (%d)"):format(A.Hours(age), tsm)
+		else parts[#parts + 1] = ("TSM as of your last login or reload (%d)"):format(tsm) end
+	end
 	if auc > 0 then parts[#parts + 1] = ("Auctionator's last scan (%d)"):format(auc) end
 	if #parts == 0 then return "No auction prices yet: scan at the auction house, or install TSM or Auctionator. Vendor prices shown." end
 	return "Prices as of: " .. table.concat(parts, "; ")

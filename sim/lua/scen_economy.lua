@@ -342,6 +342,10 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		pop:SetPoint("TOP", 0, -140)
 		pop.text = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 		pop.text:SetPoint("CENTER")
+		pop.button1 = CreateFrame("Button", "StaticPopup1Button1", pop)
+		pop.button1:SetSize(100, 20)
+		pop.button1:SetPoint("BOTTOM", 0, 8)
+		pop.button1:SetScript("OnClick", function() if M.answer and not M.blockClick then M.clicks = (M.clicks or 0) + 1 M.answer(true) end end)
 		pop:Hide()
 		M.pop = pop
 		local realSend
@@ -349,6 +353,9 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 			if M.ask and not M.answering then
 				pop.text:SetText(("This character might be someone you don't know.\nReally send %s these items?"):format(to))
 				pop:Show()
+				-- Accept is greyed for the first three seconds.
+				pop.button1:Disable()
+				C_Timer.After(3, function() pop.button1:Enable() end)
 				M.answer = function(yes)
 					pop:Hide()
 					M.answer = nil
@@ -577,7 +584,7 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		e.expect(M.pop:IsShown() and O:Busy(), "The game's question is up and the run waits")
 		e.wait(20)
 		e.expect(O:Busy() and #M.sent == sent0 and M.pop:IsShown(), "Still waiting after 20 s: the add-on never answers the question itself")
-		e.expect(e.chatHas("add Bankalt to your friends list"), "Chat says how to stop the question")
+		e.expect(e.chatHas("names Bankalt, turn on .Accept for my own bank alt."), "Chat says how to have it answered for you")
 		M.answer(true)
 		e.wait(2)
 		e.expect(#M.sent == sent0 + 1 and not O:Busy() and herbStacks() == 0, "Accepted: the mail goes")
@@ -589,6 +596,39 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		e.wait(8)
 		e.expect(not O:Busy() and #M.sent == sent0 + 1 and herbStacks() == 2 and next(M.att) == nil, "Cancelled: nothing goes and the herbs come back")
 		e.expect(e.chatHas("question about the mail was cancelled"), "Chat says it stopped because of the cancel")
+		-- 'Accept for my own bank alt': pressed for the saved alt, once enabled.
+		ME().db.mailout.acceptOwn = true
+		M.clicks = 0
+		stock(14)
+		e.wait(0.5)
+		local sent1 = #M.sent
+		O:Send(true)
+		e.wait(2)
+		e.expect(M.pop:IsShown() and M.clicks == 0, "Not pressed while the game still greys Accept")
+		e.wait(12)
+		e.expect(#M.sent == sent1 + 2 and M.clicks == 2 and not O:Busy() and herbStacks() == 0, ("Pressed for each mail to your bank alt: %d mails, %d presses"):format(#M.sent - sent1, M.clicks))
+		-- A name that is not one of your characters: left to you.
+		M.known.strangerx = true
+		O:SetRecipient("Strangerx", true)
+		stock(1)
+		e.wait(0.5)
+		O:Send(true)
+		e.wait(6)
+		e.expect(M.pop:IsShown() and M.clicks == 2 and O:Busy(), "Not pressed for a name you have not played")
+		e.expect(e.chatHas("not accepting the game's question for you: Strangerx"), "Chat says why it was left to you")
+		M.answer(false)
+		e.wait(8)
+		-- The game not letting the add-on press it: says so, and waits.
+		O:SetRecipient("Bankalt", true)
+		M.blockClick = true
+		O:Send(true)
+		e.wait(9)
+		e.expect(M.pop:IsShown() and O:Busy() and e.chatHas("did not let the add%-on press Accept"), "When the press does nothing it says so and waits for you")
+		M.answer(true)
+		e.wait(2)
+		e.expect(not O:Busy() and herbStacks() == 0, "Pressed by hand, the mail goes")
+		M.blockClick = nil
+		ME().db.mailout.acceptOwn = false
 		M.ask = false
 		close()
 		e.wait(0.3)

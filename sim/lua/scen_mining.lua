@@ -584,3 +584,77 @@ add({ key = "marketprices", name = "Herb prices and ore prices: two price tables
 		e.wait(0.3)
 		W.tsmOverride = nil
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "tsmage", name = "TSM prices: reminder when newer data is probably waiting", group = "Gathering",
+	desc = "TSM's prices only load at login or /reload. At each login the add-on notes whether TSM's herb and ore prices changed, learns how often new data shows up, and once the loaded data is older than that says once that a /reload would probably bring newer prices. It never reloads.",
+	zone = { "Hillsbrad Foothills", "Tarren Mill" },
+	player = { level = 44, herbalism = 230 },
+	script = function(e)
+		local ME, A = SIMAPI.ns, SIMAPI.ns.TSMAge
+		local clock = 1800000000
+		A.Now = function() return clock end
+		local function hours(h) clock = clock + h * 3600 end
+		local function chats(pat)
+			local n = 0
+			for _, c in ipairs(UI.chat) do if c.text:find(pat) then n = n + 1 end end
+			return n
+		end
+		local function newData(v)
+			W.tsmOverride = { [2447] = { dbmarket = v, dbhistorical = v, dbregionmarketavg = v } }
+			ME.Value.ForgetPrices()
+		end
+		W.providerDefs.TSM(true)
+		ME.root.tsmAge = nil
+		newData(100)
+		e.expect(A:Check() == true and ME.root.tsmAge.changedAt == clock, "The first login dates the TSM data that is loaded")
+		hours(2)
+		e.expect(A:Check() == false, "A reload with the same prices: nothing new came in")
+		e.expect(not A:Due(), "Two hours old: nothing newer expected yet (guessing every 6 h)")
+		A:Tick()
+		e.expect(chats("TSM prices: the data in game") == 0, "No reminder while it is not due")
+		hours(5)
+		e.expect(A:Due(), "Seven hours old: newer is probably waiting")
+		A:Tick()
+		A:Tick()
+		e.expect(chats("TSM prices: the data in game first showed up 7 h ago") == 1, "Said once in chat, with how old the data is")
+		e.expect(e.chatHas("guessing every 6 h"), "...and that the 6 hours is a guess so far")
+		-- New data at the next two reloads: it learns the gap.
+		newData(120)
+		e.expect(A:Check() == true and not A:Due(), "New prices at a reload: dated afresh")
+		hours(3)
+		newData(130)
+		A:Check()
+		local gap, learned = A:Gap()
+		e.expect(learned and gap == 3 * 3600, ("Learns the usual gap from your own updates (%s)"):format(A.Hours(gap)))
+		hours(4)
+		e.expect(A:Due(), "Older than the learned gap: due again")
+		-- The price tables say so on their top line.
+		SlashCmdList.MAGEEVERYTHING("prices herbs")
+		e.wait(0.5)
+		local sub = rawget(_G, "MageEverythingMarketHerb").meWindow.subtitle:GetText() or ""
+		e.expect(sub:find("TSM loaded 4 h ago, newer probably on your PC: /reload", 1, true), "The herb price table top line says newer TSM data is probably waiting: " .. sub)
+		A:Tick()
+		e.expect(e.chatHas("usually comes about every 3 h for you"), "The reminder says how often new data usually comes")
+		SlashCmdList.MAGEEVERYTHING("tsm")
+		e.expect(e.chatHas("TSM prices in game first showed up 4 h ago") and e.chatHas("/reload to load it"), "/mage tsm tells how old the data is")
+		-- Turned off: quiet.
+		ME.db.tsmAge.remind = false
+		newData(140)
+		A:Check()
+		hours(10)
+		local before = chats("TSM prices: the data in game")
+		A:Tick()
+		e.expect(chats("TSM prices: the data in game") == before, "Turned off in Options: no reminder")
+		ME.db.tsmAge.remind = true
+		-- Without TSM: nothing to date.
+		W.providerDefs.TSM(false)
+		ME.Value.ForgetPrices()
+		e.expect(A.Signature() == nil and A:Age() == nil, "Without TSM there is nothing to date")
+		SlashCmdList.MAGEEVERYTHING("tsm")
+		e.expect(e.chatHas("TSM is not loaded"), "/mage tsm says TSM is not loaded")
+		W.providerDefs.TSM(true)
+		W.tsmOverride = nil
+		ME.Value.ForgetPrices()
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
