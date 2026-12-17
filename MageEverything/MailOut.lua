@@ -1,0 +1,585 @@
+-- MageEverything: mail your herbs to an alt.
+--
+--   * "Mail herbs" below the mailbox window: one click attaches every herb
+--     in your bags and sends them to the character you named, twelve
+--     stacks a mail, one mail after the other.
+--   * By itself when you open a mailbox, if you turn that on (off by
+--     default). Hold Shift while opening the mailbox to skip it once.
+--   * Ore, bars, stones and gems go too if you turn that on.
+--
+-- Nothing is sent without a name you set yourself, and never to the
+-- character you are on. Each slot is read again just before it is
+-- attached, so an item moved or sold meanwhile is simply left out. Bound
+-- items and herb seeds stay with you. A mail that fails stops the run and
+-- puts the attached items back.
+local _, ME = ...
+local Out = ME:NewModule("MailOut")
+local FX = ME.FX
+
+local function G(name) return rawget(_G, name) end
+local function db() return ME.db.mailout end
+
+local mailOpen = false
+local run          -- the sending in progress
+local button, panel
+
+-- Seeds are for your own camp, not for the alt.
+local SEEDS = { [268415] = true, [268416] = true, [268417] = true, [268418] = true }
+
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+local function plural(n, one, many) return n == 1 and one or (many or one .. "s") end
+
+---------------------------------------------------------------------------
+-- Who and what
+---------------------------------------------------------------------------
+function Out:Recipient()
+	local to = trim(db().to)
+	return to ~= "" and to or nil
+end
+
+local function myName()
+	local n = G("UnitName") and ME.Plain((UnitName("player")))
+	return type(n) == "string" and n or nil
+end
+-- The name without a realm, lower case.
+local function bare(name) return (tostring(name or ""):gsub("%-.*$", ""):lower()) end
+function Out:IsMe(name)
+	local me = myName()
+	return me ~= nil and bare(name) == me:lower()
+end
+
+-- Your other characters on this realm that this add-on has seen.
+function Out:Alts()
+	local out = {}
+	local mine, realm = tostring(ME.charKey or ""):match("^(.-)%-(.*)$")
+	for k in pairs(ME.root.chars or {}) do
+		local n, r = tostring(k):match("^(.-)%-(.*)$")
+		if n and n ~= "" and r == realm and n ~= mine then out[#out + 1] = n end
+	end
+	table.sort(out)
+	return out
+end
+function Out:KnownAlt(name)
+	for _, n in ipairs(self:Alts()) do if n:lower() == bare(name) then return n end end
+end
+
+-- Sets who gets the mail ("" for nobody). Says what it understood.
+function Out:SetRecipient(name, quiet)
+	name = trim(name)
+	local known = self:KnownAlt(name)
+	if known then name = known end
+	local changed = name ~= trim(db().to)
+	db().to = name
+	if changed and not quiet then
+		if name == "" then ME:Print("Mail herbs: nobody set, nothing will be sent.")
+		elseif self:IsMe(name) then ME:Print(("Mail herbs: %s is this character. Nothing is sent from here; on your other characters it goes to %s."):format(name, name))
+		elseif known then ME:Print(("Mail herbs: they go to %s (your character)."):format(name))
+		else ME:Print(("Mail herbs: they go to |cffffd100%s|r. This add-on has not seen a character of yours by that name on this realm, so check the spelling: mail to a wrong name cannot be taken back."):format(name)) end
+	end
+	self:Refresh()
+	return name
+end
+
+-- Item IDs that go: id -> "herb" or "ore".
+local function wanted()
+	local set = {}
+	if db().herbs ~= false then
+		for _, id in ipairs(ME.Herbs.ItemIDs()) do if not SEEDS[id] then set[id] = "herb" end end
+	end
+	if db().ore then
+		for _, id in ipairs(ME.Mining.ItemIDs()) do set[id] = set[id] or "ore" end
+		for _, r in ipairs(ME.Smelt and ME.Smelt.RECIPES or {}) do set[r[3]] = set[r[3]] or "ore" end
+	end
+	return set
+end
+
+local function maxAttach() return math.max(1, math.min(tonumber(G("ATTACHMENTS_MAX_SEND")) or 12, 16)) end
+
+-- One bag slot, if it holds something that goes: id, count, link.
+local function slotItem(set, bag, slot)
+	local C = G("C_Container")
+	local item = ME.Try(C.GetContainerItemInfo, bag, slot)
+	if type(item) ~= "table" then return nil end
+	local id = ME.Plain(item.itemID)
+	if not (id and set[id]) or ME.Bool(item.isLocked) or ME.Bool(item.isBound) then return nil end
+	return id, tonumber(ME.Plain(item.stackCount)) or 1, ME.Plain(item.hyperlink)
+end
+
+-- What would go: { { bag, slot, id, count, link } }, and the sums
+-- { stacks, count, mails, postage (copper, 30c a stack), herbs, ore }.
+function Out:List()
+	local C = G("C_Container")
+	local list, sum = {}, { stacks = 0, count = 0, mails = 0, postage = 0, herbs = 0, ore = 0 }
+	if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return list, sum end
+	local set = wanted()
+	for bag = 0, tonumber(G("NUM_BAG_SLOTS")) or 4 do
+		for slot = 1, tonumber(ME.Plain((ME.Try(C.GetContainerNumSlots, bag)))) or 0 do
+			local id, count, link = slotItem(set, bag, slot)
+			if id then
+				list[#list + 1] = { bag = bag, slot = slot, id = id, count = count, link = link }
+				sum.stacks, sum.count = sum.stacks + 1, sum.count + count
+				if set[id] == "herb" then sum.herbs = sum.herbs + 1 else sum.ore = sum.ore + 1 end
+			end
+		end
+	end
+	sum.mails = math.ceil(sum.stacks / maxAttach())
+	sum.postage = sum.stacks * 30
+	return list, sum
+end
+
+-- "herbs", "ore" or "herbs and ore": what is switched on.
+function Out:What()
+	local h, o = db().herbs ~= false, db().ore and true or false
+	return (h and o) and "herbs and ore" or (o and "ore") or "herbs"
+end
+
+-- Something already attached on the Send Mail tab (a mail you are writing).
+local function attached()
+	local get = G("GetSendMailItem")
+	if not get then return 0 end
+	local n = 0
+	for i = 1, maxAttach() do if ME.Plain((ME.Try(get, i))) then n = n + 1 end end
+	return n
+end
+
+-- Why nothing can be sent right now (nil: it can), and the list if it can.
+function Out:Check()
+	if not mailOpen then return "Open a mailbox first." end
+	if not (G("SendMail") and G("ClickSendMailItemButton") and G("GetSendMailItem") and G("C_Container") and C_Container.PickupContainerItem) then
+		return "This game client gives add-ons no way to send mail."
+	end
+	local to = self:Recipient()
+	if not to then return "Say who gets them first (right-click the button, or /mage mailherbs Name)." end
+	if self:IsMe(to) then return ("%s is this character."):format(to) end
+	if run then return "Already sending." end
+	local list, sum = self:List()
+	if #list == 0 then return ("No %s in your bags to send."):format(self:What()) end
+	if attached() > 0 then return "The Send Mail tab already has items attached. Send or clear that mail first." end
+	if G("GetCursorInfo") and ME.Plain((ME.Try(GetCursorInfo))) then return "Put down what is on your cursor first." end
+	local money = G("GetMoney") and tonumber(ME.Plain((ME.Try(GetMoney))))
+	if money and money < math.min(sum.stacks, maxAttach()) * 30 then return "Not enough money for the postage." end
+	return nil, list, sum
+end
+
+---------------------------------------------------------------------------
+-- Sending
+---------------------------------------------------------------------------
+local function clearAttached()
+	if G("ClearSendMail") then pcall(ClearSendMail) end
+	if G("ClearCursor") then pcall(ClearCursor) end
+end
+
+local function finish(why)
+	local r = run
+	if not r then return end
+	if r.ticker then r.ticker:Cancel() end
+	run = nil
+	if why and why ~= "done" and r.state ~= "fill" then clearAttached() end
+	local text
+	if r.stacks > 0 then
+		text = ("Mailed %d %s (%d %s) to %s in %d %s, postage %s."):format(r.stacks, plural(r.stacks, "stack"), r.count, plural(r.count, "item"),
+			r.to, r.mails, plural(r.mails, "mail"), ME.Value.Money(r.cost))
+	else
+		text = ("Nothing was mailed to %s."):format(r.to)
+	end
+	if why == "failed" then text = text .. (" Stopped: the game refused the mail%s. Is the name right, and a character of your faction on this realm?"):format(r.error and (" (" .. r.error .. ")") or "")
+	elseif why == "timeout" then text = text .. " Stopped: the game did not answer."
+	elseif why == "money" then text = text .. " Stopped: not enough money for the postage."
+	elseif why == "closed" then text = text .. " Stopped: the mailbox closed."
+	elseif why == "attach" then text = text .. " Stopped: the items could not be attached." end
+	if (r.skipped or 0) > 0 and why ~= "attach" then text = text .. (" %d %s left in your bags (moved or in use)."):format(r.skipped, plural(r.skipped, "stack")) end
+	ME:Print(text)
+	ME:Fire("MAILOUT_DONE", r.stacks, r.count, r.to, why)
+	Out:Refresh()
+end
+
+-- Attaches the next stacks, up to a mail's worth. Returns how many.
+local function fill(r)
+	local C, set, n = G("C_Container"), wanted(), 0
+	r.batch = { stacks = 0, count = 0 }
+	while n < maxAttach() and #r.queue > 0 do
+		local q = table.remove(r.queue, 1)
+		-- Still the same thing in that slot?
+		local id, count = slotItem(set, q.bag, q.slot)
+		local ok = id == q.id
+		if ok then
+			if G("ClearCursor") then pcall(ClearCursor) end
+			ok = pcall(C.PickupContainerItem, q.bag, q.slot) and pcall(ClickSendMailItemButton, n + 1)
+			ok = ok and ME.Plain((ME.Try(GetSendMailItem, n + 1))) ~= nil
+			-- Not taken: back into the bag it goes.
+			if not ok and G("ClearCursor") then pcall(ClearCursor) end
+		end
+		if ok then
+			n = n + 1
+			r.batch.stacks, r.batch.count = r.batch.stacks + 1, r.batch.count + count
+		else
+			r.skipped = (r.skipped or 0) + 1
+		end
+	end
+	return n
+end
+
+local function step()
+	local r = run
+	if not r then return end
+	if not mailOpen then finish("closed") return end
+	local now = GetTime()
+	if r.at and now < r.at then return end
+	if r.state == "fill" then
+		if #r.queue == 0 then finish("done") return end
+		if fill(r) == 0 then finish(r.stacks > 0 and "done" or "attach") return end
+		r.state, r.at = "ready", now + 0.3
+	elseif r.state == "ready" then
+		local price = G("GetSendMailPrice") and tonumber(ME.Plain((ME.Try(GetSendMailPrice)))) or r.batch.stacks * 30
+		local money = G("GetMoney") and tonumber(ME.Plain((ME.Try(GetMoney))))
+		if money and money < price then finish("money") return end
+		r.batch.cost = price
+		-- Only the items: no gold, no cash on delivery.
+		if G("SetSendMailMoney") then pcall(SetSendMailMoney, 0) end
+		if G("SetSendMailCOD") then pcall(SetSendMailCOD, 0) end
+		r.state, r.at, r.deadline = "wait", nil, now + 12
+		local ok, err = pcall(SendMail, r.to, r.subject, "")
+		if not ok then r.error = tostring(err) finish("failed") end
+	elseif r.state == "wait" then
+		if now > r.deadline then finish("timeout") end
+	end
+end
+
+-- Sends what Check() allows. manual: from a click (says why not).
+function Out:Send(manual)
+	local why, list = self:Check()
+	if why then
+		if manual then ME:Print("Mail herbs: " .. why) end
+		return false, why
+	end
+	local what = self:What()
+	run = { to = self:Recipient(), queue = list, state = "fill", stacks = 0, count = 0, mails = 0, cost = 0, manual = manual,
+		subject = what:sub(1, 1):upper() .. what:sub(2) }
+	self:Refresh()
+	step()
+	if run then run.ticker = ME.NewTicker(0.2, function() ME.Call("Mail herbs", step) end) end
+	return true
+end
+
+function Out:Busy() return run ~= nil end
+
+---------------------------------------------------------------------------
+-- The button below the mailbox
+---------------------------------------------------------------------------
+local function rectOf(f)
+	if type(f) ~= "table" or not f.GetLeft or not (f.IsShown and f:IsShown()) then return nil end
+	local l, b, w, h = ME.Plain(f:GetLeft()), ME.Plain(f:GetBottom()), ME.Plain(f:GetWidth()), ME.Plain(f:GetHeight())
+	if not (l and b and w and h) then return nil end
+	return l, b, l + w, b + h
+end
+local function touches(a, b)
+	local al, ab, ar, at = rectOf(a)
+	local bl, bb, br, bt = rectOf(b)
+	if not (al and bl) then return false end
+	return al < br + 4 and bl < ar + 4 and ab < bt + 2 and bb < at + 2
+end
+
+local AVOID = { "MageEverythingOpenMail", "PostalOpenAllButton", "Postal_OpenAllMenuButton", "OpenAllMail", "MailFrameTab2", "MailFrameTab1" }
+local W_BUTTON = 150
+
+local function ensureButton()
+	if button then return button end
+	local parent = G("MailFrame")
+	button = ME.QoL.WindowButton("MageEverythingMailHerbs", parent, "Mail herbs", W_BUTTON, AVOID)
+	if not button then return nil end
+	-- Beside the other buttons below the mailbox while there is room, else
+	-- a row further down.
+	function button:Place()
+		local function try(y)
+			local x = -6
+			for _ = 1, 5 do
+				self:ClearAllPoints()
+				self:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", x, y)
+				local hit
+				for _, other in ipairs(AVOID) do
+					local f = G(other)
+					if f and f ~= self and touches(self, f) then hit = f break end
+				end
+				if not hit then
+					local l, pl = ME.Plain(self:GetLeft()), ME.Plain(parent:GetLeft())
+					return not (l and pl) or l >= pl
+				end
+				x = x - (ME.Plain(hit:GetWidth()) or 0) - 6
+			end
+			return false
+		end
+		if try(-3) or try(-31) or try(-59) then return end
+		self:ClearAllPoints()
+		self:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", -6, -59)
+	end
+	local b = button.button
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:SetScript("OnClick", function(_, mouse)
+		if mouse == "RightButton" or not Out:Recipient() then Out:TogglePanel(true) return end
+		Out:Send(true)
+	end)
+	b:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Mail herbs")
+		local to = Out:Recipient()
+		local _, sum = Out:List()
+		if not to then
+			GameTooltip:AddLine("Click to say which character gets them.", 1, 1, 1, true)
+		else
+			GameTooltip:AddLine(("Sends the %s in your bags to %s, twelve stacks a mail."):format(Out:What(), to), 1, 1, 1, true)
+			if sum.stacks > 0 then
+				GameTooltip:AddDoubleLine(("%d %s, %d %s"):format(sum.stacks, plural(sum.stacks, "stack"), sum.mails, plural(sum.mails, "mail")),
+					"postage " .. ME.Value.Money(sum.postage), 0.8, 0.8, 0.8, 1, 0.82, 0)
+			end
+			local why = Out:Check()
+			if why and not run then GameTooltip:AddLine(why, 1, 0.5, 0.4, true) end
+		end
+		GameTooltip:AddLine(db().auto and "Sends by itself when you open a mailbox (hold Shift to skip)." or "Right-click: who gets them, and sending by itself.", 0.6, 0.6, 0.6, true)
+		if db().auto then GameTooltip:AddLine("Right-click: settings.", 0.6, 0.6, 0.6, true) end
+		GameTooltip:Show()
+	end)
+	b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	button:Hide()
+	return button
+end
+
+function Out:UpdateButton()
+	if not button then return end
+	local show = mailOpen and db().button ~= false
+	button:SetShown(show)
+	if not show then return end
+	local _, sum = self:List()
+	local to = self:Recipient()
+	button.button:SetText(run and "Mailing..." or (not to and "Mail herbs: set up") or (sum.stacks > 0 and ("Mail herbs (%d)"):format(sum.stacks) or "Mail herbs"))
+	button.button:SetEnabled(not run and (not to or (sum.stacks > 0 and not self:IsMe(to))))
+	button:Place()
+end
+
+---------------------------------------------------------------------------
+-- The settings panel
+---------------------------------------------------------------------------
+local PW = 320
+
+local function toggle(parent, y, label, tip, get, set)
+	local b = FX.Button(parent, "", PW - 24, 22)
+	b:SetPoint("TOPLEFT", 12, y)
+	b.text:SetJustifyH("LEFT")
+	function b:Sync()
+		local on = get() and true or false
+		self:SetText(("%s: %s"):format(label, on and "|cff40ff40on|r" or "off"))
+		self:SetSelected(on)
+	end
+	b:SetScript("OnClick", function(self) set(not get()) Out:Refresh() end)
+	b:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(label)
+		GameTooltip:AddLine(tip, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	return b
+end
+
+local function buildPanel()
+	panel = CreateFrame("Frame", "MageEverythingMailOut", UIParent)
+	panel:SetSize(PW, 300)
+	panel:SetFrameStrata("HIGH")
+	ME:MakeMovable(panel, "mailout", "Mail herbs", "CENTER", 280, 60)
+	if UISpecialFrames then table.insert(UISpecialFrames, "MageEverythingMailOut") end
+	panel.w = FX.Window(panel, { title = "Mail herbs to an alt", subtitle = true, icon = "Interface\\Icons\\INV_Letter_15", header = 40, accent = { 0.45, 0.8, 0.45 } })
+	panel:EnableMouse(true)
+
+	local lbl = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	FX.Font(lbl, 11)
+	lbl:SetPoint("TOPLEFT", 12, -54)
+	lbl:SetText("Send to")
+	local eb = CreateFrame("EditBox", "MageEverythingMailOutName", panel)
+	eb:SetSize(PW - 24 - 60, 20)
+	eb:SetPoint("TOPLEFT", 72, -50)
+	eb:SetAutoFocus(false)
+	eb:SetFontObject("GameFontHighlightSmall")
+	eb:SetTextInsets(6, 6, 0, 0)
+	eb:SetMaxLetters(40)
+	local bg = eb:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(1, 1, 1, 0.05)
+	FX.Border(eb, 1, 1, 1, 1, 0.12)
+	local function commit(self)
+		self:ClearFocus()
+		if trim(self:GetText()) ~= trim(db().to) then Out:SetRecipient(self:GetText()) end
+	end
+	eb:SetScript("OnEnterPressed", commit)
+	eb:SetScript("OnEditFocusLost", commit)
+	eb:SetScript("OnEscapePressed", function(self) self:SetText(trim(db().to)) self:ClearFocus() end)
+	panel.name = eb
+
+	-- Your characters, one click each.
+	panel.altsLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	FX.Font(panel.altsLabel, 10)
+	panel.altsLabel:SetPoint("TOPLEFT", 12, -78)
+	panel.altsLabel:SetPoint("RIGHT", -12, 0)
+	panel.altsLabel:SetJustifyH("LEFT")
+	panel.altsLabel:SetTextColor(unpack(FX.UI.dim))
+	panel.alts = {}
+
+	panel.toggles = {
+		toggle(panel, 0, "Herbs", "Every herb in your bags, and the scarce finds that come with them. Herb seeds and bound items stay with you.",
+			function() return db().herbs ~= false end, function(v) db().herbs = v end),
+		toggle(panel, 0, "Ore, bars, stones and gems", "What mining and smelting bring goes too.",
+			function() return db().ore end, function(v) db().ore = v end),
+		toggle(panel, 0, "By itself when I open a mailbox", "Sends as soon as you open a mailbox, and says so in chat. Hold Shift while opening the mailbox to skip it once. Off: only when you click the button.",
+			function() return db().auto end, function(v) db().auto = v end),
+	}
+
+	panel.sum = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	FX.Font(panel.sum, 11)
+	panel.sum:SetPoint("RIGHT", -12, 0)
+	panel.sum:SetJustifyH("LEFT")
+	panel.sum:SetWordWrap(true)
+
+	panel.send = FX.Button(panel, "Send now", 120, 24, { accent = { 0.45, 0.8, 0.45 } })
+	panel.send:SetScript("OnClick", function()
+		if panel.name:HasFocus() then panel.name:ClearFocus() end
+		Out:Send(true)
+	end)
+	panel:SetScript("OnShow", function() Out:Refresh() end)
+	panel:Hide()
+end
+
+local function altButton(i)
+	local b = panel.alts[i]
+	if b then return b end
+	b = FX.Button(panel, "", 70, 20)
+	b:SetScript("OnClick", function(self) Out:SetRecipient(self.who) end)
+	panel.alts[i] = b
+	return b
+end
+
+function Out:DrawPanel()
+	if not (panel and panel:IsShown()) then return end
+	local to = self:Recipient()
+	if not panel.name:HasFocus() then panel.name:SetText(to or "") end
+	panel.w.subtitle:SetText(to and (self:IsMe(to) and (to .. " is this character: nothing is sent from here") or ("They go to " .. to)) or "Nobody set yet")
+	-- Your characters: a row or two of names.
+	local alts, y = self:Alts(), -78
+	panel.altsLabel:SetText(#alts > 0 and "Your characters here:" or "Type the name of the character who gets them, then Enter.")
+	y = y - 16
+	local x, shown = 12, 0
+	for i = 1, math.min(#alts, 8) do
+		local b = altButton(i)
+		local w = math.max(56, math.min(96, #alts[i] * 7 + 16))
+		if x + w > PW - 12 then x, y = 12, y - 24 end
+		b.who = alts[i]
+		b:SetSize(w, 20)
+		b:SetText(alts[i])
+		b:SetSelected(to ~= nil and bare(to) == alts[i]:lower())
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", x, y)
+		b:Show()
+		x, shown = x + w + 6, shown + 1
+	end
+	for i = shown + 1, #panel.alts do panel.alts[i]:Hide() end
+	if shown > 0 then y = y - 30 else y = y - 6 end
+	for _, t in ipairs(panel.toggles) do
+		t:ClearAllPoints()
+		t:SetPoint("TOPLEFT", 12, y)
+		t:Sync()
+		y = y - 26
+	end
+	y = y - 6
+	local _, sum = self:List()
+	local why = self:Check()
+	local text
+	if run then text = "Sending..."
+	elseif sum.stacks > 0 then
+		text = ("In your bags: %d %s (%d %s). That is %d %s, postage %s."):format(sum.stacks, plural(sum.stacks, "stack"), sum.count, plural(sum.count, "item"),
+			sum.mails, plural(sum.mails, "mail"), ME.Value.Money(sum.postage))
+		if why and why ~= "Open a mailbox first." then text = text .. "\n|cffff8866" .. why .. "|r"
+		elseif why then text = text .. "\nOpen a mailbox to send them." end
+	else
+		text = ("No %s in your bags right now."):format(self:What())
+	end
+	panel.sum:ClearAllPoints()
+	panel.sum:SetPoint("TOPLEFT", 12, y)
+	panel.sum:SetPoint("RIGHT", -12, 0)
+	panel.sum:SetText(text)
+	y = y - math.max(14, ME.Plain(panel.sum:GetStringHeight()) or 14) - 10
+	panel.send:ClearAllPoints()
+	panel.send:SetPoint("TOPLEFT", 12, y)
+	panel.send:SetEnabled(why == nil and not run)
+	panel:SetHeight(-y + 24 + 12)
+end
+
+function Out:TogglePanel(show)
+	if not panel then buildPanel() end
+	if show == nil then show = not panel:IsShown() end
+	panel:SetShown(show)
+	if show then FX.Front(panel) self:DrawPanel() end
+end
+function Out:PanelShown() return panel ~= nil and panel:IsShown() end
+
+function Out:Refresh()
+	self:UpdateButton()
+	self:DrawPanel()
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+-- By itself, a moment after the mailbox opens.
+local function autoSend()
+	if not (mailOpen and db().auto) or run then return end
+	local to = Out:Recipient()
+	if not to or Out:IsMe(to) then return end
+	local why, _, sum = Out:Check()
+	if why then
+		-- Quiet when there is simply nothing to send.
+		if not why:find("^No ") then ME:Print("Mail herbs: not sent by itself. " .. why) end
+		return
+	end
+	ME:Print(("Mailing %d %s of %s to %s (hold Shift while opening the mailbox to skip this)."):format(sum.stacks, plural(sum.stacks, "stack"), Out:What(), to))
+	Out:Send(false)
+end
+
+function Out:OnLogin()
+	ME:On("MAIL_SHOW", function()
+		mailOpen = true
+		ensureButton()
+		Out:Refresh()
+		ME.After(0.15, function() ME.Call("Mail herbs button", function() Out:Refresh() end) end)
+		local shift = G("IsShiftKeyDown") and ME.Bool(IsShiftKeyDown())
+		if db().auto and not shift then
+			ME.After(0.8, function() ME.Call("Mail herbs by itself", autoSend) end)
+		end
+	end)
+	ME:On("MAIL_CLOSED", function()
+		mailOpen = false
+		if run then finish("closed") end
+		if button then
+			if GameTooltip.IsOwned and GameTooltip:IsOwned(button.button) then GameTooltip:Hide() end
+			button:Hide()
+		end
+		Out:DrawPanel()
+	end)
+	ME:On("MAIL_SEND_SUCCESS", function()
+		local r = run
+		if not (r and r.state == "wait") then return end
+		r.stacks, r.count = r.stacks + r.batch.stacks, r.count + r.batch.count
+		r.mails, r.cost = r.mails + 1, r.cost + (r.batch.cost or 0)
+		-- The bags catch up, then the next mail.
+		r.state, r.at = "fill", GetTime() + 0.5
+	end)
+	ME:On("MAIL_FAILED", function()
+		if run and run.state == "wait" then finish("failed") end
+	end)
+	ME:On("UI_ERROR_MESSAGE", function(_, msg)
+		msg = ME.Plain(msg)
+		if run and run.state == "wait" and type(msg) == "string" then run.error = msg end
+	end)
+	local pending
+	ME:On("BAG_UPDATE_DELAYED", function()
+		if not (mailOpen or (panel and panel:IsShown())) or pending then return end
+		pending = true
+		ME.After(0.3, function() pending = nil ME.Call("Mail herbs refresh", function() Out:Refresh() end) end)
+	end)
+end

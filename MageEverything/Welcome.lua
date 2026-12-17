@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.22"] = {
+		"New: Mail herbs. A 'Mail herbs' button below the mailbox sends every herb in your bags to the character you name, twelve stacks a mail, one mail after the other, and says in chat what went and the postage. Right-click the button (or /mage mailherbs) for the panel: who gets them (your own characters are listed, or type a name), whether ore, bars, stones and gems go too, and 'By itself when I open a mailbox'.",
+		"Sending by itself is off until you turn it on. Then it sends a moment after the mailbox opens and says so first; hold Shift while opening the mailbox to skip it once. Nothing is ever sent without a name you set, or to the character you are on. Herb seeds and bound items stay with you, and a mail the game refuses (a wrong name) stops the run and puts the items back. A name this add-on has not seen among your characters gets a 'check the spelling' note, because mail to a wrong name cannot be taken back.",
+	},
 	["1.42.21"] = {
 		"New: Herb prices and Ore prices, two price tables. /mage prices opens both (or /mage prices herbs, /mage prices ore; also in the minimap menu, and 'Price tables' on the scan panel at the auction house). Herbs lists every herb and the scarce finds; Ore lists ore, bars, stones and gems. Columns: price each, against its usual price (green: dearer than usual, a good day to sell; red: cheaper), sold a day, how many were on the auction house, a full stack, how many you carry, and what the price is as of.",
 		"Where the prices come from: your own auction scan while it is fresh (live: open the auction house and press Scan now), else TSM (as of your last login or reload), else Auctionator, else the vendor's. The window's top line says which, and how old. Click a column to sort, mouse wheel to scroll, 'Showing' switches to only what you can gather, and a row's tooltip lists every source, what you get after the auction cut and what a pick brings. Three tiles sum up: top price, biggest riser, and what your bags would sell for.",
@@ -982,6 +986,7 @@ local function buildPages()
 		"  /mage hours             the best time of day to farm, from your runs",
 		"  /mage smelt             smelt or sell: ore in your bags against its bars",
 		"  /mage prices            herb and ore price tables (or: /mage prices herbs, /mage prices ore)",
+		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send)",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

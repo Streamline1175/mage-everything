@@ -294,6 +294,208 @@ add({ key = "econmail", name = "Mailbox: Open all (with Postal there)", group = 
 		e.expect(not e.shown("MageEverythingOpenMail"), "Button gone with the mailbox")
 	end })
 
+add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town",
+	desc = "A Mail herbs button below the mailbox sends every herb in your bags to the character you named, twelve stacks a mail. Nothing goes without a name or to yourself; seeds and bound items stay; a refused mail puts the items back; it can send by itself when the mailbox opens (off by default, Shift skips).",
+	zone = TARREN,
+	setup = function(e)
+		extraItems()
+		local function herb(id, name, extra)
+			local it = { id = id, name = name, q = 1, sell = 25, buy = 100, ilvl = 20, req = 0, stack = 20, inv = 0, icon = 134215, class = 7, sub = 9 }
+			for k, v in pairs(extra or {}) do it[k] = v end
+			W.items[id] = it
+		end
+		herb(2447, "Peacebloom") herb(3818, "Fadeleaf") herb(13463, "Dreamfoil") herb(2770, "Copper Ore", { sub = 7 })
+		herb(268415, "Commonplace Herb Seeds") herb(19726, "Bloodvine", { class = 12 }) -- bound in the sim
+		local mf = CreateFrame("Frame", "MailFrame", UIParent)
+		mf:SetSize(340, 420)
+		mf:SetPoint("TOPLEFT", 60, -120)
+		mf:Hide()
+		for i, name in ipairs({ "MailFrameTab1", "MailFrameTab2" }) do
+			local t = CreateFrame("Button", name, mf)
+			t:SetSize(80, 30)
+			t:SetPoint("TOPLEFT", mf, "BOTTOMLEFT", 6 + (i - 1) * 84, 2)
+		end
+		-- Sending mail (the sim has none): attachments come off the cursor,
+		-- SendMail takes them out of the bags a moment later.
+		local M = { att = {}, sent = {}, known = { bankalt = true } }
+		e.SC.out = M
+		rawset(_G, "ATTACHMENTS_MAX_SEND", 12)
+		rawset(_G, "GetInboxNumItems", function() return 0, 0 end)
+		rawset(_G, "GetInboxHeaderInfo", function() return nil end)
+		rawset(_G, "ClickSendMailItemButton", function(i)
+			local c = W.cursor
+			if not (c and c.kind == "item") or M.att[i] or M.refuseAttach then return end
+			M.att[i] = { bag = c.bag, slot = c.slot, id = c.id, count = P.bags[c.bag][c.slot].count }
+			W.cursor = nil
+		end)
+		rawset(_G, "GetSendMailItem", function(i)
+			local a = M.att[i]
+			if a then local d = W.item(a.id) return d.name, a.id, d.icon, a.count, d.q end
+		end)
+		rawset(_G, "GetSendMailPrice", function() local n = 0 for _ in pairs(M.att) do n = n + 1 end return math.max(30, n * 30) end)
+		rawset(_G, "ClearSendMail", function() M.att = {} M.cleared = (M.cleared or 0) + 1 end)
+		rawset(_G, "SetSendMailMoney", function(c) M.money = c end)
+		rawset(_G, "SetSendMailCOD", function(c) M.cod = c end)
+		rawset(_G, "SendMail", function(to, subject, body)
+			local att = M.att
+			C_Timer.After(0.2, function()
+				if not M.known[tostring(to):lower()] then
+					W.fire("UI_ERROR_MESSAGE", 0, "Cannot find character.")
+					W.fire("MAIL_FAILED")
+					return
+				end
+				local n, stacks = 0, 0
+				for _, a in pairs(att) do
+					P.bags[a.bag][a.slot] = nil
+					n, stacks = n + a.count, stacks + 1
+				end
+				W.addMoney(-stacks * 30)
+				M.sent[#M.sent + 1] = { to = to, subject = subject, body = body, stacks = stacks, count = n }
+				M.att = {}
+				W.fire("BAG_UPDATE", 0) W.fire("BAG_UPDATE_DELAYED")
+				W.fire("MAIL_SEND_SUCCESS")
+			end)
+		end)
+		local M0 = ME()
+		M0.db.mailout.to, M0.db.mailout.auto, M0.db.mailout.ore, M0.db.mailout.herbs = "", false, false, true
+		local realm = tostring(M0.charKey):match("%-(.*)$") or ""
+		M0.root.chars["Bankalt-" .. realm] = M0.root.chars["Bankalt-" .. realm] or "Bankalt-" .. realm
+	end,
+	script = function(e)
+		local M, O = e.SC.out, ME().MailOut
+		local mf = e.frame("MailFrame")
+		local function open()
+			mf:Show()
+			W.fire("MAIL_SHOW")
+		end
+		local function close()
+			W.fire("MAIL_CLOSED")
+			mf:Hide()
+		end
+		local function stock(stacks)
+			for _ = 1, stacks do
+				for b = 0, 4 do
+					local put
+					for s = 1, P.bagSize[b] do
+						if not P.bags[b][s] then P.bags[b][s] = { id = ({ 2447, 3818, 13463 })[(s % 3) + 1], count = 20 } put = true break end
+					end
+					if put then break end
+				end
+			end
+			W.fire("BAG_UPDATE", 0) W.fire("BAG_UPDATE_DELAYED")
+		end
+		local function herbStacks()
+			local n = 0
+			for b = 0, 4 do for s = 1, P.bagSize[b] do local x = P.bags[b][s] if x and (x.id == 2447 or x.id == 3818 or x.id == 13463) then n = n + 1 end end end
+			return n
+		end
+		stock(14)
+		W.addItem(268415, 5, true)
+		W.addItem(19726, 1, true)
+		W.addItem(2770, 20, true)
+		local have = herbStacks()
+		e.expect(have == 14, "14 stacks of herbs in the bags (" .. have .. ")")
+		open()
+		e.wait(1.5)
+		local hb = e.frame("MageEverythingMailHerbs")
+		e.expect(e.shown("MageEverythingMailHerbs") and hb.button:GetText() == "Mail herbs: set up", "Without a name the button asks to be set up")
+		e.expect(#M.sent == 0, "Nothing is sent without a name")
+		local tabs = UI.Rect(e.frame("MailFrameTab2"))
+		e.expect(not touch(UI.Rect(hb), UI.Rect(e.frame("MageEverythingOpenMail"))) and not touch(UI.Rect(hb), tabs), "The button sits clear of Open all and the mailbox tabs")
+		-- A click opens the panel; your other characters are offered.
+		hb.button:GetScript("OnClick")(hb.button, "LeftButton")
+		e.wait(0.3)
+		local panel = e.frame("MageEverythingMailOut")
+		e.expect(panel and panel:IsShown(), "A click without a name opens the Mail herbs panel")
+		local alt
+		for _, c in ipairs({ panel:GetChildren() }) do if c.who == "Bankalt" and c:IsShown() then alt = c end end
+		e.expect(alt ~= nil, "Your other characters are listed to pick from")
+		-- A name nobody has: the game refuses, the items come back.
+		O:SetRecipient("Nobodyx")
+		e.expect(e.chatHas("check the spelling"), "A name that is not one of your characters gets a spelling warning")
+		e.expect(hb.button:GetText() == "Mail herbs (14)", "The button counts the stacks: " .. tostring(hb.button:GetText()))
+		hb.button:GetScript("OnClick")(hb.button, "LeftButton")
+		e.wait(2)
+		e.expect(#M.sent == 0 and herbStacks() == 14 and (M.cleared or 0) > 0 and next(M.att) == nil, "A refused mail sends nothing and puts the items back")
+		e.expect(e.chatHas("the game refused the mail %(Cannot find character"), "Chat says the game refused it and why")
+		-- Your alt, picked from the list.
+		alt:GetScript("OnClick")(alt)
+		e.expect(O:Recipient() == "Bankalt" and e.chatHas("they go to Bankalt %(your character%)"), "Picking your character sets who gets them")
+		local money = P.money
+		panel.send:GetScript("OnClick")(panel.send)
+		e.wait(0.1)
+		e.expect(O:Busy() and hb.button:GetText() == "Mailing...", "While sending the button says so")
+		e.wait(4)
+		e.expect(#M.sent == 2 and M.sent[1].stacks == 12 and M.sent[2].stacks == 2, ("Two mails: twelve stacks, then the rest (%d mails)"):format(#M.sent))
+		e.expect(M.sent[1].to == "Bankalt" and M.sent[1].subject == "Herbs" and M.money == 0 and M.cod == 0, "To your alt, subject Herbs, no gold and no cash on delivery")
+		e.expect(herbStacks() == 0, "Every herb is gone from the bags")
+		e.expect(W.itemCount(268415) == 5 and W.itemCount(19726) == 1 and W.itemCount(2770) == 20, "Seeds, bound items and ore stay")
+		e.expect(money - P.money == 14 * 30, "Postage paid: " .. tostring(money - P.money))
+		e.expect(e.chatHas("Mailed 14 stacks %(280 items%) to Bankalt in 2 mails, postage 4s 20c"), "Chat sums up what went")
+		e.expect(not hb.button:IsEnabled() or hb.button:GetAlpha() < 0.5, "Nothing left: the button is greyed")
+		-- Ore too, from the panel.
+		local oreToggle = panel.toggles[2]
+		oreToggle:GetScript("OnClick")(oreToggle)
+		e.wait(0.5)
+		e.expect(ME().db.mailout.ore == true and hb.button:GetText() == "Mail herbs (1)", "With ore switched on the ore counts: " .. tostring(hb.button:GetText()))
+		hb.button:GetScript("OnClick")(hb.button, "LeftButton")
+		e.wait(2)
+		e.expect(W.itemCount(2770) == 0 and M.sent[3] and M.sent[3].subject == "Herbs and ore", "The ore goes in a mail of its own run")
+		oreToggle:GetScript("OnClick")(oreToggle)
+		-- A mail you are writing is left alone.
+		stock(3)
+		M.att[1] = { bag = 0, slot = 1, id = 2447, count = 1 }
+		local ok, why = O:Send(true)
+		e.expect(not ok and tostring(why):find("already has items attached"), "A mail you are writing is not touched")
+		M.att = {}
+		-- To yourself: never.
+		O:SetRecipient(UnitName("player"))
+		e.wait(0.4)
+		ok = O:Send(true)
+		e.expect(not ok and #M.sent == 3 and e.chatHas("is this character"), "Never to the character you are on")
+		O:SetRecipient("Bankalt")
+		close()
+		e.wait(0.3)
+		e.expect(not e.shown("MageEverythingMailHerbs"), "The button goes with the mailbox")
+		-- By itself on opening, once switched on.
+		open()
+		e.wait(2)
+		e.expect(#M.sent == 3 and herbStacks() == 3, "Sending by itself is off until you turn it on")
+		close()
+		ME().db.mailout.auto = true
+		rawset(_G, "IsShiftKeyDown", function() return true end)
+		open()
+		e.wait(2.5)
+		e.expect(#M.sent == 3, "Shift held while opening the mailbox skips it")
+		close()
+		rawset(_G, "IsShiftKeyDown", function() return false end)
+		open()
+		e.wait(3)
+		e.expect(#M.sent == 4 and M.sent[4].stacks == 3 and herbStacks() == 0, "Switched on, opening the mailbox sends the herbs")
+		e.expect(e.chatHas("Mailing 3 stacks of herbs to Bankalt"), "It says so before it sends")
+		-- Leaving in the middle stops cleanly.
+		stock(14)
+		e.wait(0.5)
+		O:Send(true)
+		e.wait(0.05)
+		close()
+		e.wait(1)
+		e.expect(not O:Busy() and e.chatHas("the mailbox closed"), "Closing the mailbox stops the run")
+		-- Slash commands.
+		SlashCmdList.MAGEEVERYTHING("mailherbs Otheralt")
+		e.expect(O:Recipient() == "Otheralt", "/mage mailherbs Name sets who gets them, as typed")
+		SlashCmdList.MAGEEVERYTHING("mailherbs off")
+		e.expect(O:Recipient() == nil, "/mage mailherbs off clears it")
+		O:SetRecipient("Bankalt", true)
+		ME().db.mailout.auto = false
+		rawset(_G, "IsShiftKeyDown", nil)
+		open()
+		e.wait(0.6)
+		O:TogglePanel(true)
+		e.wait(0.3)
+		e.expect(ME().Errors:Count() == 0, "No errors (" .. ME().Errors:Count() .. ")")
+	end })
+
 add({ key = "econsupply", name = "Supplies, hearthstone, repair cost, zones", group = "Town",
 	desc = "Mana potion count and a gentle low warning, the hearthstone line, the repair cost in the durability warning, and zones split by level.",
 	zone = TARREN,

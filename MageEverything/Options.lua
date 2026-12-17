@@ -411,6 +411,10 @@ local function define()
 	check(db.qol, "sellJunk", "Also sell junk by itself when you open a vendor", "Off by default. Same rules as the button.")
 	check(db.qol, "autoRepair", "Repair at vendors", nil)
 	check(db.qol, "openMail", "Open all button at the mailbox", "Takes gold and items from all your mail in one click. Cash-on-delivery mail is left alone; it stops when your bags are full. Auction sales are noted (Loot window, Days tab).")
+	check(db.mailout, "button", "Mail herbs button at the mailbox", "One click mails every herb in your bags to the character you named, twelve stacks a mail. Right-click it (or /mage mailherbs) to say who gets them. Herb seeds and bound items stay with you.")
+	check(db.mailout, "auto", "Mail herbs by itself when you open a mailbox", "Off by default. Needs the name of who gets them (/mage mailherbs). Says in chat what it sends; hold Shift while opening the mailbox to skip it once.")
+	check(db.mailout, "ore", "Mail ore, bars, stones and gems too", nil)
+	button("Who gets the herbs", "Opens the Mail herbs panel: the character's name, what goes and whether it sends by itself.", function() ME.MailOut:TogglePanel(true) end)
 	head("Looting and bags")
 	check(db.chores, "fastLoot", "Faster auto-loot", nil)
 	check(db.chores, "bagWarn", "Warn when bags are nearly full", nil)
@@ -1897,6 +1901,16 @@ local function slash(msg)
 		ME.Layer:Report()
 	elseif msg == "smelt" or msg == "smelting" then
 		ME.Smelt:Toggle()
+	elseif msg == "mailherbs" or msg == "mail herbs" or msg == "mailherbs setup" then
+		ME.MailOut:TogglePanel()
+	elseif msg == "mailherbs send" then
+		ME.MailOut:Send(true)
+	elseif msg == "mailherbs off" or msg == "mailherbs none" then
+		ME.MailOut:SetRecipient("")
+	elseif msg:find("^mailherbs%s+%S") then
+		-- The name as typed (the command itself is lower case by now).
+		local name = (raw or msg):match("^%s*%S+%s+(%S+)")
+		ME.MailOut:SetRecipient(name or "")
 	elseif msg == "prices" or msg == "price" or msg == "market" then
 		ME.Market:Toggle()
 	elseif msg == "prices herbs" or msg == "prices herb" or msg == "herb prices" or msg == "herbprices" then
