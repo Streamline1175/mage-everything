@@ -1197,3 +1197,128 @@ add({ key = "herbicons", name = "Every herb shows its own icon", group = "Gather
 		C.GetItemIconByID = realIcon
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })
+
+add({ key = "gatherpicklog", name = "Pick log: every pick kept, spots by time of day, real leg times, CSV export", group = "Gathering",
+	desc = "Every herb looted is logged with the time, the spot to four decimals, the herb, how many, the layer and whether on a route (newest 20,000 kept). Route stops passed are tallied per three-hour band, and routes weigh a spot by how it does at this time of day; legs walked twice are costed by their real time. /mage export picks|spots|legs copies it out as CSV.",
+	zone = { "Hillsbrad Foothills", "Darrow Hill" },
+	player = { level = 40, herbalism = 230 },
+	setup = function(e)
+		W.zone.mapID = 1424
+		polestar(e, 0.1)
+		seedSpots(1424, 30, { 3818, 3355 }, 61, 0.2, 0.8, 0.2, 0.8)
+		local ME = SIMAPI.ns
+		ME.root.ground, ME.root.pickLog = nil, nil
+		ME.db.overlay.enabled = false
+		P.mapX, P.mapY = 0.5, 0.5
+	end,
+	script = function(e)
+		local ME, R, PL = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.PickLog
+		local map = 1424
+		-- A pick off any route: logged with where and when.
+		P.mapX, P.mapY = 0.4321, 0.6543
+		ME:Fire("HERB_LOOTED", 3818, 2)
+		e.expect(PL:Count() == 1, "A pick is logged")
+		local p = PL.Parse(ME.root.pickLog.list[1])
+		e.expect(p.map == map and math.abs(p.x - 0.4321) < 0.0001 and math.abs(p.y - 0.6543) < 0.0001 and p.id == 3818 and p.qty == 2 and not p.route,
+			("...with the zone, the spot to four decimals, the herb and how many (%s)"):format(ME.root.pickLog.list[1]))
+		-- Spots by time of day: one spot bare every evening, full every morning.
+		local spot = ME.root.nodes[map][1]
+		local clock = 1800000000 - (1800000000 % 86400) -- midnight UTC; the sim's clock zone is UTC
+		local function at(h) return clock + h * 3600 end
+		PL.Now = function() return at(20) end
+		for _ = 1, 6 do PL:NotePass(map, spot.x, spot.y, false, at(20)) PL:NotePass(map, spot.x, spot.y, true, at(8)) end
+		local eve, morn = PL:HourFactor(map, spot.x, spot.y, 0.4, at(20)), PL:HourFactor(map, spot.x, spot.y, 0.4, at(8))
+		e.expect(eve < 0.6 and morn > 1.4, ("A spot bare in the evening counts for less then (x%.2f), more in the morning (x%.2f)"):format(eve, morn))
+		e.expect(PL:HourFactor(map, spot.x, spot.y, 0.4, at(14)) == 1, "A band with no passes yet changes nothing")
+		e.expect(PL:HourFactor(map, 0.9, 0.9, 0.4, at(20)) == 1, "A spot never passed changes nothing")
+		-- Routes built in the evening expect less from spots bare in the evening.
+		for _, s in ipairs(ME.root.nodes[map]) do
+			for _ = 1, 6 do PL:NotePass(map, s.x, s.y, false, at(20)) PL:NotePass(map, s.x, s.y, true, at(8)) end
+		end
+		local z = R:Analyze(map)
+		local set = { [3818] = true, [3355] = true }
+		PL.Now = function() return at(8) end
+		local _, _, _, cMorning = R:Build(z, set)
+		PL.Now = function() return at(20) end
+		local _, _, _, cEvening = R:Build(z, set)
+		e.expect(cEvening < cMorning * 0.7, ("A loop built in the evening expects less where evenings are bare (%d against %d copper a loop)"):format(cEvening, cMorning))
+		ME.db.picklog.hours = false
+		local _, _, _, cOff = R:Build(z, set)
+		e.expect(cOff > cEvening, "Turned off in Options, the time of day is not used")
+		ME.db.picklog.hours = true
+		ME.root.pickLog.spots = {}
+		-- On a route: stops passed are noted, legs are timed.
+		PL.Now = function() return time() end
+		ME.db.routes.mountSpeed = 30 -- mounted: legs take seconds
+		R:Toggle()
+		e.until_(function() local pl = R.plan return pl and pl.z and not pl.busy end, 40)
+		R:Start()
+		e.wait(0.3)
+		local f = R.FollowState()
+		e.expect(f ~= nil, "Following a route")
+		local speed = R:Speed()
+		local function pickAt(i)
+			local st = f.route[f.idx]
+			P.mapX, P.mapY = st.x, st.y
+			e.wait(0.6)
+			ME:Fire("HERB_LOOTED", 3818, 1)
+			e.wait(0.2)
+			return st
+		end
+		local a = pickAt()
+		local b = f.route[f.idx]
+		local yards = math.sqrt(((b.x - a.x) * f.w) ^ 2 + ((b.y - a.y) * f.h) ^ 2)
+		e.wait(yards / speed + 3)
+		pickAt()
+		local leg = PL:Leg(a, b)
+		e.expect(leg and leg.n == 1 and leg.s > 0, ("The walk from one stop to the next is timed (%.1f s for %d yd)"):format(leg and leg.s or 0, yards))
+		local n0 = 0
+		for _ in pairs(ME.root.pickLog.spots[map] or {}) do n0 = n0 + 1 end
+		e.expect(n0 >= 2, "The stops passed are tallied for this time of day (" .. n0 .. ")")
+		local last = PL.Parse(ME.root.pickLog.list[#ME.root.pickLog.list])
+		e.expect(last.route, "Picks on a route are marked as such")
+		e.expect(PL.LegYards(a, b, yards, speed) == nil, "One timing is not enough to change the route")
+		PL:NoteLeg(map, a, b, yards / speed * 2, yards)
+		local cost = PL.LegYards(a, b, yards, speed)
+		e.expect(cost and cost > yards * 1.2, ("Timed twice and slower than the distance says, the leg costs more (%d yd for %d yd walked)"):format(cost or 0, yards))
+		e.expect(PL.LegYards(b, a, yards, speed) == cost, "Either way round")
+		-- A walk with a long stop in it is not a leg time.
+		local c = f.route[f.idx]
+		PL:StopPassed({ map = map, w = f.w, h = f.h, plLast = { x = b.x, y = b.y, t = GetTime() - 400 } }, c, false)
+		e.expect(PL:Leg(b, c) == nil, "A walk with a long stop on it is not taken as the leg's time")
+		R:Stop()
+		-- Route stats shows what the log has learned.
+		R:Start()
+		e.wait(0.5)
+		ME.db.routes.statsFull = true
+		if not ME.RouteStats:Shown() then ME.RouteStats:Toggle() end
+		ME.RouteStats:Refresh()
+		e.wait(0.4)
+		local rs = rawget(_G, "MageEverythingRouteStats")
+		local txt = ""
+		for _, t in ipairs(rs and rs.texts or {}) do if t:IsShown() then txt = txt .. (t:GetText() or "") .. "\n" end end
+		e.expect(txt:find("FROM YOUR PICK LOG") and txt:find("Legs timed"), "Route stats has a section on what the pick log has taught")
+		R:Stop()
+		-- Export.
+		local week = PL:Export("picks", 7)
+		e.expect(week:find("Fadeleaf") and select(2, week:gsub("\n", "")) <= 10, "The last 7 days only by default")
+		-- The cap.
+		for i = 1, 20600 do PL:Add(2447, 1, map, 0.5, 0.5, false, nil, 1000000000 + i) end
+		e.expect(PL:Count() <= 20000 + 500 and PL:Count() >= 20000, "The log keeps the newest 20,000 picks: " .. PL:Count())
+		local text, note = PL:Export("picks", "all")
+		local header = text:match("^[^\n]+")
+		e.expect(header == "time,date,zone,map_id,x,y,item_id,item,qty,layer,on_route", "Picks export as CSV with a header")
+		e.expect(note:find("cut to the newest"), "A very long export is cut to what the copy box takes, and says so")
+		local spots = PL:Export("spots")
+		e.expect(spots:find("^zone,map_id,x,y,band,passes,had_herb,share"), "Spots export: passes and herbs per spot and time of day")
+		local legs = PL:Export("legs")
+		e.expect(legs:find("^zone,map_id,from_x,from_y,to_x,to_y,yards,times_walked,avg_seconds"), "Legs export: real walking times")
+		SlashCmdList.MAGEEVERYTHING("export spots")
+		e.wait(0.2)
+		local cp = rawget(_G, "MageEverythingCopy")
+		e.expect(cp and cp:IsShown() and cp.edit:GetText():find("^zone,map_id"), "/mage export spots opens it in the copy box")
+		cp:Hide()
+		SlashCmdList.MAGEEVERYTHING("picklog")
+		e.expect(e.chatHas("Pick log: %d+ picks kept"), "/mage picklog sums it up")
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })

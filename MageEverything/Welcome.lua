@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.27"] = {
+		"New: the pick log. Every herb, ore and extra you loot is kept with the time, the spot (to about a yard), what and how many, the layer and whether you were on a route; the newest 20,000 (about 1 MB). /mage picklog sums it up.",
+		"Herb routes learn from it. Spots by time of day: each route stop you pass is noted with whether it had a herb, per three-hour band of your clock, and a spot that is usually bare at this time of day (or full) counts for less (or more) in routes built now, once it has been passed 3 times in that band. Real leg times: the seconds from one stop to the next (picking and fights left out, long stops thrown away); once a leg has been walked twice, routes cost it by its real time instead of the distance alone. Route stats (More) shows what it has learned. Each can be turned off in Options.",
+		"Export: /mage export picks (the last 7 days; picks 30 or picks all for more), /mage export spots (every route stop per time of day: passes, herbs, share) and /mage export legs (real walking times between stops) open the copy box as CSV for a spreadsheet. Plain /mage export is still the loot export.",
+	},
 	["1.42.26"] = {
 		"New: a reminder when newer TSM prices are probably waiting. TSM's prices come from the TSM desktop app and only load at login or /reload, and nothing in the game can see the app's newer file. So at each login or reload the add-on notes whether TSM's herb and ore prices changed, learns how often new data shows up for you (a guess of every 6 hours until it has seen a few), and once the loaded data is older than that it says once in chat and mid-screen that a /reload would probably bring newer prices. The price tables' top line shows how old the TSM data is. /mage tsm for the details; Options to turn the reminder off. It never reloads by itself.",
 		"New: 'Accept for my own bank alt' in the Mail herbs panel (off by default). The game's 'This character might be someone you don't know' question is then pressed for you, but only when it names the character you saved exactly, only once the game lets Accept be pressed, and only if you have logged in on that character with this add-on (log in on your bank alt once after updating). For anyone else it waits for you. If the game does not let an add-on press it, chat says so and the mail waits for you.",
@@ -1001,8 +1006,8 @@ local function buildPages()
 		"  /mage layer             the layer you are on (spots are kept per layer)",
 		"  /mage hours             the best time of day to farm, from your runs",
 		"  /mage smelt             smelt or sell: ore in your bags against its bars",
-		"  /mage prices            herb and ore price tables (or: /mage prices herbs, /mage prices ore)",
-		"  /mage tsm               how old the TSM prices in game are, and whether a /reload would bring newer ones",
+		"  /mage picklog           the pick log (/mage export picks, spots or legs: as CSV)",
+		"  /mage tsm               how old the TSM prices are (/mage prices: price tables)",
 		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send, /mage mailherbs bags)",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",

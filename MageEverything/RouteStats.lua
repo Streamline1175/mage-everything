@@ -305,6 +305,15 @@ function RS:Refresh()
 				end
 				y = y - 13
 			end
+			-- What the pick log has taught the routes here (PickLog.lua).
+			local PL = ME.PickLog
+			if PL then
+				local sm = PL:Summary(run.map, (R:Active(run.map)))
+				head("FROM YOUR PICK LOG")
+				pairsLine("Logged", ("%d picks"):format(PL:Count()), "Time of day", PL.BandName(sm.band - 1))
+				pairsLine("Rated now", ("%d spots"):format(sm.spots), "Less / more", ("%d / %d"):format(sm.lower, sm.higher))
+				pairsLine("Legs timed", sm.legs, "Real time", sm.ratio and ("%d%% of est."):format(sm.ratio * 100 + 0.5) or "-")
+			end
 		end
 	end
 	for i = nText + 1, #frame.texts do frame.texts[i]:Hide() end

@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.26"
+ME.version = "1.42.27"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -122,6 +122,7 @@ ME.defaults = {
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true },
 	portals = { enabled = true },
 	tsmAge = { remind = true },
+	picklog = { log = true, hours = true, legs = true },
 	mailout = { button = true, auto = false, herbs = true, ore = false, cloth = false, acceptOwn = false },
 	qol = { sellJunk = false, sellJunkButton = true, openMail = true, autoRepair = true, nodeIcons = false, nodeIconsEverywhere = false, nodeRange = 20,
 		nodeFX = true, nodeFXSize = 36, nodeFXObjectsOnly = true, nodeFXSound = false, nodeBadge = true },

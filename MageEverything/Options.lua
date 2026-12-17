@@ -351,6 +351,15 @@ local function define()
 		"When the last 12 stops had under half the herbs or veins usual here, or a loop came in 30% under your loops before it: chat and the middle of the screen say to layer swap. At most every 10 minutes, and not just after a layer change.")
 	check(db.routes, "hourHint", "Herb routes: say when it is a good or slow hour to farm",
 		"From your own runs: each hour you follow a route is filed by the hour of the day. When a route starts in your best hours, or an hour that has been slow, chat says so. /mage hours, and Stats, Gathering.")
+	check(db.picklog, "log", "Keep a pick log", "Every herb, ore and extra you loot: when, where (to about a yard), what, how many, the layer, and whether you were on a route. The newest 20,000 are kept (about 1 MB). /mage picklog for a summary, /mage export picks to copy it out as CSV.")
+	check(db.picklog, "hours", "Herb routes: weigh spots by how they do at this time of day",
+		"Each route stop you pass is noted with whether it had a herb, per three-hour band of your clock. Once a spot has been passed 3 times in a band, routes built in that band weigh it by how it does then against how it does overall.")
+	check(db.picklog, "legs", "Herb routes: use the real walking time of legs you have walked",
+		"The seconds from one route stop to the next (picking and fights left out). After a leg has been walked twice, route building costs it by its real time instead of the distance alone.")
+	button("Forget the pick log", "Clears the pick log, the time-of-day spot tallies and the leg times. Asks first.", function()
+		ME.Confirm("Forget the pick log? Every logged pick, spot tally and leg time is removed.", function() ME.PickLog:Forget() return true end,
+			{ yes = "Forget", what = "forgetting the pick log", done = "Pick log forgotten." })
+	end)
 	check(db.routes, "enemyZones", "Where to farm: include enemy-side zones", "Zones of the other faction (their towns and guards) are left out unless this is on.")
 	check(db.routes, "arrow", "Herb routes: guide arrow to the next stop", "Turns as you turn. Drag it to move it, mouse wheel to resize; click to skip a stop, right-click to stop the route.")
 	check(db.routes, "minimap", "Herb routes: draw the loop and the next stop on the minimap", "Live, while you follow a route or have the routes window open.")
@@ -1898,6 +1907,13 @@ local function slash(msg)
 		ME:Print("Timings cleared. /mage perf shows them again after a while.")
 	elseif msg == "herbs" or msg == "herb" or msg == "herbalism" then
 		ME.Herbs:Toggle()
+	elseif msg == "picklog" or msg == "pick log" or msg == "picks" then
+		ME.PickLog:Report()
+	elseif cmd == "export" and (arg:find("^picks?%f[%A]") or arg:find("^spots") or arg:find("^legs")) then
+		-- (Plain /mage export is the loot export, below.)
+		local what, days = arg:match("^(%a+)%s*(%S*)$")
+		what = what == "pick" and "picks" or what
+		ME.PickLog:ShowExport(what, days == "all" and "all" or tonumber(days))
 	elseif msg == "hours" or msg == "besttime" or msg == "best time" then
 		ME.FarmHours:Report()
 	elseif msg == "layer" or msg == "layers" then

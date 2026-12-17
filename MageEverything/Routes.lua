@@ -822,6 +822,8 @@ local function valued(z, set)
 			z.unsafeSpots = z.unsafeSpots + 1
 		elseif ev > 0 then
 			local k = L and L:Factor(z.map, s.x, s.y, f) or 1
+			-- And how it does at this time of day (PickLog), once known.
+			if ME.PickLog then k = k * ME.PickLog:HourFactor(z.map, s.x, s.y, f) end
 			spots[#spots + 1] = { x = s.x, y = s.y, px = s.px, py = s.py, probs = s.probs, ev = ev * k, pp = pp * k, live = k ~= 1 and k or nil }
 		end
 	end
@@ -1267,6 +1269,9 @@ local function legCosts(route, legs)
 	for k = 1, n do
 		local leg = legs[k]
 		local c = leg and leg.yards or dist(route[k], route[k % n + 1])
+		-- Legs you have walked: their real time (PickLog), once timed twice.
+		local real = ME.PickLog and ME.PickLog.LegYards(route[k], route[k % n + 1], c, (Routes:Speed()))
+		if real then c = real end
 		if leg and leg.risky then c = c + RISK_YARDS end
 		if leg and leg.ok == false then c = c + RISK_YARDS / 2 end
 		costs[k], L = c, L + c
@@ -1600,6 +1605,7 @@ end
 
 local function advance(passed)
 	if passed and not follow.route[follow.idx].via then
+		if ME.PickLog then ME.Call("Pick log stop", ME.PickLog.StopPassed, ME.PickLog, follow, follow.route[follow.idx], follow.hadHerb == follow.idx) end
 		Routes.noteStop(follow.hadHerb == follow.idx)
 		follow.hadHerb = nil
 		follow.passed = follow.passed + 1
