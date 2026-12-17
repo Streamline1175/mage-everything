@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.22"
+ME.version = "1.42.23"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -121,7 +121,7 @@ ME.defaults = {
 		gemAll = true, waterLow = 10, foodLow = 10, groupStock = true, oldRank = true, evocate = true,
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true },
 	portals = { enabled = true },
-	mailout = { button = true, to = "", auto = false, herbs = true, ore = false },
+	mailout = { button = true, auto = false, herbs = true, ore = false },
 	qol = { sellJunk = false, sellJunkButton = true, openMail = true, autoRepair = true, nodeIcons = false, nodeIconsEverywhere = false, nodeRange = 20,
 		nodeFX = true, nodeFXSize = 36, nodeFXObjectsOnly = true, nodeFXSound = false, nodeBadge = true },
 	reagents = { warn = true, warnBelow = 1, autoBuy = false, keepFree = 2,
@@ -706,6 +706,28 @@ function ME.Short(n)
 	if n >= 1e6 then return ("%.2fm"):format(n / 1e6) end
 	if n >= 1e4 then return ("%.1fk"):format(n / 1e3) end
 	return tostring(math.floor(n + 0.5))
+end
+
+-- The bags you carry: the backpack, the bag slots and, where the client
+-- has one, the reagent bag (a herb bag may sit there too). Read from the
+-- game's own numbers; bank bags are never in it.
+function ME.BagIDs()
+	local ids, seen = {}, {}
+	local function add(b)
+		b = tonumber(b)
+		if b and b >= 0 and not seen[b] then seen[b] = true ids[#ids + 1] = b end
+	end
+	local n = tonumber(rawget(_G, "NUM_BAG_SLOTS")) or 4
+	for b = 0, n do add(b) end
+	local E = rawget(_G, "Enum") and rawget(_G, "Enum").BagIndex
+	if type(E) == "table" then
+		add(E.Backpack)
+		for i = 1, n do add(E["Bag_" .. i]) end
+		add(E.ReagentBag)
+	end
+	for i = 1, tonumber(rawget(_G, "NUM_REAGENTBAG_SLOTS")) or 0 do add(n + i) end
+	table.sort(ids)
+	return ids
 end
 
 function ME.Comma(n)

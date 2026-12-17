@@ -1903,6 +1903,8 @@ local function slash(msg)
 		ME.Smelt:Toggle()
 	elseif msg == "mailherbs" or msg == "mail herbs" or msg == "mailherbs setup" then
 		ME.MailOut:TogglePanel()
+	elseif msg == "mailherbs bags" then
+		ME.MailOut:BagReport()
 	elseif msg == "mailherbs send" then
 		ME.MailOut:Send(true)
 	elseif msg == "mailherbs off" or msg == "mailherbs none" then

@@ -994,7 +994,7 @@ function Loot:ValuableJunk()
 	if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return keep end
 	if #Value:Sources() == 0 then return keep end
 	local floor = (db().minValue or 1) * 10000
-	for bag = 0, 4 do
+	for _, bag in ipairs(ME.BagIDs()) do
 		local n = ME.Try(C_Container.GetContainerNumSlots, bag) or 0
 		for slot = 1, n do
 			local item = ME.Try(C_Container.GetContainerItemInfo, bag, slot)

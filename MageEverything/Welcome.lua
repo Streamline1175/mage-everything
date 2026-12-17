@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.23"] = {
+		"Fixed: Mail herbs could say your alt was the character you are logged in as. Who gets the herbs was kept in the settings profile, which characters can share, so one character's choice showed up on the other. It is now kept for each character on its own (a main can mail to the alt and the alt to the main), and the message names both characters if it ever happens again.",
+		"Fixed: Mail herbs only read the backpack and the four bag slots. It now reads the reagent bag too, wherever the game puts a herb bag. /mage mailherbs bags lists each bag it reads and how many stacks would go from it. The bag value and junk checks read the reagent bag too.",
+	},
 	["1.42.22"] = {
 		"New: Mail herbs. A 'Mail herbs' button below the mailbox sends every herb in your bags to the character you name, twelve stacks a mail, one mail after the other, and says in chat what went and the postage. Right-click the button (or /mage mailherbs) for the panel: who gets them (your own characters are listed, or type a name), whether ore, bars, stones and gems go too, and 'By itself when I open a mailbox'.",
 		"Sending by itself is off until you turn it on. Then it sends a moment after the mailbox opens and says so first; hold Shift while opening the mailbox to skip it once. Nothing is ever sent without a name you set, or to the character you are on. Herb seeds and bound items stay with you, and a mail the game refuses (a wrong name) stops the run and puts the items back. A name this add-on has not seen among your characters gets a 'check the spelling' note, because mail to a wrong name cannot be taken back.",
@@ -986,7 +990,7 @@ local function buildPages()
 		"  /mage hours             the best time of day to farm, from your runs",
 		"  /mage smelt             smelt or sell: ore in your bags against its bars",
 		"  /mage prices            herb and ore price tables (or: /mage prices herbs, /mage prices ore)",
-		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send)",
+		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send, /mage mailherbs bags)",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

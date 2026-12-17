@@ -32,8 +32,17 @@ local function plural(n, one, many) return n == 1 and one or (many or one .. "s"
 ---------------------------------------------------------------------------
 -- Who and what
 ---------------------------------------------------------------------------
+-- Who gets them is kept per character (account-wide, ME.root.mailTo), not
+-- in the profile: characters that share a profile would otherwise share the
+-- name, and your alt would be told to mail its herbs to itself.
+local function store()
+	ME.root.mailTo = ME.root.mailTo or {}
+	return ME.root.mailTo
+end
+local function key() return ME.charKey or "?" end
+
 function Out:Recipient()
-	local to = trim(db().to)
+	local to = trim(store()[key()])
 	return to ~= "" and to or nil
 end
 
@@ -68,11 +77,11 @@ function Out:SetRecipient(name, quiet)
 	name = trim(name)
 	local known = self:KnownAlt(name)
 	if known then name = known end
-	local changed = name ~= trim(db().to)
-	db().to = name
+	local changed = name ~= trim(store()[key()])
+	store()[key()] = name
 	if changed and not quiet then
 		if name == "" then ME:Print("Mail herbs: nobody set, nothing will be sent.")
-		elseif self:IsMe(name) then ME:Print(("Mail herbs: %s is this character. Nothing is sent from here; on your other characters it goes to %s."):format(name, name))
+		elseif self:IsMe(name) then ME:Print(("Mail herbs: %s is the character you are logged in as, and mail cannot go to yourself. Pick the alt that should get them (right-click the button)."):format(name))
 		elseif known then ME:Print(("Mail herbs: they go to %s (your character)."):format(name))
 		else ME:Print(("Mail herbs: they go to |cffffd100%s|r. This add-on has not seen a character of yours by that name on this realm, so check the spelling: mail to a wrong name cannot be taken back."):format(name)) end
 	end
@@ -112,7 +121,7 @@ function Out:List()
 	local list, sum = {}, { stacks = 0, count = 0, mails = 0, postage = 0, herbs = 0, ore = 0 }
 	if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return list, sum end
 	local set = wanted()
-	for bag = 0, tonumber(G("NUM_BAG_SLOTS")) or 4 do
+	for _, bag in ipairs(ME.BagIDs()) do
 		for slot = 1, tonumber(ME.Plain((ME.Try(C.GetContainerNumSlots, bag)))) or 0 do
 			local id, count, link = slotItem(set, bag, slot)
 			if id then
@@ -150,7 +159,7 @@ function Out:Check()
 	end
 	local to = self:Recipient()
 	if not to then return "Say who gets them first (right-click the button, or /mage mailherbs Name)." end
-	if self:IsMe(to) then return ("%s is this character."):format(to) end
+	if self:IsMe(to) then return ("%s is the character you are logged in as (%s). Pick another character to send to."):format(to, tostring(myName())) end
 	if run then return "Already sending." end
 	local list, sum = self:List()
 	if #list == 0 then return ("No %s in your bags to send."):format(self:What()) end
@@ -262,6 +271,28 @@ function Out:Send(manual)
 end
 
 function Out:Busy() return run ~= nil end
+
+-- /mage mailherbs bags: which bags are read and what goes from each.
+function Out:BagReport()
+	local C = G("C_Container")
+	local set, lines = wanted(), {}
+	local counted = {}
+	for _, b in ipairs(ME.BagIDs()) do counted[b] = true end
+	local last = 0
+	for b in pairs(counted) do if b > last then last = b end end
+	for bag = 0, last + 1 do
+		local slots = C and tonumber(ME.Plain((ME.Try(C.GetContainerNumSlots, bag)))) or 0
+		if slots > 0 or counted[bag] then
+			local stacks = 0
+			for slot = 1, slots do if slotItem(set, bag, slot) then stacks = stacks + 1 end end
+			local name = C and C.GetBagName and ME.Plain((ME.Try(C.GetBagName, bag)))
+			lines[#lines + 1] = ("  bag %d%s: %d slots, %d %s to send%s"):format(bag, name and (" (" .. tostring(name) .. ")") or "", slots, stacks,
+				plural(stacks, "stack"), counted[bag] and "" or " |cffff8866(not read: not one of your carried bags)|r")
+		end
+	end
+	ME:Print(("Mail herbs reads bags %s. Logged in as %s, sending to %s."):format(table.concat(ME.BagIDs(), ", "), tostring(myName()), tostring(self:Recipient() or "nobody yet")))
+	for _, l in ipairs(lines) do ME:Print(l) end
+end
 
 ---------------------------------------------------------------------------
 -- The button below the mailbox
@@ -406,11 +437,11 @@ local function buildPanel()
 	FX.Border(eb, 1, 1, 1, 1, 0.12)
 	local function commit(self)
 		self:ClearFocus()
-		if trim(self:GetText()) ~= trim(db().to) then Out:SetRecipient(self:GetText()) end
+		if trim(self:GetText()) ~= (Out:Recipient() or "") then Out:SetRecipient(self:GetText()) end
 	end
 	eb:SetScript("OnEnterPressed", commit)
 	eb:SetScript("OnEditFocusLost", commit)
-	eb:SetScript("OnEscapePressed", function(self) self:SetText(trim(db().to)) self:ClearFocus() end)
+	eb:SetScript("OnEscapePressed", function(self) self:SetText(Out:Recipient() or "") self:ClearFocus() end)
 	panel.name = eb
 
 	-- Your characters, one click each.
@@ -459,7 +490,7 @@ function Out:DrawPanel()
 	if not (panel and panel:IsShown()) then return end
 	local to = self:Recipient()
 	if not panel.name:HasFocus() then panel.name:SetText(to or "") end
-	panel.w.subtitle:SetText(to and (self:IsMe(to) and (to .. " is this character: nothing is sent from here") or ("They go to " .. to)) or "Nobody set yet")
+	panel.w.subtitle:SetText(to and (self:IsMe(to) and (to .. " is you: pick another character") or ("From " .. tostring(myName() or "you") .. " to " .. to)) or "Nobody set yet for " .. tostring(myName() or "this character"))
 	-- Your characters: a row or two of names.
 	local alts, y = self:Alts(), -78
 	panel.altsLabel:SetText(#alts > 0 and "Your characters here:" or "Type the name of the character who gets them, then Enter.")
@@ -541,7 +572,16 @@ local function autoSend()
 	Out:Send(false)
 end
 
+-- 1.42.22 kept the name in the profile: it becomes this character's,
+-- unless it is this character itself.
+function Out:Migrate()
+	local old = trim(db().to)
+	if old ~= "" and store()[key()] == nil and not self:IsMe(old) then store()[key()] = old end
+	db().to = nil
+end
+
 function Out:OnLogin()
+	self:Migrate()
 	ME:On("MAIL_SHOW", function()
 		mailOpen = true
 		ensureButton()

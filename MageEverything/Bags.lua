@@ -99,7 +99,7 @@ function Bags:Scan(containers)
 	local out = {}
 	local C = G("C_Container")
 	if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return out end
-	for _, bag in ipairs(containers or { 0, 1, 2, 3, 4 }) do
+	for _, bag in ipairs(containers or ME.BagIDs()) do
 		local n = ME.Try(C.GetContainerNumSlots, bag) or 0
 		for slot = 1, n do
 			local item = ME.Try(C.GetContainerItemInfo, bag, slot)
@@ -156,7 +156,7 @@ function Bags:Worth(containers)
 	local total = 0
 	local C = G("C_Container")
 	if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return total end
-	for _, bag in ipairs(containers or { 0, 1, 2, 3, 4 }) do
+	for _, bag in ipairs(containers or ME.BagIDs()) do
 		local n = ME.Try(C.GetContainerNumSlots, bag) or 0
 		for slot = 1, n do
 			local item = ME.Try(C.GetContainerItemInfo, bag, slot)

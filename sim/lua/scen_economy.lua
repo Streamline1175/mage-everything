@@ -357,7 +357,12 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 			end)
 		end)
 		local M0 = ME()
-		M0.db.mailout.to, M0.db.mailout.auto, M0.db.mailout.ore, M0.db.mailout.herbs = "", false, false, true
+		M0.db.mailout.auto, M0.db.mailout.ore, M0.db.mailout.herbs = false, false, true
+		M0.root.mailTo = nil
+		-- A reagent bag (bag 5), with a herb stack in it.
+		rawset(_G, "NUM_BAG_SLOTS", 4)
+		rawset(_G, "NUM_REAGENTBAG_SLOTS", 1)
+		P.bagSize[5], P.bags[5] = 12, {}
 		local realm = tostring(M0.charKey):match("%-(.*)$") or ""
 		M0.root.chars["Bankalt-" .. realm] = M0.root.chars["Bankalt-" .. realm] or "Bankalt-" .. realm
 	end,
@@ -386,15 +391,16 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		end
 		local function herbStacks()
 			local n = 0
-			for b = 0, 4 do for s = 1, P.bagSize[b] do local x = P.bags[b][s] if x and (x.id == 2447 or x.id == 3818 or x.id == 13463) then n = n + 1 end end end
+			for b = 0, 5 do for s = 1, P.bagSize[b] or 0 do local x = P.bags[b][s] if x and (x.id == 2447 or x.id == 3818 or x.id == 13463) then n = n + 1 end end end
 			return n
 		end
-		stock(14)
+		stock(13)
+		P.bags[5][1] = { id = 13463, count = 20 }
 		W.addItem(268415, 5, true)
 		W.addItem(19726, 1, true)
 		W.addItem(2770, 20, true)
 		local have = herbStacks()
-		e.expect(have == 14, "14 stacks of herbs in the bags (" .. have .. ")")
+		e.expect(have == 14, "14 stacks of herbs in the bags, one in the reagent bag (" .. have .. ")")
 		open()
 		e.wait(1.5)
 		local hb = e.frame("MageEverythingMailHerbs")
@@ -432,6 +438,7 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		e.expect(W.itemCount(268415) == 5 and W.itemCount(19726) == 1 and W.itemCount(2770) == 20, "Seeds, bound items and ore stay")
 		e.expect(money - P.money == 14 * 30, "Postage paid: " .. tostring(money - P.money))
 		e.expect(e.chatHas("Mailed 14 stacks %(280 items%) to Bankalt in 2 mails, postage 4s 20c"), "Chat sums up what went")
+		e.expect(P.bags[5][1] == nil, "The herbs in the reagent bag went too")
 		e.expect(not hb.button:IsEnabled() or hb.button:GetAlpha() < 0.5, "Nothing left: the button is greyed")
 		-- Ore too, from the panel.
 		local oreToggle = panel.toggles[2]
@@ -452,8 +459,22 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		O:SetRecipient(UnitName("player"))
 		e.wait(0.4)
 		ok = O:Send(true)
-		e.expect(not ok and #M.sent == 3 and e.chatHas("is this character"), "Never to the character you are on")
+		e.expect(not ok and #M.sent == 3 and e.chatHas("is the character you are logged in as"), "Never to the character you are on")
 		O:SetRecipient("Bankalt")
+		-- Kept per character: another character sharing the profile keeps its own.
+		local realm = tostring(ME().charKey):match("%-(.*)$") or ""
+		e.expect(ME().root.mailTo[ME().charKey] == "Bankalt" and ME().db.mailout.to == nil, "Who gets them is kept for this character, not in the shared profile")
+		ME().root.mailTo["Bankalt-" .. realm] = UnitName("player")
+		e.expect(O:Recipient() == "Bankalt", "Your alt's own choice does not change yours")
+		-- 1.42.22 kept it in the profile: an old name that is you is not taken.
+		local mine = ME().root.mailTo[ME().charKey]
+		ME().root.mailTo[ME().charKey] = nil
+		ME().db.mailout.to = UnitName("player")
+		O:Migrate()
+		e.expect(O:Recipient() == nil and ME().db.mailout.to == nil, "An old shared name that is this character is dropped, not used")
+		ME().root.mailTo[ME().charKey] = mine
+		SlashCmdList.MAGEEVERYTHING("mailherbs bags")
+		e.expect(e.chatHas("Mail herbs reads bags 0, 1, 2, 3, 4, 5") and e.chatHas("bag 5"), "/mage mailherbs bags lists the bags read, the reagent bag too")
 		close()
 		e.wait(0.3)
 		e.expect(not e.shown("MageEverythingMailHerbs"), "The button goes with the mailbox")
