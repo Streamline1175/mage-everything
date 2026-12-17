@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.25"] = {
+		"New: Mail herbs can send your cloth too. Turn on 'Cloth' in the Mail herbs panel (right-click the button) or in Options: every cloth and bolt in your bags goes with the herbs, bound cloth stays.",
+		"Mail herbs and the game's 'This character might be someone you don't know' question: that question is the game's own (not TSM, not Postal), asked before mail with items goes to a character that is not on your friends list or in your guild. Mail herbs now waits as long as it is up, sends when you Accept, and stops cleanly (herbs back in your bags) when you Cancel. It never answers the question for you. Add your alt to your friends list and the game stops asking.",
+	},
 	["1.42.24"] = {
 		"Fixed: Mail herbs still said your alt was you when both characters share a first name (El Incendio and El Montero: the game gives add-ons just 'El' for each). It now compares the whole name, so El-Montero is your alt and only El-Incendio (or plain El) is you. Your characters are offered by their full name in the panel. Set who gets them once more: 1.42.23 dropped the name it wrongly took for you.",
 		"/mage mailherbs bags now also prints the name parts and realm the game gives, to sort out anything left.",

@@ -336,7 +336,29 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		rawset(_G, "ClearSendMail", function() M.att = {} M.cleared = (M.cleared or 0) + 1 end)
 		rawset(_G, "SetSendMailMoney", function(c) M.money = c end)
 		rawset(_G, "SetSendMailCOD", function(c) M.cod = c end)
+		-- The game's question for characters it does not know (StaticPopup1).
+		local pop = CreateFrame("Frame", "StaticPopup1", UIParent)
+		pop:SetSize(320, 80)
+		pop:SetPoint("TOP", 0, -140)
+		pop.text = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		pop.text:SetPoint("CENTER")
+		pop:Hide()
+		M.pop = pop
+		local realSend
 		rawset(_G, "SendMail", function(to, subject, body)
+			if M.ask and not M.answering then
+				pop.text:SetText(("This character might be someone you don't know.\nReally send %s these items?"):format(to))
+				pop:Show()
+				M.answer = function(yes)
+					pop:Hide()
+					M.answer = nil
+					if yes then M.answering = true realSend(to, subject, body) M.answering = nil end
+				end
+				return
+			end
+			realSend(to, subject, body)
+		end)
+		realSend = function(to, subject, body)
 			local att = M.att
 			C_Timer.After(0.2, function()
 				if not M.known[tostring(to):lower()] then
@@ -355,7 +377,7 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 				W.fire("BAG_UPDATE", 0) W.fire("BAG_UPDATE_DELAYED")
 				W.fire("MAIL_SEND_SUCCESS")
 			end)
-		end)
+		end
 		local M0 = ME()
 		M0.db.mailout.auto, M0.db.mailout.ore, M0.db.mailout.herbs = false, false, true
 		M0.root.mailTo = nil
@@ -449,6 +471,22 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		e.wait(2)
 		e.expect(W.itemCount(2770) == 0 and M.sent[3] and M.sent[3].subject == "Herbs and ore", "The ore goes in a mail of its own run")
 		oreToggle:GetScript("OnClick")(oreToggle)
+		-- Cloth too: the listed ones and any cloth the game types as cloth.
+		W.items[2589] = { id = 2589, name = "Linen Cloth", q = 1, sell = 1, buy = 4, ilvl = 5, req = 0, stack = 20, inv = 0, icon = 132889, class = 7, sub = 5 }
+		W.items[990050] = { id = 990050, name = "Starweave Test Cloth", q = 1, sell = 50, buy = 200, ilvl = 50, req = 0, stack = 20, inv = 0, icon = 132889, class = 7, sub = 5 }
+		W.addItem(2589, 40, true)
+		W.addItem(990050, 7, true)
+		e.wait(0.5)
+		e.expect(hb.button:GetText() == "Mail herbs" and not hb.button:IsEnabled(), "Cloth stays until you switch it on")
+		local clothToggle = panel.toggles[3]
+		clothToggle:GetScript("OnClick")(clothToggle)
+		e.wait(0.5)
+		e.expect(ME().db.mailout.cloth == true and hb.button:GetText() == "Mail herbs (3)", "With cloth on, both cloths count (3 stacks): " .. tostring(hb.button:GetText()))
+		hb.button:GetScript("OnClick")(hb.button, "LeftButton")
+		e.wait(2)
+		e.expect(W.itemCount(2589) == 0 and W.itemCount(990050) == 0 and M.sent[#M.sent].subject == "Herbs and cloth", "The cloth goes, in a mail called Herbs and cloth")
+		e.expect(not ME().MailOut.IsCloth(13463) and not ME().MailOut.IsCloth(2770), "Herbs and ore are not taken for cloth")
+		clothToggle:GetScript("OnClick")(clothToggle)
 		-- A mail you are writing is left alone.
 		stock(3)
 		M.att[1] = { bag = 0, slot = 1, id = 2447, count = 1 }
@@ -459,7 +497,7 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		O:SetRecipient(UnitName("player"))
 		e.wait(0.4)
 		ok = O:Send(true)
-		e.expect(not ok and #M.sent == 3 and e.chatHas("is the character you are logged in as"), "Never to the character you are on")
+		e.expect(not ok and #M.sent == 4 and e.chatHas("is the character you are logged in as"), "Never to the character you are on")
 		O:SetRecipient("Bankalt")
 		-- Kept per character: another character sharing the profile keeps its own.
 		local realm = tostring(ME().charKey):match("%-(.*)$") or ""
@@ -504,18 +542,18 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		-- By itself on opening, once switched on.
 		open()
 		e.wait(2)
-		e.expect(#M.sent == 3 and herbStacks() == 3, "Sending by itself is off until you turn it on")
+		e.expect(#M.sent == 4 and herbStacks() == 3, "Sending by itself is off until you turn it on")
 		close()
 		ME().db.mailout.auto = true
 		rawset(_G, "IsShiftKeyDown", function() return true end)
 		open()
 		e.wait(2.5)
-		e.expect(#M.sent == 3, "Shift held while opening the mailbox skips it")
+		e.expect(#M.sent == 4, "Shift held while opening the mailbox skips it")
 		close()
 		rawset(_G, "IsShiftKeyDown", function() return false end)
 		open()
 		e.wait(3)
-		e.expect(#M.sent == 4 and M.sent[4].stacks == 3 and herbStacks() == 0, "Switched on, opening the mailbox sends the herbs")
+		e.expect(#M.sent == 5 and M.sent[5].stacks == 3 and herbStacks() == 0, "Switched on, opening the mailbox sends the herbs")
 		e.expect(e.chatHas("Mailing 3 stacks of herbs to Bankalt"), "It says so before it sends")
 		-- Leaving in the middle stops cleanly.
 		stock(14)
@@ -525,6 +563,35 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		close()
 		e.wait(1)
 		e.expect(not O:Busy() and e.chatHas("the mailbox closed"), "Closing the mailbox stops the run")
+		-- The game asks first ("someone you don't know"): it waits for your
+		-- answer, however long, and never answers it itself.
+		M.ask = true
+		for b = 0, 5 do for sl = 1, P.bagSize[b] or 0 do local x = P.bags[b][sl] if x and (x.id == 2447 or x.id == 3818 or x.id == 13463) then P.bags[b][sl] = nil end end end
+		open()
+		e.wait(1)
+		stock(3)
+		e.wait(0.5)
+		local sent0 = #M.sent
+		O:Send(true)
+		e.wait(1.5)
+		e.expect(M.pop:IsShown() and O:Busy(), "The game's question is up and the run waits")
+		e.wait(20)
+		e.expect(O:Busy() and #M.sent == sent0 and M.pop:IsShown(), "Still waiting after 20 s: the add-on never answers the question itself")
+		e.expect(e.chatHas("add Bankalt to your friends list"), "Chat says how to stop the question")
+		M.answer(true)
+		e.wait(2)
+		e.expect(#M.sent == sent0 + 1 and not O:Busy() and herbStacks() == 0, "Accepted: the mail goes")
+		stock(2)
+		e.wait(0.5)
+		O:Send(true)
+		e.wait(1.5)
+		M.answer(false)
+		e.wait(8)
+		e.expect(not O:Busy() and #M.sent == sent0 + 1 and herbStacks() == 2 and next(M.att) == nil, "Cancelled: nothing goes and the herbs come back")
+		e.expect(e.chatHas("question about the mail was cancelled"), "Chat says it stopped because of the cancel")
+		M.ask = false
+		close()
+		e.wait(0.3)
 		-- Slash commands.
 		SlashCmdList.MAGEEVERYTHING("mailherbs Otheralt")
 		e.expect(O:Recipient() == "Otheralt", "/mage mailherbs Name sets who gets them, as typed")

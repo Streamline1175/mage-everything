@@ -151,7 +151,30 @@ local function wanted()
 		for _, id in ipairs(ME.Mining.ItemIDs()) do set[id] = set[id] or "ore" end
 		for _, r in ipairs(ME.Smelt and ME.Smelt.RECIPES or {}) do set[r[3]] = set[r[3]] or "ore" end
 	end
+	if db().cloth then
+		for _, id in ipairs(Out.CLOTH) do set[id] = set[id] or "cloth" end
+	end
 	return set
+end
+
+-- Cloth: the game's own item type (Trade Goods, Cloth), so every cloth and
+-- bolt counts, with the usual ones listed for when the type is not known yet.
+Out.CLOTH = { 2589, 2996, 2592, 2997, 4306, 4305, 4338, 4339, 14047, 14048, 14256, 14342 }
+local clothKnown = {}
+function Out.IsCloth(id)
+	if clothKnown[id] ~= nil then return clothKnown[id] end
+	local get = (G("C_Item") and C_Item.GetItemInfoInstant) or G("GetItemInfoInstant")
+	if not get then return false end
+	-- pcall itself: ME.Try keeps only four of the answers.
+	local ok, _, _, _, _, _, class, sub = pcall(get, id)
+	if not ok then return false end
+	class, sub = ME.Plain(class), ME.Plain(sub)
+	if class == nil then return false end -- not known yet: ask again later
+	local E = G("Enum")
+	local TG = E and E.ItemClass and E.ItemClass.Tradegoods or 7
+	local CL = E and E.ItemTradeGoodsSubclass and E.ItemTradeGoodsSubclass.Cloth or 5
+	clothKnown[id] = class == TG and sub == CL
+	return clothKnown[id]
 end
 
 local function maxAttach() return math.max(1, math.min(tonumber(G("ATTACHMENTS_MAX_SEND")) or 12, 16)) end
@@ -162,6 +185,7 @@ local function slotItem(set, bag, slot)
 	local item = ME.Try(C.GetContainerItemInfo, bag, slot)
 	if type(item) ~= "table" then return nil end
 	local id = ME.Plain(item.itemID)
+	if id and not set[id] and db().cloth and Out.IsCloth(id) then set[id] = "cloth" end
 	if not (id and set[id]) or ME.Bool(item.isLocked) or ME.Bool(item.isBound) then return nil end
 	return id, tonumber(ME.Plain(item.stackCount)) or 1, ME.Plain(item.hyperlink)
 end
@@ -170,7 +194,7 @@ end
 -- { stacks, count, mails, postage (copper, 30c a stack), herbs, ore }.
 function Out:List()
 	local C = G("C_Container")
-	local list, sum = {}, { stacks = 0, count = 0, mails = 0, postage = 0, herbs = 0, ore = 0 }
+	local list, sum = {}, { stacks = 0, count = 0, mails = 0, postage = 0, herbs = 0, ore = 0, cloth = 0 }
 	if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then return list, sum end
 	local set = wanted()
 	for _, bag in ipairs(ME.BagIDs()) do
@@ -179,7 +203,8 @@ function Out:List()
 			if id then
 				list[#list + 1] = { bag = bag, slot = slot, id = id, count = count, link = link }
 				sum.stacks, sum.count = sum.stacks + 1, sum.count + count
-				if set[id] == "herb" then sum.herbs = sum.herbs + 1 else sum.ore = sum.ore + 1 end
+				local k = set[id] == "herb" and "herbs" or set[id]
+				sum[k] = (sum[k] or 0) + 1
 			end
 		end
 	end
@@ -190,8 +215,13 @@ end
 
 -- "herbs", "ore" or "herbs and ore": what is switched on.
 function Out:What()
-	local h, o = db().herbs ~= false, db().ore and true or false
-	return (h and o) and "herbs and ore" or (o and "ore") or "herbs"
+	local parts = {}
+	if db().herbs ~= false then parts[#parts + 1] = "herbs" end
+	if db().ore then parts[#parts + 1] = "ore" end
+	if db().cloth then parts[#parts + 1] = "cloth" end
+	if #parts == 0 then return "herbs" end
+	if #parts == 1 then return parts[1] end
+	return table.concat(parts, ", ", 1, #parts - 1) .. " and " .. parts[#parts]
 end
 
 -- Something already attached on the Send Mail tab (a mail you are writing).
@@ -247,7 +277,8 @@ local function finish(why)
 	elseif why == "timeout" then text = text .. " Stopped: the game did not answer."
 	elseif why == "money" then text = text .. " Stopped: not enough money for the postage."
 	elseif why == "closed" then text = text .. " Stopped: the mailbox closed."
-	elseif why == "attach" then text = text .. " Stopped: the items could not be attached." end
+	elseif why == "attach" then text = text .. " Stopped: the items could not be attached."
+	elseif why == "cancelled" then text = text .. " Stopped: the game's question about the mail was cancelled." end
 	if (r.skipped or 0) > 0 and why ~= "attach" then text = text .. (" %d %s left in your bags (moved or in use)."):format(r.skipped, plural(r.skipped, "stack")) end
 	ME:Print(text)
 	ME:Fire("MAILOUT_DONE", r.stacks, r.count, r.to, why)
@@ -302,8 +333,36 @@ local function step()
 		local ok, err = pcall(SendMail, r.to, r.subject, "")
 		if not ok then r.error = tostring(err) finish("failed") end
 	elseif r.state == "wait" then
-		if now > r.deadline then finish("timeout") end
+		-- The game's own "someone you don't know" question holds the mail
+		-- until you answer it: wait as long as it is up. It is yours to
+		-- answer; this add-on never clicks it.
+		if Out.AskShown(r.to) then
+			r.asked, r.askGone = true, nil
+			r.deadline = now + 12
+			if not Out.toldAsk then
+				Out.toldAsk = true
+				ME:Print(("Mail herbs: the game asks before mail goes to a character it does not know as a friend or guildmate. Accept it to send, Cancel to stop. To stop the question, add %s to your friends list."):format(r.to))
+			end
+		elseif r.asked then
+			r.askGone = r.askGone or now
+			if now - r.askGone > 6 then finish("cancelled") end
+		elseif now > r.deadline then finish("timeout") end
 	end
+end
+
+-- The game's question about the mail on screen (a dialog naming who it is for).
+function Out.AskShown(to)
+	local want = tostring(to or ""):lower()
+	if want == "" then return false end
+	for i = 1, tonumber(G("STATICPOPUP_NUMDIALOGS")) or 4 do
+		local f = G("StaticPopup" .. i)
+		if type(f) == "table" and f.IsShown and f:IsShown() then
+			local fs = f.text or f.Text or (f.GetTextFontString and f:GetTextFontString())
+			local t = fs and fs.GetText and ME.Plain(fs:GetText())
+			if type(t) == "string" and t:lower():find(want, 1, true) then return true end
+		end
+	end
+	return false
 end
 
 -- Sends what Check() allows. manual: from a click (says why not).
@@ -513,6 +572,8 @@ local function buildPanel()
 			function() return db().herbs ~= false end, function(v) db().herbs = v end),
 		toggle(panel, 0, "Ore, bars, stones and gems", "What mining and smelting bring goes too.",
 			function() return db().ore end, function(v) db().ore = v end),
+		toggle(panel, 0, "Cloth", "Every cloth in your bags: linen, wool, silk, mageweave, runecloth, felcloth, mooncloth and their bolts. Bound cloth stays.",
+			function() return db().cloth end, function(v) db().cloth = v end),
 		toggle(panel, 0, "By itself when I open a mailbox", "Sends as soon as you open a mailbox, and says so in chat. Hold Shift while opening the mailbox to skip it once. Off: only when you click the button.",
 			function() return db().auto end, function(v) db().auto = v end),
 	}
