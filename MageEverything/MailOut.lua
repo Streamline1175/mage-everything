@@ -39,7 +39,16 @@ local function store()
 	ME.root.mailTo = ME.root.mailTo or {}
 	return ME.root.mailTo
 end
-local function key() return ME.charKey or "?" end
+local myFull
+-- Your full name is part of the key: where the game gives two characters
+-- the same first name ("El" Incendio, "El" Montero), the add-on's own
+-- character key can be the same for both.
+local function key()
+	local full = myFull and myFull()
+	return (ME.charKey or "?") .. (full and ("|" .. full) or "")
+end
+
+Out.StoreKey = function() return key() end
 
 function Out:Recipient()
 	local to = trim(store()[key()])
@@ -50,26 +59,67 @@ local function myName()
 	local n = G("UnitName") and ME.Plain((UnitName("player")))
 	return type(n) == "string" and n or nil
 end
--- The name without a realm, lower case.
-local function bare(name) return (tostring(name or ""):gsub("%-.*$", ""):lower()) end
+local function squash(s) return (tostring(s or ""):gsub("[%s%-']", ""):lower()) end
+-- What tells this character apart after its first name: the second part
+-- the game gives for you (on some servers a surname: "El" "Incendio"), else
+-- the realm.
+local function mySuffix()
+	local _, second = ME.Try(G("UnitName"), "player")
+	second = ME.Plain(second)
+	if type(second) == "string" and second ~= "" then return second end
+	local realm = (G("GetNormalizedRealmName") and ME.Plain((ME.Try(GetNormalizedRealmName))))
+		or (G("GetRealmName") and ME.Plain((ME.Try(GetRealmName))))
+	return type(realm) == "string" and realm ~= "" and realm or nil
+end
+-- "Name-Rest" split at the first hyphen (Rest may be empty).
+local function split(name)
+	local n, rest = tostring(name or ""):match("^([^%-]*)%-?(.*)$")
+	return n or "", rest or ""
+end
+-- Whether a name you typed is the character you are on. The whole name
+-- counts: "El-Montero" is not "El" "Incendio", though both start with El.
 function Out:IsMe(name)
 	local me = myName()
-	return me ~= nil and bare(name) == me:lower()
+	if not me then return false end
+	local n, rest = split(name)
+	if n:lower() ~= me:lower() then return false end
+	if rest == "" then return true end -- just the first name: could be you
+	local suf = mySuffix()
+	return suf == nil or squash(rest) == squash(suf)
 end
+-- How you are named, in full ("El-Incendio", or "Name" when the game gives
+-- no second part).
+function myFull()
+	local _, second = ME.Try(G("UnitName"), "player")
+	second = ME.Plain(second)
+	local me = myName()
+	if me and type(second) == "string" and second ~= "" then return me .. "-" .. second end
+	return me
+end
+Out.MyFull = myFull
 
--- Your other characters on this realm that this add-on has seen.
+-- Your other characters that this add-on has seen: on your realm by name,
+-- the others as Name-Realm (on servers where the second part is a surname,
+-- that is the name to mail).
 function Out:Alts()
-	local out = {}
-	local mine, realm = tostring(ME.charKey or ""):match("^(.-)%-(.*)$")
+	local same, other = {}, {}
+	local mine = tostring(ME.charKey or "")
+	local _, realm = mine:match("^(.-)%-(.*)$")
 	for k in pairs(ME.root.chars or {}) do
-		local n, r = tostring(k):match("^(.-)%-(.*)$")
-		if n and n ~= "" and r == realm and n ~= mine then out[#out + 1] = n end
+		k = tostring(k)
+		local n, r = k:match("^(.-)%-(.*)$")
+		if n and n ~= "" and k ~= mine and r ~= "" and not self:IsMe(k) then
+			if r == realm then same[#same + 1] = n else other[#other + 1] = n .. "-" .. r end
+		end
 	end
-	table.sort(out)
-	return out
+	table.sort(same)
+	table.sort(other)
+	for _, n in ipairs(other) do same[#same + 1] = n end
+	return same
 end
 function Out:KnownAlt(name)
-	for _, n in ipairs(self:Alts()) do if n:lower() == bare(name) then return n end end
+	local want = squash(name)
+	for _, n in ipairs(self:Alts()) do if squash(n) == want then return n end end
 end
 
 -- Sets who gets the mail ("" for nobody). Says what it understood.
@@ -81,6 +131,8 @@ function Out:SetRecipient(name, quiet)
 	store()[key()] = name
 	if changed and not quiet then
 		if name == "" then ME:Print("Mail herbs: nobody set, nothing will be sent.")
+		elseif self:IsMe(name) and select(2, split(name)) == "" and select(2, split(myFull())) ~= "" then
+			ME:Print(("Mail herbs: '%s' alone could be you (%s). Type the whole name of the character who gets them, like %s-Othername."):format(name, tostring(myFull()), name))
 		elseif self:IsMe(name) then ME:Print(("Mail herbs: %s is the character you are logged in as, and mail cannot go to yourself. Pick the alt that should get them (right-click the button)."):format(name))
 		elseif known then ME:Print(("Mail herbs: they go to %s (your character)."):format(name))
 		else ME:Print(("Mail herbs: they go to |cffffd100%s|r. This add-on has not seen a character of yours by that name on this realm, so check the spelling: mail to a wrong name cannot be taken back."):format(name)) end
@@ -159,7 +211,7 @@ function Out:Check()
 	end
 	local to = self:Recipient()
 	if not to then return "Say who gets them first (right-click the button, or /mage mailherbs Name)." end
-	if self:IsMe(to) then return ("%s is the character you are logged in as (%s). Pick another character to send to."):format(to, tostring(myName())) end
+	if self:IsMe(to) then return ("%s is the character you are logged in as (%s). Pick another character to send to."):format(to, tostring(myFull())) end
 	if run then return "Already sending." end
 	local list, sum = self:List()
 	if #list == 0 then return ("No %s in your bags to send."):format(self:What()) end
@@ -290,7 +342,10 @@ function Out:BagReport()
 				plural(stacks, "stack"), counted[bag] and "" or " |cffff8866(not read: not one of your carried bags)|r")
 		end
 	end
-	ME:Print(("Mail herbs reads bags %s. Logged in as %s, sending to %s."):format(table.concat(ME.BagIDs(), ", "), tostring(myName()), tostring(self:Recipient() or "nobody yet")))
+	local n1, n2 = ME.Try(G("UnitName"), "player")
+	ME:Print(("Name parts from the game: %s / %s; realm: %s; add-on key: %s."):format(tostring(ME.Plain(n1)), tostring(ME.Plain(n2)),
+		tostring(G("GetRealmName") and ME.Plain((ME.Try(GetRealmName)))), tostring(ME.charKey)))
+	ME:Print(("Mail herbs reads bags %s. Logged in as %s, sending to %s."):format(table.concat(ME.BagIDs(), ", "), tostring(myFull()), tostring(self:Recipient() or "nobody yet")))
 	for _, l in ipairs(lines) do ME:Print(l) end
 end
 
@@ -490,7 +545,7 @@ function Out:DrawPanel()
 	if not (panel and panel:IsShown()) then return end
 	local to = self:Recipient()
 	if not panel.name:HasFocus() then panel.name:SetText(to or "") end
-	panel.w.subtitle:SetText(to and (self:IsMe(to) and (to .. " is you: pick another character") or ("From " .. tostring(myName() or "you") .. " to " .. to)) or "Nobody set yet for " .. tostring(myName() or "this character"))
+	panel.w.subtitle:SetText(to and (self:IsMe(to) and (to .. " is you: pick another character") or ("From " .. tostring(myFull() or "you") .. " to " .. to)) or "Nobody set yet for " .. tostring(myFull() or "this character"))
 	-- Your characters: a row or two of names.
 	local alts, y = self:Alts(), -78
 	panel.altsLabel:SetText(#alts > 0 and "Your characters here:" or "Type the name of the character who gets them, then Enter.")
@@ -503,7 +558,7 @@ function Out:DrawPanel()
 		b.who = alts[i]
 		b:SetSize(w, 20)
 		b:SetText(alts[i])
-		b:SetSelected(to ~= nil and bare(to) == alts[i]:lower())
+		b:SetSelected(to ~= nil and squash(to) == squash(alts[i]))
 		b:ClearAllPoints()
 		b:SetPoint("TOPLEFT", x, y)
 		b:Show()
@@ -578,6 +633,12 @@ function Out:Migrate()
 	local old = trim(db().to)
 	if old ~= "" and store()[key()] == nil and not self:IsMe(old) then store()[key()] = old end
 	db().to = nil
+	-- 1.42.23 kept it under the character key alone.
+	local k = ME.charKey
+	if k and k ~= key() and type(store()[k]) == "string" then
+		if store()[key()] == nil and not self:IsMe(store()[k]) then store()[key()] = store()[k] end
+		store()[k] = nil
+	end
 end
 
 function Out:OnLogin()

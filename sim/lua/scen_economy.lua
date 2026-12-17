@@ -463,16 +463,39 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		O:SetRecipient("Bankalt")
 		-- Kept per character: another character sharing the profile keeps its own.
 		local realm = tostring(ME().charKey):match("%-(.*)$") or ""
-		e.expect(ME().root.mailTo[ME().charKey] == "Bankalt" and ME().db.mailout.to == nil, "Who gets them is kept for this character, not in the shared profile")
+		local K = O.StoreKey()
+		e.expect(ME().root.mailTo[K] == "Bankalt" and ME().db.mailout.to == nil, "Who gets them is kept for this character, not in the shared profile")
 		ME().root.mailTo["Bankalt-" .. realm] = UnitName("player")
 		e.expect(O:Recipient() == "Bankalt", "Your alt's own choice does not change yours")
 		-- 1.42.22 kept it in the profile: an old name that is you is not taken.
-		local mine = ME().root.mailTo[ME().charKey]
-		ME().root.mailTo[ME().charKey] = nil
+		local mine = ME().root.mailTo[K]
+		ME().root.mailTo[K] = nil
 		ME().db.mailout.to = UnitName("player")
 		O:Migrate()
 		e.expect(O:Recipient() == nil and ME().db.mailout.to == nil, "An old shared name that is this character is dropped, not used")
-		ME().root.mailTo[ME().charKey] = mine
+		-- 1.42.23 kept it under the character key alone: moved over.
+		ME().root.mailTo[ME().charKey] = "Bankalt"
+		O:Migrate()
+		e.expect(O:Recipient() == "Bankalt" and ME().root.mailTo[ME().charKey] == nil, "A name kept by 1.42.23 carries over")
+		ME().root.mailTo[K] = mine
+		-- Servers where the game gives a first name and a surname ("El" "Incendio"):
+		-- El-Montero is someone else, El-Incendio and plain El are you.
+		local before = O:Recipient()
+		local realUnitName = UnitName
+		local realChars = ME().root.chars
+		rawset(_G, "UnitName", function(u) if u == "player" then return "El", "Incendio" end return realUnitName(u) end)
+		ME().root.chars = { [ME().charKey] = realChars[ME().charKey], ["El-Montero"] = "El-Montero", ["El-Incendio"] = "El-Incendio" }
+		e.expect(not O:IsMe("El-Montero") and O:IsMe("El-Incendio") and O:IsMe("El") and O:IsMe("el-incendio"), "With a surname, only your own full name counts as you")
+		local alts = O:Alts()
+		e.expect(#alts >= 1 and alts[#alts] == "El-Montero" and not table.concat(alts, ","):find("Incendio"), "Your other character is offered by its full name: " .. table.concat(alts, ", "))
+		O:SetRecipient("El-Montero")
+		e.expect(O:Recipient() == "El-Montero" and e.chatHas("they go to El%-Montero %(your character%)"), "Mail herbs to El-Montero is accepted")
+		e.expect(O:Check() == nil, "And it can be sent: " .. tostring((O:Check())))
+		O:SetRecipient("El")
+		e.expect(e.chatHas("'El' alone could be you"), "Just the first name asks for the whole name")
+		rawset(_G, "UnitName", realUnitName)
+		ME().root.chars = realChars
+		e.expect(O.StoreKey() == K and O:Recipient() == before, "Back as the test character, its own choice is still there")
 		SlashCmdList.MAGEEVERYTHING("mailherbs bags")
 		e.expect(e.chatHas("Mail herbs reads bags 0, 1, 2, 3, 4, 5") and e.chatHas("bag 5"), "/mage mailherbs bags lists the bags read, the reagent bag too")
 		close()

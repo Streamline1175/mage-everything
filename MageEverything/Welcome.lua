@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.24"] = {
+		"Fixed: Mail herbs still said your alt was you when both characters share a first name (El Incendio and El Montero: the game gives add-ons just 'El' for each). It now compares the whole name, so El-Montero is your alt and only El-Incendio (or plain El) is you. Your characters are offered by their full name in the panel. Set who gets them once more: 1.42.23 dropped the name it wrongly took for you.",
+		"/mage mailherbs bags now also prints the name parts and realm the game gives, to sort out anything left.",
+	},
 	["1.42.23"] = {
 		"Fixed: Mail herbs could say your alt was the character you are logged in as. Who gets the herbs was kept in the settings profile, which characters can share, so one character's choice showed up on the other. It is now kept for each character on its own (a main can mail to the alt and the alt to the main), and the message names both characters if it ever happens again.",
 		"Fixed: Mail herbs only read the backpack and the four bag slots. It now reads the reagent bag too, wherever the game puts a herb bag. /mage mailherbs bags lists each bag it reads and how many stacks would go from it. The bag value and junk checks read the reagent bag too.",
