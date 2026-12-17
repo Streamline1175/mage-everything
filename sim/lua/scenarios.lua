@@ -1518,6 +1518,20 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		copy:Hide()
 		SlashCmdList.MAGEEVERYTHING("errors clear")
 		e.expect(ME.Errors:Count() == 0, "/mage errors clear empties it")
+		-- Another add-on running out of script time: the game's error lands on
+		-- this add-on's error handler, which is not this add-on's error.
+		local tooLong = "Interface/AddOns/MageEverything/Errors.lua:129: script ran too long"
+		local theirs = "[Interface/AddOns/Polestar/Core/Init.lua]:425: in function <Interface/AddOns/Polestar/Core/Init.lua:419>\n[Interface/AddOns/MageEverything/Errors.lua]:126: in function <Interface/AddOns/MageEverything/Errors.lua:124>"
+		e.expect(not ME.Errors.Ours(tooLong, theirs), "Script time used up by another add-on is not logged as this add-on's error")
+		e.expect(ME.Errors.Ours(tooLong, theirs .. "\n[Interface/AddOns/MageEverything/Routes.lua]:10: in function <x>"), "With this add-on's code on the stack it still is")
+		e.expect(ME.Errors.Ours("Interface/AddOns/MageEverything/Errors.lua:300: attempt to index nil", ""), "An error in the log's own window is still logged")
+		e.expect(ME.Errors.Ours("Interface/AddOns/MageEverything/Routes.lua:10: boom", theirs), "An error in this add-on raised from another add-on's call is still logged")
+		ME.Errors:Record("game", tooLong, theirs)
+		ME.Errors:Prune()
+		e.expect(ME.Errors:Count() == 0, "One already in the log from an earlier version is dropped at login")
+		-- The handler never raises an error of its own while passing one on.
+		local okH = pcall(ME.Errors.OnGameError, "Interface/AddOns/Polestar/Core/Init.lua:425: script ran too long")
+		e.expect(okH and ME.Errors:Count() == 0, "Another add-on's error passes through without being logged")
 		-- The gold tracker keeps the last 10 items looted, across a reload.
 		for i = 1, 12 do ME.Loot:Feed(136246, ("|cffffffff[Herb %d]|r"):format(i), 1000 * i) end
 		ME.Loot:Feed(133784, "12s 30c", 1230, true)

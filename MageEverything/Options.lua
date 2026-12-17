@@ -1897,6 +1897,12 @@ local function slash(msg)
 		ME.Layer:Report()
 	elseif msg == "smelt" or msg == "smelting" then
 		ME.Smelt:Toggle()
+	elseif msg == "prices" or msg == "price" or msg == "market" then
+		ME.Market:Toggle()
+	elseif msg == "prices herbs" or msg == "prices herb" or msg == "herb prices" or msg == "herbprices" then
+		ME.Market:Toggle("herb")
+	elseif msg == "prices ore" or msg == "ore prices" or msg == "oreprices" then
+		ME.Market:Toggle("ore")
 	elseif msg == "auction" or msg == "ah" then
 		ME.LootWindow:Toggle(10)
 	elseif msg == "auction charts" or msg == "ah charts" or msg == "auction pile" then

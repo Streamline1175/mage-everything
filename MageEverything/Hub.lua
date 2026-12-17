@@ -28,6 +28,8 @@ local function entries()
 		{ "Interface\\Icons\\INV_Misc_Spyglass_02", "Gathering overlay", function() ME.Overlay:Toggle() end, "A live map of the herbs round you over the game world" },
 		{ "Interface\\Icons\\INV_Misc_Book_09", "Gathering trainers", function() ME.Trainers:Toggle() end, "Herbalism and Mining trainers, nearest first, and what you can train next" },
 		{ "Interface\\Icons\\INV_Misc_Flower_04", "Where to farm herbs", function() ME.Routes:ToggleFarm() end, "Every zone's best loop for your level, best gold per hour first" },
+		{ "Interface\\Icons\\INV_Misc_Flower_02", "Herb prices", function() ME.Market:Toggle("herb") end, "Every herb's price as a table: against its usual, sold a day, how many are up" },
+		{ "Interface\\Icons\\INV_Ore_Copper_01", "Ore prices", function() ME.Market:Toggle("ore") end, "Ore, bars, stones and gems as a price table" },
 		{ "Interface\\Icons\\INV_Misc_Note_01", "Session log", function() ME.Session:Show() end, "Everything since login, ready to copy" },
 		{ "Interface\\Icons\\INV_Misc_Map_01", "Arrow: nearest herb", function() ME.HerbMap:WaypointNearest() end,
 			"Nearest known herb that still gives you skill-ups (TomTom, Polestar or the map pin)" },

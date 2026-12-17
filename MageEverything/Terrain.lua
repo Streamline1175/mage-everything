@@ -448,10 +448,14 @@ function pump()
 		if busy ~= token then return end
 		busy = nil
 		finish(q, res)
-		pump()
+		-- The next search starts on the next frame, never from inside the
+		-- router's own callback: a chain of searches there would all run on
+		-- the router's script time.
+		ME.After(0, pump)
 	end
 	local faction = G("UnitFactionGroup") and ME.Plain((UnitFactionGroup("player")))
 	local opts = { profile = (faction == "Alliance" or faction == "Horde") and faction or nil }
+	local t0 = G("debugprofilestop") and debugprofilestop()
 	local ok, err = pcall(P.Find, c, { x = ax, y = ay }, { x = bx, y = by }, function(points, cost, job)
 		if type(points) ~= "table" then
 			-- No walk: unreachable or off the walking maps. Keep the straight
@@ -473,6 +477,9 @@ function pump()
 		if last and math.abs((last.x - q.b.x) * w) < 4 and math.abs((last.y - q.b.y) * h) < 4 then pts[#pts] = nil end
 		done({ ok = true, pts = pts, source = "polestar", yards = num(job and job.yards) or yardsOf(w, h, q.a, pts, q.b), reached = job and job.reached ~= nil })
 	end, opts)
+	-- How long asking took (/mage perf): a slow ask is the router working
+	-- on our time.
+	if t0 and ME.PerfNote then ME.PerfNote("Polestar path request", debugprofilestop() - t0) end
 	if not ok then
 		busy = nil
 		finish(q, learnedOrStraight(q, "error"))

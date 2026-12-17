@@ -470,3 +470,117 @@ add({ key = "smelt", name = "Smelt or sell: bars against ore, and smelting skill
 		rawset(_G, "C_TradeSkillUI", nil)
 		W.tsmOverride = nil
 	end })
+
+---------------------------------------------------------------------------
+add({ key = "marketprices", name = "Herb prices and ore prices: two price tables", group = "Gathering",
+	desc = "/mage prices opens a table of herbs and one of ore, bars, stones and gems: price each (your auction scan while fresh, else TSM, else the vendor's), against the usual price, sold a day, how many were up, a stack, your bags and what the price is as of. Columns sort, the wheel scrolls, a row's tooltip lists every source.",
+	zone = { "Hillsbrad Foothills", "Tarren Mill" },
+	player = { level = 44, herbalism = 230 },
+	script = function(e)
+		local ME, M = SIMAPI.ns, SIMAPI.ns.Market
+		W.items[2840] = { id = 2840, name = "Copper Bar", icon = 133216, q = 1, sell = 10, buy = 0, stack = 20, inv = 0, class = 7, sub = 7 }
+		W.providerDefs.TSM(true)
+		local function price(v, usual, perDay) return { dbmarket = v, dbminbuyout = v, dbhistorical = usual or v, dbregionmarketavg = usual or v, dbregionsaleavg = v, dbregionhistorical = usual or v, dbregionsalerate = 0.5, dbregionsoldperday = perDay or 40 } end
+		-- Fadeleaf dear today, Kingsblood cheap today, Goldthorn the dearest.
+		W.tsmOverride = { [3818] = price(1500, 1000, 55), [3356] = price(600, 1000, 120), [3821] = price(4200, 4000, 30), [2770] = price(90, 80, 300), [2840] = price(260, 250, 80) }
+		learnMining(150, 225)
+		ME.root.herbScan = { [3818] = { min = 1650, qty = 412, t = time() - 720 }, [2770] = { min = 95, qty = 3120, t = time() - 720 } }
+		ME.Value.ForgetPrices()
+		W.addItem(3818, 14, true)
+		W.addItem(2770, 20, true)
+		-- One entry, from each kind of source.
+		local fade, kings, copper = M.Entry(3818), M.Entry(3356), M.Entry(2770)
+		e.expect(fade.source == "scan" and fade.price == 1650 and fade.up == 412, "A fresh auction scan comes first: Fadeleaf at its scanned price, 412 up")
+		e.expect(math.abs(fade.change - 0.65) < 0.001, ("...and against its usual price (%+d%%)"):format(fade.change * 100))
+		e.expect(kings.source == "TSM" and kings.price == 600 and kings.change < 0 and kings.up == nil, "Without a scan, TSM's price (Kingsblood, under its usual)")
+		e.expect(fade.have == 14 and fade.stack == 1650 * 20 and math.abs(fade.perDay - 55) < 0.01, "Bags, a stack and sold a day")
+		e.expect(M.Coins(123456) == "12|cffffd100g|r 34|cffc7c7cfs|r" and M.Coins(45) == "45|cffeda55fc|r", "Coins read short, with coloured letters")
+		-- Both panels.
+		SlashCmdList.MAGEEVERYTHING("prices")
+		e.wait(0.4)
+		local hf, of = rawget(_G, "MageEverythingMarketHerb"), rawget(_G, "MageEverythingMarketOre")
+		e.expect(M:Shown("herb") and M:Shown("ore") and hf:GetRight() <= of:GetLeft() + 1, "/mage prices opens both, herbs left of ore")
+		local sub = hf.meWindow.subtitle:GetText() or ""
+		e.expect(sub:find("Prices as of") and sub:find("your auction scan 12 min ago") and sub:find("TSM as of your last login"), "The subtitle says what the prices are as of: " .. sub)
+		local function rowsOf(f)
+			local out = {}
+			for _, c in ipairs({ f:GetChildren() }) do
+				if c:IsShown() and c.cells then out[#out + 1] = c end
+			end
+			table.sort(out, function(a, b) return a:GetTop() > b:GetTop() end)
+			return out
+		end
+		local rows = rowsOf(hf)
+		e.expect(#rows == 14 and rows[1].head:IsShown() and rows[1].head:GetText():find("Herbs"), "Fourteen rows, under a 'Herbs' heading")
+		e.expect(rows[2].e and rows[2].e.id == 3821, "Dearest first: " .. tostring(rows[2].e and rows[2].e.name))
+		local fadeRow
+		for _, r in ipairs(rows) do if r.e and r.e.id == 3818 then fadeRow = r end end
+		e.expect(fadeRow and fadeRow.cells.change:GetText() == "+65%" and fadeRow.cells.up:GetText() == "412" and fadeRow.cells.age:GetText() == "12 min" and fadeRow.cells.have:GetText() == "14",
+			"Fadeleaf's row: +65%, 412 on the AH, as of 12 min, 14 in bags")
+		-- Sort by a column: click 'vs usual'.
+		local head
+		for _, c in ipairs({ hf:GetChildren() }) do if c.text and c.text.GetText and (c.text:GetText() or ""):find("^vs usual") then head = c end end
+		head:GetScript("OnClick")(head)
+		rows = rowsOf(hf)
+		e.expect(rows[2].e.id == 3818 and ME.db.market.herb.sort == "change", "Clicking 'vs usual' sorts by it: the biggest riser first")
+		head:GetScript("OnClick")(head)
+		rows = rowsOf(hf)
+		e.expect(rows[2].e.id == 3356, "Clicking again turns it round: the biggest faller first")
+		-- The wheel scrolls.
+		local first = rows[2].e.id
+		hf:GetScript("OnMouseWheel")(hf, -1)
+		rows = rowsOf(hf)
+		e.expect(not (rows[2].e and rows[2].e.id == first), "The mouse wheel scrolls the list")
+		hf:GetScript("OnMouseWheel")(hf, 1)
+		-- Only what you can gather.
+		local total = 0
+		for _, sec in ipairs(M.Sections("herb")) do total = total + #sec[2] end
+		ME.db.market.herb.mine = true
+		M:Refresh("herb")
+		local list = M:Build("herb")
+		local shown, locked = 0, false
+		for _, it in ipairs(list) do if not it.head then shown = shown + 1 if it.kind and (it.req or 0) > 230 then locked = true end end end
+		e.expect(shown < total and not locked, ("'What I can gather' leaves out herbs above your skill (%d of %d)"):format(shown, total))
+		ME.db.market.herb.mine = false
+		ME.db.market.herb.sort, ME.db.market.herb.desc = "price", true
+		M:Refresh("herb")
+		-- Ore: ore, bars, stones and gems.
+		local heads = {}
+		for _, it in ipairs(M:Build("ore")) do if it.head then heads[#heads + 1] = it.head end end
+		e.expect(table.concat(heads, ", ") == "Ore, Bars, Stones and gems", "Ore prices list " .. table.concat(heads, ", "))
+		e.expect(copper.source == "scan" and ME.root.marketOre == true, "Ore prices opened: auction scans cover ore and bars")
+		-- A row's tooltip.
+		rows = rowsOf(hf)
+		for _, r in ipairs(rows) do if r.e and r.e.id == 3818 then fadeRow = r end end
+		fadeRow:GetScript("OnEnter")(fadeRow)
+		local tip = ""
+		for i = 1, GameTooltip:NumLines() do
+			local l, rt = rawget(_G, "GameTooltipTextLeft" .. i), rawget(_G, "GameTooltipTextRight" .. i)
+			tip = tip .. (l and l:GetText() or "") .. " " .. (rt and rt:IsShown() and rt:GetText() or "") .. "\n"
+		end
+		e.expect(tip:find("Your scan, 12 min ago") and tip:find("TSM usual") and tip:find("You get, after the cut") and tip:find("In your bags: 14"), "A row's tooltip lists every source, what you get and your bags")
+		fadeRow:GetScript("OnLeave")(fadeRow)
+		-- Scan now away from the auction house.
+		local scan
+		for _, c in ipairs({ hf:GetChildren() }) do if c.GetText and c:GetText() == "Scan now" then scan = c end end
+		scan:GetScript("OnClick")(scan)
+		e.expect(e.chatHas("Open the auction house"), "Scan now away from the auction house says to open it")
+		-- No prices at all: vendor prices, and it says so.
+		W.providerDefs.TSM(false)
+		ME.root.herbScan = {}
+		ME.Value.ForgetPrices()
+		M:Refresh("herb")
+		e.expect((hf.meWindow.subtitle:GetText() or ""):find("No auction prices yet"), "Without any auction prices it says so and shows vendor prices")
+		W.providerDefs.TSM(true)
+		ME.root.herbScan = { [3818] = { min = 1650, qty = 412, t = time() - 720 }, [2770] = { min = 95, qty = 3120, t = time() - 720 } }
+		ME.Value.ForgetPrices()
+		M:Refresh("herb")
+		M:Refresh("ore")
+		e.wait(0.5)
+		e.key("ESCAPE")
+		e.wait(0.2)
+		e.expect(not M:Shown("herb") or not M:Shown("ore"), "Escape closes a price table")
+		M:Show()
+		e.wait(0.3)
+		W.tsmOverride = nil
+	end })

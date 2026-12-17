@@ -61,9 +61,11 @@ function Prices:Scan()
 	local keys, ids = {}, {}
 	-- Herbs, and ore, stones and gems once Mining is learned.
 	local scan = ME.Herbs.ItemIDs()
-	if ME.Gather.Learned("ore") then for _, id in ipairs(ME.Mining.ItemIDs()) do scan[#scan + 1] = id end end
+	-- (Also once you have opened the ore price table, Market.lua.)
+	local ore = ME.Gather.Learned("ore") or ME.root.marketOre == true
+	if ore then for _, id in ipairs(ME.Mining.ItemIDs()) do scan[#scan + 1] = id end end
 	-- Bars too, for smelt or sell (Smelt.lua).
-	if ME.Gather.Learned("ore") and ME.Smelt then
+	if ore and ME.Smelt then
 		local have = {}
 		for _, id in ipairs(scan) do have[id] = true end
 		for _, id in ipairs(ME.Smelt.ItemIDs()) do if not have[id] then scan[#scan + 1] = id end end
@@ -160,6 +162,9 @@ local function buildPanel()
 		GameTooltip:Show()
 	end)
 	panel.reload:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	panel.tables = FX.Button(panel, "Price tables", 84, 18)
+	panel.tables:SetPoint("TOPRIGHT", -8, -6)
+	panel.tables:SetScript("OnClick", function() if ME.Market then ME.Market:Show() end end)
 end
 
 function Prices:RefreshPanel(status)

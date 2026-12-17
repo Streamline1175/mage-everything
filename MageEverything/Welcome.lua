@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.21"] = {
+		"New: Herb prices and Ore prices, two price tables. /mage prices opens both (or /mage prices herbs, /mage prices ore; also in the minimap menu, and 'Price tables' on the scan panel at the auction house). Herbs lists every herb and the scarce finds; Ore lists ore, bars, stones and gems. Columns: price each, against its usual price (green: dearer than usual, a good day to sell; red: cheaper), sold a day, how many were on the auction house, a full stack, how many you carry, and what the price is as of.",
+		"Where the prices come from: your own auction scan while it is fresh (live: open the auction house and press Scan now), else TSM (as of your last login or reload), else Auctionator, else the vendor's. The window's top line says which, and how old. Click a column to sort, mouse wheel to scroll, 'Showing' switches to only what you can gather, and a row's tooltip lists every source, what you get after the auction cut and what a pick brings. Three tiles sum up: top price, biggest riser, and what your bags would sell for.",
+		"Once you have opened Ore prices, auction scans cover ore, bars, stones and gems even on a character without Mining.",
+		"Fixed: 'Errors.lua: script ran too long' in the error log (seen near Gadgetzan). Another add-on had used up the game's script time and the error landed on this add-on's error catcher, so it was logged as ours. It no longer is, the catcher no longer adds an error of its own on top, and ones already logged are dropped at login. Herb routes also never start their next walking-path search from inside Polestar's own reply any more, and /mage perf shows how long asking Polestar takes ('Polestar path request').",
+	},
 	["1.42.20"] = {
 		"Herb routes: when your picks drop, chat and the middle of the screen tell you to layer swap. It checks the last 12 stops against your usual here (under half sets it off) and each finished loop against your loops before it this run (30% under sets it off). It no longer waits for the add-on to have seen two layers or found LayerSwap. At most every 10 minutes, and not in the first 2 minutes after a layer change (Options, Gathering: 'Herb routes: tell me to layer swap when picks drop').",
 		"/mage layer now also lists what it reads from nearby creatures (how many, how many the game hides, and the parts of their IDs seen in the last 30 minutes). If the layer is not picked up after a hop, run it before and after hopping and send me both lines.",
@@ -975,6 +981,7 @@ local function buildPages()
 		"  /mage layer             the layer you are on (spots are kept per layer)",
 		"  /mage hours             the best time of day to farm, from your runs",
 		"  /mage smelt             smelt or sell: ore in your bags against its bars",
+		"  /mage prices            herb and ore price tables (or: /mage prices herbs, /mage prices ore)",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

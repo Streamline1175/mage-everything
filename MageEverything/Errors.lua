@@ -53,10 +53,21 @@ end
 -- Whether a message or stack is the add-on's own. The catching code's own
 -- lines (this file) are left out first: they are on every stack the game's
 -- error handler sees, which made other add-ons' errors look like ours.
+-- The same goes for a message that names this file: the game's "script ran
+-- too long" lands on whatever line is running, and when another add-on has
+-- used the time up and then reports its error, that line is this handler.
+-- Such a message is ours only if the rest of the stack is, or if no other
+-- add-on is on the stack at all.
 local function ours(msg, stack)
 	local pat = "AddOns[\\/]" .. ADDON .. "[\\/]"
-	return tostring(msg):find(pat) ~= nil or trimStack(stack):find(pat) ~= nil
+	local rest = trimStack(stack)
+	if rest:find(pat) then return true end
+	msg = tostring(msg)
+	if not msg:find(pat) then return false end
+	if not msg:find(pat .. "Errors%.lua") then return true end
+	return not rest:find("AddOns[\\/]")
 end
+Errors.Ours = ours
 
 -- Records one error: where (event, message or "game"), the message, stack, locals.
 function Errors:Record(where, msg, stack, locals, kind)
@@ -126,9 +137,15 @@ local function onGameError(msg, ...)
 			Errors:Record("game", msg, stack, G("debuglocals") and ME.Try(debuglocals, 4) or nil)
 		end
 	end)
-	if previous then return previous(msg, ...) end
+	-- Guarded: with the script's time already used up by whoever raised the
+	-- error, the call itself can fail, and that must not become a new error.
+	if previous then
+		local shown, r = pcall(previous, msg, ...)
+		if shown then return r end
+	end
 	return ok
 end
+Errors.OnGameError = onGameError
 local function hookHandler()
 	local get, set = G("geterrorhandler"), G("seterrorhandler")
 	if not (get and set) then return false end
