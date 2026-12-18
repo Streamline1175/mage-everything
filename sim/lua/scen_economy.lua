@@ -294,106 +294,155 @@ add({ key = "econmail", name = "Mailbox: Open all (with Postal there)", group = 
 		e.expect(not e.shown("MageEverythingOpenMail"), "Button gone with the mailbox")
 	end })
 
+local function mailSetup(e)
+	extraItems()
+	local function herb(id, name, extra)
+		local it = { id = id, name = name, q = 1, sell = 25, buy = 100, ilvl = 20, req = 0, stack = 20, inv = 0, icon = 134215, class = 7, sub = 9 }
+		for k, v in pairs(extra or {}) do it[k] = v end
+		W.items[id] = it
+	end
+	herb(2447, "Peacebloom") herb(3818, "Fadeleaf") herb(13463, "Dreamfoil") herb(2770, "Copper Ore", { sub = 7 })
+	herb(268415, "Commonplace Herb Seeds") herb(19726, "Bloodvine", { class = 12 }) -- bound in the sim
+	local mf = CreateFrame("Frame", "MailFrame", UIParent)
+	mf:SetSize(340, 420)
+	mf:SetPoint("TOPLEFT", 60, -120)
+	mf:Hide()
+	for i, name in ipairs({ "MailFrameTab1", "MailFrameTab2" }) do
+		local t = CreateFrame("Button", name, mf)
+		t:SetSize(80, 30)
+		t:SetPoint("TOPLEFT", mf, "BOTTOMLEFT", 6 + (i - 1) * 84, 2)
+	end
+	-- Sending mail (the sim has none): attachments come off the cursor,
+	-- SendMail takes them out of the bags a moment later.
+	local M = { att = {}, sent = {}, known = { bankalt = true } }
+	e.SC.out = M
+	rawset(_G, "ATTACHMENTS_MAX_SEND", 12)
+	rawset(_G, "GetInboxNumItems", function() return 0, 0 end)
+	rawset(_G, "GetInboxHeaderInfo", function() return nil end)
+	rawset(_G, "ClickSendMailItemButton", function(i)
+		local c = W.cursor
+		if not (c and c.kind == "item") or M.att[i] or M.refuseAttach then return end
+		M.att[i] = { bag = c.bag, slot = c.slot, id = c.id, count = P.bags[c.bag][c.slot].count }
+		W.cursor = nil
+	end)
+	rawset(_G, "GetSendMailItem", function(i)
+		local a = M.att[i]
+		if a then local d = W.item(a.id) return d.name, a.id, d.icon, a.count, d.q end
+	end)
+	rawset(_G, "GetSendMailPrice", function() local n = 0 for _ in pairs(M.att) do n = n + 1 end return math.max(30, n * 30) end)
+	rawset(_G, "ClearSendMail", function() M.att = {} M.cleared = (M.cleared or 0) + 1 end)
+	rawset(_G, "SetSendMailMoney", function(c) M.money = c end)
+	rawset(_G, "SetSendMailCOD", function(c) M.cod = c end)
+	-- The game's question for characters it does not know (StaticPopup1).
+	local pop = CreateFrame("Frame", "StaticPopup1", UIParent)
+	pop:SetSize(320, 80)
+	pop:SetPoint("TOP", 0, -140)
+	pop.text = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	pop.text:SetPoint("CENTER")
+	pop.button1 = CreateFrame("Button", "StaticPopup1Button1", pop)
+	pop.button1:SetSize(100, 20)
+	pop.button1:SetPoint("BOTTOM", 0, 8)
+	pop.button1:SetScript("OnClick", function() if M.answer and not M.blockClick then M.clicks = (M.clicks or 0) + 1 M.answer(true) end end)
+	pop:Hide()
+	M.pop = pop
+	-- A question in a window of its own (not the game's StaticPopup):
+	-- unnamed text, and Accept counting down before it can be pressed.
+	local cq = CreateFrame("Frame", "SimMailQuestion", UIParent)
+	cq:SetSize(320, 90)
+	cq:SetPoint("TOP", 0, -140)
+	cq:SetFrameStrata("DIALOG")
+	local cqText = cq:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	cqText:SetPoint("TOP", 0, -12)
+	local cqOk = CreateFrame("Button", nil, cq)
+	cqOk:SetSize(100, 22)
+	cqOk:SetPoint("BOTTOMLEFT", 20, 10)
+	local cqOkText = cqOk:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	cqOkText:SetPoint("CENTER")
+	cqOk:SetFontString(cqOkText)
+	local cqNo = CreateFrame("Button", nil, cq)
+	cqNo:SetSize(100, 22)
+	cqNo:SetPoint("BOTTOMRIGHT", -20, 10)
+	local cqNoText = cqNo:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	cqNoText:SetPoint("CENTER")
+	cqNo:SetFontString(cqNoText)
+	cqNo:SetText("Cancel")
+	cqOk:SetScript("OnClick", function() if M.answer then M.clicks = (M.clicks or 0) + 1 M.answer(true) end end)
+	cqNo:SetScript("OnClick", function() if M.answer then M.answer(false) end end)
+	cq:Hide()
+	M.custom = cq
+	local realSend
+	rawset(_G, "SendMail", function(to, subject, body)
+		if M.askCustom and not M.answering then
+			cqText:SetText(("This character might be someone you don't know.\nReally send %s these items?"):format(to))
+			cqOk:SetText("Accept (3)")
+			cqOk:Disable()
+			cq:Show()
+			local n = 3
+			local function count()
+				n = n - 1
+				if not cq:IsShown() then return end
+				if n > 0 then cqOk:SetText(("Accept (%d)"):format(n)) C_Timer.After(1, count)
+				else cqOk:SetText("Accept") cqOk:Enable() end
+			end
+			C_Timer.After(1, count)
+			M.answer = function(yes)
+				cq:Hide()
+				M.answer = nil
+				if yes then M.answering = true realSend(to, subject, body) M.answering = nil end
+			end
+			return
+		end
+		if M.ask and not M.answering then
+			pop.text:SetText(("This character might be someone you don't know.\nReally send %s these items?"):format(to))
+			pop:Show()
+			-- Accept is greyed for the first three seconds.
+			pop.button1:Disable()
+			C_Timer.After(3, function() pop.button1:Enable() end)
+			M.answer = function(yes)
+				pop:Hide()
+				M.answer = nil
+				if yes then M.answering = true realSend(to, subject, body) M.answering = nil end
+			end
+			return
+		end
+		realSend(to, subject, body)
+	end)
+	realSend = function(to, subject, body)
+		local att = M.att
+		C_Timer.After(0.2, function()
+			if not M.known[tostring(to):lower()] then
+				W.fire("UI_ERROR_MESSAGE", 0, "Cannot find character.")
+				W.fire("MAIL_FAILED")
+				return
+			end
+			local n, stacks = 0, 0
+			for _, a in pairs(att) do
+				P.bags[a.bag][a.slot] = nil
+				n, stacks = n + a.count, stacks + 1
+			end
+			W.addMoney(-stacks * 30)
+			M.sent[#M.sent + 1] = { to = to, subject = subject, body = body, stacks = stacks, count = n }
+			M.att = {}
+			W.fire("BAG_UPDATE", 0) W.fire("BAG_UPDATE_DELAYED")
+			W.fire("MAIL_SEND_SUCCESS")
+		end)
+	end
+	local M0 = ME()
+	M0.db.mailout.auto, M0.db.mailout.ore, M0.db.mailout.herbs = false, false, true
+	M0.root.mailTo = nil
+	-- A reagent bag (bag 5), with a herb stack in it.
+	rawset(_G, "NUM_BAG_SLOTS", 4)
+	rawset(_G, "NUM_REAGENTBAG_SLOTS", 1)
+	P.bagSize[5], P.bags[5] = 12, {}
+	local realm = tostring(M0.charKey):match("%-(.*)$") or ""
+	M0.root.chars["Bankalt-" .. realm] = M0.root.chars["Bankalt-" .. realm] or "Bankalt-" .. realm
+end
+
 add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town",
 	desc = "A Mail herbs button below the mailbox sends every herb in your bags to the character you named, twelve stacks a mail. Nothing goes without a name or to yourself; seeds and bound items stay; a refused mail puts the items back; it can send by itself when the mailbox opens (off by default, Shift skips).",
 	zone = TARREN,
 	setup = function(e)
-		extraItems()
-		local function herb(id, name, extra)
-			local it = { id = id, name = name, q = 1, sell = 25, buy = 100, ilvl = 20, req = 0, stack = 20, inv = 0, icon = 134215, class = 7, sub = 9 }
-			for k, v in pairs(extra or {}) do it[k] = v end
-			W.items[id] = it
-		end
-		herb(2447, "Peacebloom") herb(3818, "Fadeleaf") herb(13463, "Dreamfoil") herb(2770, "Copper Ore", { sub = 7 })
-		herb(268415, "Commonplace Herb Seeds") herb(19726, "Bloodvine", { class = 12 }) -- bound in the sim
-		local mf = CreateFrame("Frame", "MailFrame", UIParent)
-		mf:SetSize(340, 420)
-		mf:SetPoint("TOPLEFT", 60, -120)
-		mf:Hide()
-		for i, name in ipairs({ "MailFrameTab1", "MailFrameTab2" }) do
-			local t = CreateFrame("Button", name, mf)
-			t:SetSize(80, 30)
-			t:SetPoint("TOPLEFT", mf, "BOTTOMLEFT", 6 + (i - 1) * 84, 2)
-		end
-		-- Sending mail (the sim has none): attachments come off the cursor,
-		-- SendMail takes them out of the bags a moment later.
-		local M = { att = {}, sent = {}, known = { bankalt = true } }
-		e.SC.out = M
-		rawset(_G, "ATTACHMENTS_MAX_SEND", 12)
-		rawset(_G, "GetInboxNumItems", function() return 0, 0 end)
-		rawset(_G, "GetInboxHeaderInfo", function() return nil end)
-		rawset(_G, "ClickSendMailItemButton", function(i)
-			local c = W.cursor
-			if not (c and c.kind == "item") or M.att[i] or M.refuseAttach then return end
-			M.att[i] = { bag = c.bag, slot = c.slot, id = c.id, count = P.bags[c.bag][c.slot].count }
-			W.cursor = nil
-		end)
-		rawset(_G, "GetSendMailItem", function(i)
-			local a = M.att[i]
-			if a then local d = W.item(a.id) return d.name, a.id, d.icon, a.count, d.q end
-		end)
-		rawset(_G, "GetSendMailPrice", function() local n = 0 for _ in pairs(M.att) do n = n + 1 end return math.max(30, n * 30) end)
-		rawset(_G, "ClearSendMail", function() M.att = {} M.cleared = (M.cleared or 0) + 1 end)
-		rawset(_G, "SetSendMailMoney", function(c) M.money = c end)
-		rawset(_G, "SetSendMailCOD", function(c) M.cod = c end)
-		-- The game's question for characters it does not know (StaticPopup1).
-		local pop = CreateFrame("Frame", "StaticPopup1", UIParent)
-		pop:SetSize(320, 80)
-		pop:SetPoint("TOP", 0, -140)
-		pop.text = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		pop.text:SetPoint("CENTER")
-		pop.button1 = CreateFrame("Button", "StaticPopup1Button1", pop)
-		pop.button1:SetSize(100, 20)
-		pop.button1:SetPoint("BOTTOM", 0, 8)
-		pop.button1:SetScript("OnClick", function() if M.answer and not M.blockClick then M.clicks = (M.clicks or 0) + 1 M.answer(true) end end)
-		pop:Hide()
-		M.pop = pop
-		local realSend
-		rawset(_G, "SendMail", function(to, subject, body)
-			if M.ask and not M.answering then
-				pop.text:SetText(("This character might be someone you don't know.\nReally send %s these items?"):format(to))
-				pop:Show()
-				-- Accept is greyed for the first three seconds.
-				pop.button1:Disable()
-				C_Timer.After(3, function() pop.button1:Enable() end)
-				M.answer = function(yes)
-					pop:Hide()
-					M.answer = nil
-					if yes then M.answering = true realSend(to, subject, body) M.answering = nil end
-				end
-				return
-			end
-			realSend(to, subject, body)
-		end)
-		realSend = function(to, subject, body)
-			local att = M.att
-			C_Timer.After(0.2, function()
-				if not M.known[tostring(to):lower()] then
-					W.fire("UI_ERROR_MESSAGE", 0, "Cannot find character.")
-					W.fire("MAIL_FAILED")
-					return
-				end
-				local n, stacks = 0, 0
-				for _, a in pairs(att) do
-					P.bags[a.bag][a.slot] = nil
-					n, stacks = n + a.count, stacks + 1
-				end
-				W.addMoney(-stacks * 30)
-				M.sent[#M.sent + 1] = { to = to, subject = subject, body = body, stacks = stacks, count = n }
-				M.att = {}
-				W.fire("BAG_UPDATE", 0) W.fire("BAG_UPDATE_DELAYED")
-				W.fire("MAIL_SEND_SUCCESS")
-			end)
-		end
-		local M0 = ME()
-		M0.db.mailout.auto, M0.db.mailout.ore, M0.db.mailout.herbs = false, false, true
-		M0.root.mailTo = nil
-		-- A reagent bag (bag 5), with a herb stack in it.
-		rawset(_G, "NUM_BAG_SLOTS", 4)
-		rawset(_G, "NUM_REAGENTBAG_SLOTS", 1)
-		P.bagSize[5], P.bags[5] = 12, {}
-		local realm = tostring(M0.charKey):match("%-(.*)$") or ""
-		M0.root.chars["Bankalt-" .. realm] = M0.root.chars["Bankalt-" .. realm] or "Bankalt-" .. realm
+		mailSetup(e)
 	end,
 	script = function(e)
 		local M, O = e.SC.out, ME().MailOut
@@ -570,6 +619,57 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		close()
 		e.wait(1)
 		e.expect(not O:Busy() and e.chatHas("the mailbox closed"), "Closing the mailbox stops the run")
+		M.ask = false
+		close()
+		e.wait(0.3)
+		-- Slash commands.
+		SlashCmdList.MAGEEVERYTHING("mailherbs Otheralt")
+		e.expect(O:Recipient() == "Otheralt", "/mage mailherbs Name sets who gets them, as typed")
+		SlashCmdList.MAGEEVERYTHING("mailherbs off")
+		e.expect(O:Recipient() == nil, "/mage mailherbs off clears it")
+		O:SetRecipient("Bankalt", true)
+		ME().db.mailout.auto = false
+		rawset(_G, "IsShiftKeyDown", nil)
+		open()
+		e.wait(0.6)
+		O:TogglePanel(true)
+		e.wait(0.3)
+		e.expect(ME().Errors:Count() == 0, "No errors (" .. ME().Errors:Count() .. ")")
+	end })
+
+add({ key = "econmailask", name = "Mailbox: the game's question before mail to someone it does not know", group = "Town",
+	desc = "The game asks 'This character might be someone you don't know' before mail to a character not on your friends list or in your guild. Mail herbs waits for it, stops cleanly on Cancel and, with 'Accept for my own bank alt' on, presses Accept once the countdown is over, only for the saved alt, also when the question is a window of its own.",
+	zone = TARREN,
+	setup = function(e) mailSetup(e) end,
+	script = function(e)
+		local M, O = e.SC.out, ME().MailOut
+		local mf = e.frame("MailFrame")
+		local function open()
+			mf:Show()
+			W.fire("MAIL_SHOW")
+		end
+		local function close()
+			W.fire("MAIL_CLOSED")
+			mf:Hide()
+		end
+		local function stock(stacks)
+			for _ = 1, stacks do
+				for b = 0, 4 do
+					local put
+					for s = 1, P.bagSize[b] do
+						if not P.bags[b][s] then P.bags[b][s] = { id = ({ 2447, 3818, 13463 })[(s % 3) + 1], count = 20 } put = true break end
+					end
+					if put then break end
+				end
+			end
+			W.fire("BAG_UPDATE", 0) W.fire("BAG_UPDATE_DELAYED")
+		end
+		local function herbStacks()
+			local n = 0
+			for b = 0, 5 do for s = 1, P.bagSize[b] or 0 do local x = P.bags[b][s] if x and (x.id == 2447 or x.id == 3818 or x.id == 13463) then n = n + 1 end end end
+			return n
+		end
+		O:SetRecipient("Bankalt", true)
 		-- The game asks first ("someone you don't know"): it waits for your
 		-- answer, however long, and never answers it itself.
 		M.ask = true
@@ -623,26 +723,31 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		M.blockClick = true
 		O:Send(true)
 		e.wait(9)
-		e.expect(M.pop:IsShown() and O:Busy() and e.chatHas("did not let the add%-on press Accept"), "When the press does nothing it says so and waits for you")
+		e.expect(M.pop:IsShown() and O:Busy() and e.chatHas("pressed Accept but the game did not take it from an add%-on"), "When the press does nothing it says so and waits for you")
 		M.answer(true)
 		e.wait(2)
 		e.expect(not O:Busy() and herbStacks() == 0, "Pressed by hand, the mail goes")
 		M.blockClick = nil
+		-- A question in a window of its own, Accept counting down: found and
+		-- pressed once the countdown is over.
+		M.ask, M.askCustom = false, true
+		M.clicks = 0
+		stock(2)
+		e.wait(0.5)
+		O:Send(true)
+		e.wait(1.5)
+		e.expect(M.custom:IsShown() and M.clicks == 0 and O:Busy(), "A question in its own window: not pressed during its countdown")
+		e.expect(O.AskFrame("Bankalt") == M.custom, "...but found, by the name in its text")
+		SlashCmdList.MAGEEVERYTHING("mailherbs popup")
+		e.expect(e.chatHas("Dialog SimMailQuestion") and e.chatHas("Accept %(%d%) %(greyed%) %*"), "/mage mailherbs popup lists the dialog, its text and its buttons")
+		e.wait(4)
+		e.expect(M.clicks == 1 and not M.custom:IsShown() and not O:Busy() and herbStacks() == 0, "Pressed once Accept can be pressed, and the mail goes")
+		-- One that names someone else is never pressed.
+		e.expect(not O.Names("really send bankalts these items?", "bankalt") and O.Names("really send bankalt-realm these items?", "bankalt"), "Only the saved name counts (a realm after it is fine, a longer name is not)")
+		M.askCustom, M.ask = false, true
 		ME().db.mailout.acceptOwn = false
 		M.ask = false
 		close()
-		e.wait(0.3)
-		-- Slash commands.
-		SlashCmdList.MAGEEVERYTHING("mailherbs Otheralt")
-		e.expect(O:Recipient() == "Otheralt", "/mage mailherbs Name sets who gets them, as typed")
-		SlashCmdList.MAGEEVERYTHING("mailherbs off")
-		e.expect(O:Recipient() == nil, "/mage mailherbs off clears it")
-		O:SetRecipient("Bankalt", true)
-		ME().db.mailout.auto = false
-		rawset(_G, "IsShiftKeyDown", nil)
-		open()
-		e.wait(0.6)
-		O:TogglePanel(true)
 		e.wait(0.3)
 		e.expect(ME().Errors:Count() == 0, "No errors (" .. ME().Errors:Count() .. ")")
 	end })

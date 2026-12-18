@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.28"] = {
+		"Fixed: 'Accept for my own bank alt' did not press Accept. It only looked at the game's standard popups and read their text in one place, so a question drawn in another window (or restyled by a skin) was never found, and it said nothing. It now also finds the question in any dialog window by the name in its text, finds Accept by its label (also while it counts down, 'Accept (3)'), presses it once the countdown is over, and waits for you while a question is up instead of giving up after 12 seconds.",
+		"When it cannot find or press Accept it now says so and lists what is on screen. /mage mailherbs popup does the same at any time: run it while the question is up and send me what it prints if Accept is still not pressed.",
+	},
 	["1.42.27"] = {
 		"New: the pick log. Every herb, ore and extra you loot is kept with the time, the spot (to about a yard), what and how many, the layer and whether you were on a route; the newest 20,000 (about 1 MB). /mage picklog sums it up.",
 		"Herb routes learn from it. Spots by time of day: each route stop you pass is noted with whether it had a herb, per three-hour band of your clock, and a spot that is usually bare at this time of day (or full) counts for less (or more) in routes built now, once it has been passed 3 times in that band. Real leg times: the seconds from one stop to the next (picking and fights left out, long stops thrown away); once a leg has been walked twice, routes cost it by its real time instead of the distance alone. Route stats (More) shows what it has learned. Each can be turned off in Options.",

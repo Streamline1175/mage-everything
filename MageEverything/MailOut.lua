@@ -362,16 +362,30 @@ local function step()
 					r.noAccept = true
 					ME:Print(("Mail herbs: not accepting the game's question for you: %s is not a character you have logged in on with this add-on. Accept it yourself, or log in on %s once."):format(r.to, r.to))
 				else
-					local b = ask.button1 or ask.Button1 or (ask.GetName and G((ask:GetName() or "") .. "Button1"))
-					if b and b.IsEnabled and b:IsEnabled() and b:IsShown() then
+					local b = Out.AcceptButton(ask)
+					r.askSince = r.askSince or now
+					if not b then
+						if now - r.askSince > 6 then
+							r.noAccept = true
+							ME:Print("Mail herbs: found the game's question but not its Accept button, so press it yourself. What is on screen:")
+							Out:PopupReport()
+						end
+					elseif ME.Bool(b:IsEnabled()) and ME.Bool(b:IsShown()) then
+						-- Only once the game lets Accept be pressed (after its countdown).
 						if not r.clickedAt then
 							r.clickedAt = now
-							pcall(b.Click, b)
+							r.presses = (r.presses or 0) + 1
+							pcall(b.Click, b, "LeftButton")
 						elseif now - r.clickedAt > 4 then
 							-- Still there: the game did not let an add-on press it.
 							r.noAccept = true
-							ME:Print("Mail herbs: the game did not let the add-on press Accept. Press it yourself; the mail waits for you.")
+							ME:Print("Mail herbs: pressed Accept but the game did not take it from an add-on. Press it yourself; the mail waits for you. What is on screen:")
+							Out:PopupReport()
 						end
+					elseif now - r.askSince > 20 then
+						r.noAccept = true
+						ME:Print("Mail herbs: the game's Accept stayed greyed, so press it yourself. What is on screen:")
+						Out:PopupReport()
 					end
 				end
 			elseif not Out.toldAsk then
@@ -381,37 +395,172 @@ local function step()
 		elseif r.asked then
 			r.askGone = r.askGone or now
 			-- Answered: the next mail may be asked about again.
-			r.clickedAt = nil
+			r.clickedAt, r.askSince = nil, nil
 			if now - r.askGone > 6 then finish("cancelled") end
-		elseif now > r.deadline then finish("timeout") end
+		else
+			-- Nothing found that names the alt: with accepting on, say what
+			-- is on screen once (a question this add-on cannot see).
+			r.waitSince = r.waitSince or now
+			if db().acceptOwn and not r.toldNone and now - r.waitSince > 5 and #Out.Dialogs(true) > 0 then
+				r.toldNone = true
+				ME:Print(("Mail herbs: waiting for the mail to go, but found no question naming %s to accept. If the game is asking, press Accept yourself. What is on screen:"):format(r.to))
+				Out:PopupReport()
+			end
+			-- A game popup still up (one this add-on cannot read): keep waiting.
+			if #Out.Dialogs(false) > 0 then r.deadline = math.max(r.deadline, now + 2) end
+			if now > r.deadline then finish("timeout") end
+		end
 	end
 end
 
 -- The game's question about the mail on screen (a dialog naming who it is for).
 -- The name must stand on its own in the text: El-Montero is not
--- El-Monteros.
+-- El-Monteros (a realm after it, El-Montero-Realm, is still the name).
 local function names(text, want)
 	local from = 1
 	while true do
 		local a, b = text:find(want, from, true)
 		if not a then return false end
 		local before, after = text:sub(a - 1, a - 1), text:sub(b + 1, b + 1)
-		if not before:find("[%w%-]") and not after:find("[%w%-]") then return true end
+		if not before:find("[%w%-]") and not after:find("%w") then return true end
 		from = b + 1
 	end
 end
+Out.Names = names
+
+local function shown(f) return type(f) == "table" and f.IsShown and ME.Bool(f:IsShown()) end
+-- Every piece of text a frame shows, a few levels down.
+local function texts(f, depth, out)
+	out = out or {}
+	if f.GetRegions then
+		for _, r in ipairs({ f:GetRegions() }) do
+			if r.GetObjectType and r:GetObjectType() == "FontString" and shown(r) then
+				local t = ME.Plain(r:GetText())
+				if type(t) == "string" and t ~= "" then out[#out + 1] = t end
+			end
+		end
+	end
+	if depth > 0 and f.GetChildren then
+		for _, c in ipairs({ f:GetChildren() }) do
+			if shown(c) then texts(c, depth - 1, out) end
+		end
+	end
+	return out
+end
+local function textOf(f)
+	local fs = f.text or f.Text or (f.GetTextFontString and f:GetTextFontString())
+	local t = fs and fs.GetText and ME.Plain(fs:GetText())
+	if type(t) == "string" and t ~= "" then return t end
+	return table.concat(texts(f, 2), "\n")
+end
+Out.TextOf = textOf
+
+-- The dialogs on screen: the game's popups first, then any other
+-- dialog-like window (some clients and skins use their own).
+local DIALOG_STRATA = { DIALOG = true, FULLSCREEN_DIALOG = true, FULLSCREEN = true, TOOLTIP = false }
+function Out.Dialogs(wide)
+	local list, seen = {}, {}
+	local function add(f)
+		if shown(f) and not seen[f] then seen[f] = true list[#list + 1] = f end
+	end
+	for i = 1, tonumber(G("STATICPOPUP_NUMDIALOGS")) or 4 do add(G("StaticPopup" .. i)) end
+	local disp = G("StaticPopup_DisplayedFrames")
+	if type(disp) == "table" then for _, f in pairs(disp) do add(f) end end
+	if wide and G("UIParent") and UIParent.GetChildren then
+		for _, f in ipairs({ UIParent:GetChildren() }) do
+			if shown(f) and f.GetFrameStrata and DIALOG_STRATA[f:GetFrameStrata()] then add(f) end
+		end
+	end
+	return list
+end
+
 function Out.AskFrame(to)
 	local want = tostring(to or ""):lower()
 	if want == "" then return nil end
-	for i = 1, tonumber(G("STATICPOPUP_NUMDIALOGS")) or 4 do
-		local f = G("StaticPopup" .. i)
-		if type(f) == "table" and f.IsShown and f:IsShown() then
-			local fs = f.text or f.Text or (f.GetTextFontString and f:GetTextFontString())
-			local t = fs and fs.GetText and ME.Plain(fs:GetText())
-			if type(t) == "string" and names(t:lower(), want) then return f end
-		end
+	for _, f in ipairs(Out.Dialogs(false)) do
+		if names(textOf(f):lower(), want) then return f end
+	end
+	-- Not one of the game's popups: look wider, at most once a second.
+	local now = GetTime()
+	if (Out.wideAt or 0) + 1 > now then return Out.wideHit end
+	Out.wideAt, Out.wideHit = now, nil
+	for _, f in ipairs(Out.Dialogs(true)) do
+		if names(textOf(f):lower(), want) then Out.wideHit = f return f end
 	end
 	return nil
+end
+
+-- The Accept button of a dialog (also one counting down, "Accept (3)").
+local ACCEPTS
+local function acceptWords()
+	if ACCEPTS then return ACCEPTS end
+	ACCEPTS = { "accept", "yes", "okay", "ok", "send" }
+	for _, g in ipairs({ "ACCEPT", "YES", "OKAY", "SEND_LABEL" }) do
+		local v = G(g)
+		if type(v) == "string" and v ~= "" then ACCEPTS[#ACCEPTS + 1] = v:lower() end
+	end
+	return ACCEPTS
+end
+local function buttonText(b)
+	local t = (b.GetText and ME.Plain(b:GetText())) or (b.Text and b.Text.GetText and ME.Plain(b.Text:GetText()))
+	if not t and b.GetFontString then local fs = b:GetFontString() t = fs and ME.Plain(fs:GetText()) end
+	return type(t) == "string" and t or nil
+end
+local function isAccept(b)
+	local t = buttonText(b)
+	if not t then return false end
+	t = t:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", "")
+	for _, w in ipairs(acceptWords()) do
+		if t == w or t:sub(1, #w + 1) == w .. " " or t:sub(1, #w + 1) == w .. "(" then return true end
+	end
+	return false
+end
+local function buttons(f, depth, out)
+	out = out or {}
+	if f.GetChildren then
+		for _, c in ipairs({ f:GetChildren() }) do
+			if c.GetObjectType and c:GetObjectType() == "Button" then out[#out + 1] = c end
+			if depth > 0 then buttons(c, depth - 1, out) end
+		end
+	end
+	return out
+end
+function Out.AcceptButton(f)
+	local name = f.GetName and f:GetName()
+	for _, b in ipairs({ f.button1, f.Button1, name and G(name .. "Button1") }) do
+		if type(b) == "table" and b.Click then return b end
+	end
+	for _, b in ipairs(buttons(f, 3)) do
+		if shown(b) and isAccept(b) then return b end
+	end
+	return nil
+end
+
+-- /mage mailherbs popup: what dialogs are on screen, to sort out one this
+-- add-on cannot find or press.
+function Out:PopupReport()
+	local list = Out.Dialogs(true)
+	if #list == 0 then ME:Print("Mail herbs: no dialog on screen. Run this while the game's question is up.") return end
+	for _, f in ipairs(list) do
+		local name = f.GetName and f:GetName() or "(no name)"
+		local which = f.which and (" which=" .. tostring(f.which)) or ""
+		local t = textOf(f):gsub("\n", " / ")
+		if #t > 90 then t = t:sub(1, 90) .. "..." end
+		local bl = {}
+		for _, b in ipairs(buttons(f, 3)) do
+			if shown(b) then
+				local bt = buttonText(b)
+				if bt then bl[#bl + 1] = ("%s%s%s"):format(bt, b.IsEnabled and not b:IsEnabled() and " (greyed)" or "", isAccept(b) and " *" or "") end
+			end
+		end
+		ME:Print(("Dialog %s%s [%s]: \"%s\" buttons: %s"):format(name, which, tostring(f.GetFrameStrata and f:GetFrameStrata() or "?"), t, #bl > 0 and table.concat(bl, ", ") or "none"))
+	end
+	local to = Out:Recipient()
+	if to then
+		local ask = Out.AskFrame(to)
+		ME:Print(ask and ("The question for %s: found (%s), Accept button: %s."):format(to, tostring(ask:GetName() or "no name"), Out.AcceptButton(ask) and "found" or "not found")
+			or ("No dialog naming %s found."):format(to))
+	end
 end
 function Out.AskShown(to) return Out.AskFrame(to) ~= nil end
 

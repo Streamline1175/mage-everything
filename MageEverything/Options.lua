@@ -1924,6 +1924,8 @@ local function slash(msg)
 		ME.MailOut:TogglePanel()
 	elseif msg == "tsm" or msg == "tsm age" then
 		ME.TSMAge:Report()
+	elseif msg == "mailherbs popup" or msg == "mailherbs dialog" then
+		ME.MailOut:PopupReport()
 	elseif msg == "mailherbs bags" then
 		ME.MailOut:BagReport()
 	elseif msg == "mailherbs send" then
