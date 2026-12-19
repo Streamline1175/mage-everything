@@ -401,13 +401,19 @@ local function step()
 			-- Nothing found that names the alt: with accepting on, say what
 			-- is on screen once (a question this add-on cannot see).
 			r.waitSince = r.waitSince or now
-			if db().acceptOwn and not r.toldNone and now - r.waitSince > 5 and #Out.Dialogs(true) > 0 then
+			if db().acceptOwn and not r.toldNone and now - r.waitSince > 5 and (#Out.Dialogs(true) > 0 or (Out.locked or 0) > 0) then
 				r.toldNone = true
-				ME:Print(("Mail herbs: waiting for the mail to go, but found no question naming %s to accept. If the game is asking, press Accept yourself. What is on screen:"):format(r.to))
-				Out:PopupReport()
+				if (Out.locked or 0) > 0 then
+					ME:Print(("Mail herbs: the game most likely asks about mail to %s in a protected window that add-ons may not read or press, so Accept has to be pressed by you. The add-on keeps going once you do. ('Accept for my own bank alt' can be turned off: it cannot help with this question.)"):format(r.to))
+				else
+					ME:Print(("Mail herbs: waiting for the mail to go, but found no question naming %s to accept. If the game is asking, press Accept yourself. What is on screen:"):format(r.to))
+					Out:PopupReport()
+				end
 			end
 			-- A game popup still up (one this add-on cannot read): keep waiting.
 			if #Out.Dialogs(false) > 0 then r.deadline = math.max(r.deadline, now + 2) end
+			-- A protected window may hold the question: give you a minute to answer it.
+			if (Out.locked or 0) > 0 then r.deadline = math.max(r.deadline, r.waitSince + 60) end
 			if now > r.deadline then finish("timeout") end
 		end
 	end
@@ -428,7 +434,19 @@ local function names(text, want)
 end
 Out.Names = names
 
-local function shown(f) return type(f) == "table" and f.IsShown and ME.Bool(f:IsShown()) end
+-- A protected (forbidden) game window: an add-on may not even ask whether
+-- it is shown, so it is left alone and only counted.
+local function forbidden(f)
+	if type(f) ~= "table" or not f.IsForbidden then return false end
+	local ok, v = pcall(f.IsForbidden, f)
+	return not ok or ME.Bool(v)
+end
+Out.Forbidden = forbidden
+local function shown(f)
+	if type(f) ~= "table" or not f.IsShown or forbidden(f) then return false end
+	local ok, v = pcall(f.IsShown, f)
+	return ok and ME.Bool(v)
+end
 -- Every piece of text a frame shows, a few levels down.
 local function texts(f, depth, out)
 	out = out or {}
@@ -466,10 +484,17 @@ function Out.Dialogs(wide)
 	for i = 1, tonumber(G("STATICPOPUP_NUMDIALOGS")) or 4 do add(G("StaticPopup" .. i)) end
 	local disp = G("StaticPopup_DisplayedFrames")
 	if type(disp) == "table" then for _, f in pairs(disp) do add(f) end end
+	local locked = 0
 	if wide and G("UIParent") and UIParent.GetChildren then
 		for _, f in ipairs({ UIParent:GetChildren() }) do
-			if shown(f) and f.GetFrameStrata and DIALOG_STRATA[f:GetFrameStrata()] then add(f) end
+			if forbidden(f) then
+				locked = locked + 1
+			elseif shown(f) and f.GetFrameStrata then
+				local ok, strata = pcall(f.GetFrameStrata, f)
+				if ok and DIALOG_STRATA[strata] then add(f) end
+			end
 		end
+		Out.locked = locked
 	end
 	return list
 end
@@ -540,7 +565,11 @@ end
 -- add-on cannot find or press.
 function Out:PopupReport()
 	local list = Out.Dialogs(true)
-	if #list == 0 then ME:Print("Mail herbs: no dialog on screen. Run this while the game's question is up.") return end
+	if #list == 0 then
+		ME:Print("Mail herbs: no dialog on screen that an add-on may read. Run this while the game's question is up.")
+		if (Out.locked or 0) > 0 then ME:Print(("%d protected game window(s) skipped: add-ons may not read or press those."):format(Out.locked)) end
+		return
+	end
 	for _, f in ipairs(list) do
 		local name = f.GetName and f:GetName() or "(no name)"
 		local which = f.which and (" which=" .. tostring(f.which)) or ""
@@ -560,6 +589,9 @@ function Out:PopupReport()
 		local ask = Out.AskFrame(to)
 		ME:Print(ask and ("The question for %s: found (%s), Accept button: %s."):format(to, tostring(ask:GetName() or "no name"), Out.AcceptButton(ask) and "found" or "not found")
 			or ("No dialog naming %s found."):format(to))
+	end
+	if (Out.locked or 0) > 0 then
+		ME:Print(("%d protected game window(s) skipped: add-ons may not read or press those."):format(Out.locked))
 	end
 end
 function Out.AskShown(to) return Out.AskFrame(to) ~= nil end

@@ -392,6 +392,14 @@ local function mailSetup(e)
 			end
 			return
 		end
+		if M.askLocked and not M.answering then
+			-- Asked in the protected window: nothing an add-on can read or press.
+			M.answer = function(yes)
+				M.answer = nil
+				if yes then M.answering = true realSend(to, subject, body) M.answering = nil end
+			end
+			return
+		end
 		if M.ask and not M.answering then
 			pop.text:SetText(("This character might be someone you don't know.\nReally send %s these items?"):format(to))
 			pop:Show()
@@ -748,6 +756,55 @@ add({ key = "econmailask", name = "Mailbox: the game's question before mail to s
 		ME().db.mailout.acceptOwn = false
 		M.ask = false
 		close()
+		e.wait(0.3)
+		e.expect(ME().Errors:Count() == 0, "No errors (" .. ME().Errors:Count() .. ")")
+	end })
+
+add({ key = "econmaillocked", name = "Mailbox: the game's question in a protected window", group = "Town",
+	desc = "When the game asks in a window it protects from add-ons, Mail herbs leaves it alone (no errors), says Accept has to be pressed by you, waits a minute for it, and carries on once you do.",
+	zone = TARREN,
+	setup = function(e) mailSetup(e) end,
+	script = function(e)
+		local M, O = e.SC.out, ME().MailOut
+		local mf = e.frame("MailFrame")
+		mf:Show()
+		W.fire("MAIL_SHOW")
+		e.wait(1)
+		local n = 0
+		for b = 0, 4 do for sl = 1, P.bagSize[b] do if n < 2 and not P.bags[b][sl] then P.bags[b][sl] = { id = 2447, count = 20 } n = n + 1 end end end
+		W.fire("BAG_UPDATE", 0) W.fire("BAG_UPDATE_DELAYED")
+		e.wait(0.5)
+		O:SetRecipient("Bankalt", true)
+		-- A window the game protects (forbidden): touching it in any way is an
+		-- error for an add-on, as in the game.
+		local locked = CreateFrame("Frame", nil, UIParent)
+		local function deny() error("Attempt to access forbidden object from code tainted by an AddOn - Usage: local isShown = self:IsShown()") end
+		locked.IsForbidden = function() return true end
+		for _, m in ipairs({ "IsShown", "IsVisible", "GetFrameStrata", "GetRegions", "GetChildren", "GetName", "GetText" }) do locked[m] = deny end
+		M.locked = locked
+		ME().db.mailout.acceptOwn = true
+		M.askLocked = true
+		local sent0 = #M.sent
+		O:Send(true)
+		e.wait(8)
+		local dl = O.Dialogs(true)
+		e.expect(O.Forbidden(M.locked) and (O.locked or 0) >= 1, "The protected window is skipped and counted")
+		for _, f in ipairs(dl) do e.expect(f ~= M.locked, "...and never listed") end
+		e.expect(e.chatHas("in a protected window that add%-ons may not read or press"), "Chat says Accept has to be pressed by you")
+		e.wait(20)
+		e.expect(O:Busy() and #M.sent == sent0, "Still waiting for you after 28 s")
+		SlashCmdList.MAGEEVERYTHING("mailherbs popup")
+		e.expect(e.chatHas("protected game window%(s%) skipped"), "/mage mailherbs popup counts the protected windows")
+		M.answer(true)
+		e.wait(2)
+		e.expect(#M.sent == sent0 + 1 and not O:Busy(), "Pressed by you: the mail goes")
+		M.askLocked = false
+		ME().db.mailout.acceptOwn = false
+		locked.IsForbidden = nil
+		for _, m in ipairs({ "IsShown", "IsVisible", "GetFrameStrata", "GetRegions", "GetChildren", "GetName", "GetText" }) do locked[m] = nil end
+		locked:Hide()
+		W.fire("MAIL_CLOSED")
+		mf:Hide()
 		e.wait(0.3)
 		e.expect(ME().Errors:Count() == 0, "No errors (" .. ME().Errors:Count() .. ")")
 	end })

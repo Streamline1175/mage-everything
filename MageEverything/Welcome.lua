@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.42.29"] = {
+		"Fixed: Mail herbs errors ('Attempt to access forbidden object') while waiting for the game's question. Looking wider for the question ran into a window the game protects from add-ons, and every check stopped there. Protected windows are now skipped and counted.",
+		"The game most likely asks the 'someone you don't know' question in such a protected window. Add-ons may not read or press it, so 'Accept for my own bank alt' cannot answer that question. Chat now says so, and Mail herbs waits up to a minute for you to press Accept, then carries on with the next mail.",
+	},
 	["1.42.28"] = {
 		"Fixed: 'Accept for my own bank alt' did not press Accept. It only looked at the game's standard popups and read their text in one place, so a question drawn in another window (or restyled by a skin) was never found, and it said nothing. It now also finds the question in any dialog window by the name in its text, finds Accept by its label (also while it counts down, 'Accept (3)'), presses it once the countdown is over, and waits for you while a question is up instead of giving up after 12 seconds.",
 		"When it cannot find or press Accept it now says so and lists what is on screen. /mage mailherbs popup does the same at any time: run it while the question is up and send me what it prints if Accept is still not pressed.",
