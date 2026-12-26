@@ -219,40 +219,34 @@ end
 ---------------------------------------------------------------------------
 -- Loot counting
 ---------------------------------------------------------------------------
-local function toPattern(fmt)
-	if type(fmt) ~= "string" then return nil end
-	local p = fmt:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1")
-	p = p:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
-	return "^" .. p .. "$"
-end
-
-local patterns
-local function lootPatterns()
-	if patterns then return patterns end
-	patterns = {}
-	-- Multiple first, so "x5" is not swallowed by the single pattern.
-	for _, g in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF" }) do
-		local p = toPattern(_G[g])
-		if p then patterns[#patterns + 1] = p end
-	end
-	if #patterns == 0 then patterns = { "^You receive loot: (.+)x(%d+)%.$", "^You receive loot: (.+)%.$" } end
-	return patterns
-end
-
+-- Picked: HERB_LOOTED (id, how many). Since 17 December 2026 the high herbs
+-- now and then have a Black Lotus along with them: that is no Black Lotus
+-- spot and no second pick, so it goes out as HERB_EXTRA.
+local LOTUS = 13468
+local TOGETHER = 1.5     -- seconds: one node's herbs come in one go (the next is a 2 s cast away)
+local nodeAt = -1e9      -- when a herb with a node of its own was last picked
+local loose              -- a lotus whose herb, if it has one, is still to come
 local function onLoot(text)
-	if type(text) ~= "string" or ME.issecret(text) then return end
-	for _, p in ipairs(lootPatterns()) do
-		local link, qty = text:match(p)
-		if link then
-			local id = tonumber(link:match("item:(%d+)"))
-			if id and TRACKED[id] then
-				local c = counts()
-				c[id] = (c[id] or 0) + (tonumber(qty) or 1)
-				Herbs:Refresh()
-				ME:Fire("HERB_LOOTED", id, tonumber(qty) or 1)
-			end
-			return
-		end
+	local link, qty, pushed = ME.Loot.ParseItem(text)
+	local id = link and tonumber(link:match("item:(%d+)"))
+	if not (id and TRACKED[id]) or ME.Loot.Handed(pushed) then return end
+	local c = counts()
+	c[id] = (c[id] or 0) + qty
+	Herbs:Refresh()
+	if id ~= LOTUS then
+		local own = Herbs.NodeInfo(id) ~= nil
+		if own then nodeAt = GetTime() end
+		ME:Fire("HERB_LOOTED", id, qty)
+		local l = own and loose
+		if l then loose = nil ME:Fire("HERB_EXTRA", LOTUS, l.qty) end
+	elseif GetTime() - nodeAt < TOGETHER then
+		ME:Fire("HERB_EXTRA", id, qty)
+	else
+		local l = { qty = qty }
+		loose = l
+		ME.After(0.5, function()
+			if loose == l then loose = nil ME:Fire("HERB_LOOTED", LOTUS, l.qty) end
+		end)
 	end
 end
 

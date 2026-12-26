@@ -83,25 +83,57 @@ local function picked(map)
 	return ME.root.picked[map]
 end
 local function spotKey(n) return ("%.4f:%.4f"):format(n.x, n.y) end
+-- The overlay is drawn 30 times a second: a loop's keys and its legs'
+-- points are made once and kept while the stop and the leg stay the same.
+local WEAK = { __mode = "k" }
+local stopKeys, legPolys = setmetatable({}, WEAK), setmetatable({}, WEAK)
+local function stopKey(s)
+	local k = stopKeys[s]
+	if not (k and k[2] == s.x and k[3] == s.y) then
+		k = { spotKey(s), s.x, s.y }
+		stopKeys[s] = k
+	end
+	return k[1]
+end
+local function legPoints(route, legs, i)
+	local all = legPolys[route]
+	if not all then all = {} legPolys[route] = all end
+	local e, leg, from, to = all[i], legs and legs[i], route[i], route[i % #route + 1]
+	if not (e and e.from == from and e.to == to and e.leg == leg and e.pts == (leg and leg.pts)) then
+		e = { from = from, to = to, leg = leg, pts = leg and leg.pts, poly = ME.Routes.LegPoly(route, legs, i) }
+		all[i] = e
+	end
+	return e.poly
+end
 
 local function spots(map)
 	local now = GetTime()
-	local kind = ME.Routes:Mode()
-	if spotsCache.map ~= map or spotsCache.kind ~= kind or now - spotsCache.at > 5 then
-		spotsCache.kind = kind
-		local list = {}
+	local c, kind = spotsCache, ME.Routes:Mode()
+	if c.map ~= map or c.kind ~= kind or now - c.at > 5 then
+		c.at = now
 		-- The kinds the routes gather (herbs, ore or both; ore only with Mining).
-		for _, n in ipairs(ME.HerbMap:GatherNodes(map, ME.Routes:Kinds())) do
-			local best, bc = n.id, 0
-			for id, c in pairs(n.ids or {}) do if c > bc then best, bc = id, c end end
-			if best then
-				local _, _, icon, r, g, b = ME.Gather.NodeInfo(best)
-				list[#list + 1] = { x = n.x, y = n.y, id = best, icon = icon, r = r or 0.7, g = g or 0.7, b = b or 0.7, key = spotKey(n) }
+		local nodes, stamp = ME.HerbMap:GatherNodes(map, ME.Routes:Kinds())
+		local skill = ME.Routes:SkillSum() -- the dots' colours go by it
+		-- Worked out again only when the zone's spots or your skill changed.
+		if c.map ~= map or c.kind ~= kind or c.stamp ~= stamp or c.skill ~= skill then
+			local list, info = {}, {}
+			for _, n in ipairs(nodes) do
+				local best, bc = n.id, 0
+				for id, k in pairs(n.ids or {}) do if k > bc then best, bc = id, k end end
+				if best then
+					local i = info[best]
+					if not i then
+						local _, _, icon, r, g, b = ME.Gather.NodeInfo(best)
+						i = { icon, r or 0.7, g or 0.7, b or 0.7 }
+						info[best] = i
+					end
+					list[#list + 1] = { x = n.x, y = n.y, id = best, icon = i[1], r = i[2], g = i[3], b = i[4], key = spotKey(n) }
+				end
 			end
+			c.map, c.kind, c.stamp, c.skill, c.list = map, kind, stamp, skill, list
 		end
-		spotsCache.map, spotsCache.at, spotsCache.list = map, now, list
 	end
-	return spotsCache.list
+	return c.list
 end
 
 -- A pick: the spot you stand at starts regrowing.
@@ -257,6 +289,7 @@ local function wanted()
 	if following and not wasFollowing then suppressed = false end
 	wasFollowing = following
 	if suppressed or not d.enabled then return false end
+	if not ME.HerbMap.Here() then return false end -- a dungeon, or a cave without a map
 	if d.hideCombat and ME.Plain(UnitAffectingCombat("player")) then return false end
 	if following then return true end
 	return d.always and true or false
@@ -316,19 +349,7 @@ end
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
-local function bagsFree()
-	local C = G("C_Container")
-	local fn = (C and C.GetContainerNumFreeSlots) or G("GetContainerNumFreeSlots")
-	if not fn then return nil end
-	local n = 0
-	for bag = 0, 4 do
-		local ok, free = pcall(fn, bag)
-		free = ok and tonumber(ME.Plain(free)) or 0
-		n = n + free
-	end
-	return n
-end
-
+local function bagsFree() return ME.Focus.BagsFree() end
 Overlay.BagsFree = bagsFree
 
 local function clock(T)
@@ -503,7 +524,7 @@ function Overlay:Draw(dt)
 		local n = #route
 		local nextIdx = follow and follow.idx
 		for i = 1, n do
-			local poly = R_.LegPoly(route, legs, i)
+			local poly = legPoints(route, legs, i)
 			local into = nextIdx and i % n + 1 == nextIdx
 			if not into then
 				local faint = clean and follow and stepsAhead(i) >= A - 1
@@ -559,7 +580,7 @@ function Overlay:Draw(dt)
 	end
 	-- Herb spots near you (dimmed while they regrow).
 	local onRoute = {}
-	for _, s in ipairs(route or {}) do onRoute[spotKey(s)] = true end
+	for _, s in ipairs(route or {}) do onRoute[stopKey(s)] = true end
 	if d.spots ~= false then
 		local shown = 0
 		for _, s in ipairs(spots(map)) do
@@ -596,8 +617,8 @@ function Overlay:Draw(dt)
 				local px, py = proj(s)
 				local isNext = s == nextStop
 				if inView(px, py, isNext and 14 or 8) then
-					local left = regrowLeft(map, spotKey(s))
-					local upAgo = Live and Live:UpAgo(map, spotKey(s))
+					local left = regrowLeft(map, stopKey(s))
+					local upAgo = Live and Live:UpAgo(map, stopKey(s))
 					if upAgo then left = 0 end
 					-- Clean: stops beyond the next few are small dots.
 					local far = clean and follow and not isNext and not upAgo and stepsAhead(i) >= A
@@ -624,7 +645,7 @@ function Overlay:Draw(dt)
 						t:SetTextColor(0.55, 1, 0.65)
 						t:ClearAllPoints()
 						t:SetPoint("TOP", canvas, "CENTER", px, py - sz / 2 - 6)
-					elseif upAgo and d.labels ~= false and not (chasing and chasing.key == spotKey(s)) then
+					elseif upAgo and d.labels ~= false and not (chasing and chasing.key == stopKey(s)) then
 						local t = text(10)
 						t:SetText("UP")
 						t:SetTextColor(0.4, 1, 0.5)
@@ -701,7 +722,7 @@ function Overlay:Header(follow, map, yards)
 		else
 			f.head:SetText(("|cff73ff80Next:|r %s  -  %d yd  -  %s"):format(ME.Routes.StopName(s), (follow.dist or 0) + 0.5, clock((follow.dist or 0) / speed)))
 		end
-		local mins = math.max(1 / 60, (GetTime() - follow.started) / 60)
+		local mins = math.max(1 / 60, ME.Routes.RunSeconds(follow) / 60)
 		local rate = follow.earned / mins * 60
 		local goal = (tonumber(rdb().goldGoal) or 0) * 10000
 		local eta = ""

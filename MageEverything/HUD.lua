@@ -20,6 +20,8 @@ local BARS = {
 	{ 157, "MULTIACTIONBAR6BUTTON" }, { 169, "MULTIACTIONBAR7BUTTON" },
 }
 local binds = {}
+local exact = {}   -- the same by spell ID, for a spell wanted at one rank
+local onBar = {}   -- spell IDs on a button you can press or click
 
 local function shortKey(k)
 	k = k:gsub("SHIFT%-", "S"):gsub("CTRL%-", "C"):gsub("ALT%-", "A")
@@ -34,22 +36,26 @@ end
 -- Building that tooltip makes a big table, and the action bars are scanned
 -- every time any slot changes (item counts included), so the answer is
 -- kept per slot until that slot changes or you learn a spell.
-local realCache, realKind, realID, realAt = {}, {}, {}, {}
+local realCache, realKind, realID, realAt, realSure = {}, {}, {}, {}, {}
 local REAL_TTL = 120
+-- The spell, then what GetActionInfo said; the fourth value is false when
+-- the tooltip did not answer, so the rank is only GetActionInfo's word.
 function ME.ActionSpellID(slot, fresh)
 	local kind, id = ME.Try(GetActionInfo, slot)
 	if kind ~= "spell" or not id then return nil, kind, id end
 	local t = GetTime()
 	if not fresh and realCache[slot] and realKind[slot] == kind and realID[slot] == id and t - realAt[slot] < REAL_TTL then
-		return realCache[slot], kind, id
+		return realCache[slot], kind, id, realSure[slot]
 	end
 	local real = id
 	local TI = rawget(_G, "C_TooltipInfo")
-	local tip = TI and TI.GetAction and ME.Try(TI.GetAction, slot)
+	local get = TI and TI.GetAction
+	local tip = get and ME.Try(get, slot)
 	local tid = type(tip) == "table" and ME.Plain(tip.id)
-	if type(tid) == "number" and tid > 0 then real = tid end
-	realCache[slot], realKind[slot], realID[slot], realAt[slot] = real, kind, id, t
-	return real, kind, id
+	local sure = not get
+	if type(tid) == "number" and tid > 0 then real, sure = tid, true end
+	realCache[slot], realKind[slot], realID[slot], realAt[slot], realSure[slot] = real, kind, id, t, sure
+	return real, kind, id, sure
 end
 function ME.ForgetActionSlots(slot)
 	if type(slot) == "number" and slot > 0 then realCache[slot] = nil else wipe(realCache) end
@@ -57,14 +63,24 @@ end
 ME:On("ACTIONBAR_SLOT_CHANGED", function(slot) ME.ForgetActionSlots(slot) end)
 ME:Listen("SPELLS_UPDATED", function() ME.ForgetActionSlots() end)
 
+-- The spell a macro on an action slot casts (its rank included), or nil.
+-- Newer clients name the macro's spell in GetActionInfo, not the macro.
+function ME.MacroSpellID(slot, id)
+	local spell = id and rawget(_G, "GetMacroSpell") and ME.Plain((ME.Try(GetMacroSpell, id)))
+	if type(spell) == "number" then return spell end
+	local _, sid, sub = ME.Try(GetActionInfo, slot)
+	sid = sub == "spell" and ME.Plain(sid)
+	return type(sid) == "number" and sid or nil
+end
+
 -- The spell (or "item:<id>") an action slot casts, by name.
 local function slotName(slot)
 	local real, kind, id = ME.ActionSpellID(slot)
 	local name
 	if kind == "spell" and id then
 		name = ME.Spells.SpellName(real or id)
-	elseif kind == "macro" and id and GetMacroSpell then
-		local spellID = ME.Try(GetMacroSpell, id)
+	elseif kind == "macro" and id then
+		local spellID = ME.MacroSpellID(slot, id)
 		name = spellID and ME.Spells.SpellName(spellID)
 	end
 	if kind == "item" and id then name = "item:" .. id end
@@ -73,21 +89,42 @@ end
 ME.ActionBars, ME.ActionName, ME.ShortKey = BARS, slotName, shortKey
 
 local function rebuildBinds()
-	wipe(binds)
+	wipe(binds) wipe(exact) wipe(onBar)
+	local low = {}
 	for _, bar in ipairs(BARS) do
+		local shown = not ME.BarSize or ME.BarSize(bar[1]) > 0
 		for i = 1, 12 do
-			local name = slotName(bar[1] + i - 1)
-			if name and not binds[name] then
-				local key = GetBindingKey(bar[2] .. i)
-				if key then binds[name] = shortKey(key) end
+			local slot = bar[1] + i - 1
+			local name = slotName(slot)
+			local key = name and GetBindingKey(bar[2] .. i)
+			local id, kind, raw, sure = ME.ActionSpellID(slot)
+			if kind == "macro" then id, sure = ME.MacroSpellID(slot, raw), true end
+			if id and sure and (key or shown) then onBar[id] = true end
+			if key then
+				key = shortKey(key)
+				if id and sure and not exact[id] then exact[id] = key end
+				-- A button on a lower rank only counts when no button has
+				-- the newest one.
+				local best = id and ME.Spells.BookID(name)
+				if best and best ~= id then low[name] = low[name] or key
+				elseif not binds[name] then binds[name] = key end
 			end
 		end
 	end
+	for name, key in pairs(low) do binds[name] = binds[name] or key end
 end
 
 function ME.Keybind(key)
 	if ME.ItemID(key) then return binds[key] end
+	local def = ME.Spells.DEFS[key]
+	if def and def.rank then return exact[ME.Spell(key) or 0] end
 	return binds[ME.SpellLabel(key)]
+end
+
+-- Is this spell, at the rank the add-on means, on a button you can use?
+function ME.OnBars(key)
+	local id = ME.Spell(key)
+	return id ~= nil and onBar[id] == true
 end
 
 ---------------------------------------------------------------------------
@@ -132,10 +169,6 @@ local function build()
 	-- Main suggestion
 	main = makeSlot(root, 60)
 	main:SetPoint("TOP", root, "TOP", 0, -80)
-	if ME.db.hud.showRing then
-		main.ring = FX.Ring(main, 90, 14)
-		main.ring:SetAlpha(0.4)
-	end
 
 	local sit = root:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	sit:SetPoint("BOTTOM", main, "TOP", 0, 3)
@@ -249,7 +282,6 @@ local function build()
 	lowMana:SetText("|cff66aaffLOW MANA|r")
 	lowMana:SetAlpha(0)
 
-	HUD:BuildCurves()
 	HUD:ApplyTheme()
 	HUD:ApplySettings()
 end
@@ -268,6 +300,13 @@ function HUD:ApplySettings()
 	root:SetScale(db.scale or 1)
 	bars:SetShown(db.showBars)
 	main.reason:SetShown(db.showReason)
+	HUD:BuildCurves()
+	-- The turning rune is made the first time it is wanted.
+	if db.showRing and not main.ring then
+		main.ring = FX.Ring(main, 90, 14)
+		main.ring:SetAlpha(0.4)
+		HUD:ApplyTheme()
+	end
 	if main.ring then main.ring:SetShown(db.showRing) end
 	root:SetShown(db.enabled)
 end

@@ -22,12 +22,9 @@ local function G(name) return rawget(_G, name) end
 
 LR.MODES = { "Auto", "Always", "Off" }
 
--- Action slots on the standard bars (1-120); with the gamepad layout on,
--- its bars use slots up to 180.
-local function slots()
-	local get = (G("C_CVar") and C_CVar.GetCVar) or G("GetCVar")
-	return (get and ME.Try(get, "GamePadEnable") == "1") and 180 or 120
-end
+-- Action slots: the standard bars (1-120), and Bars 6 to 8 or the gamepad's
+-- (up to 180).
+local SLOTS = 180
 
 ---------------------------------------------------------------------------
 -- Other rank checkers
@@ -87,9 +84,9 @@ end
 function LR:Scan()
 	local out = {}
 	local keep = db().keep
-	for slot = 1, slots() do
+	for slot = 1, SLOTS do
 		local id = actionSpell(slot)
-		if id and not keep[id] then
+		if id and not keep[id] and not ME.CheapKey(id) then
 			local name = ME.Spells.SpellName(id)
 			local best = name and ME.Spells.BookID(name)
 			if best and best ~= id and not keep[name] then

@@ -452,8 +452,8 @@ function P:Pawn(link)
 		if type(u) == "table" and type(u.PercentUpgrade) == "number" and (not best or u.PercentUpgrade > best.PercentUpgrade) then best = u end
 	end
 	if not best then return false end
-	-- Pawn reports a fraction (0.12 for +12%).
-	return best.PercentUpgrade * 100, best.LocalizedScaleName or best.ScaleName, best.ExistingItemLink
+	-- Pawn reports a fraction (0.12 for +12%), and 100 for an empty slot.
+	return math.min(best.PercentUpgrade * 100, 999), best.LocalizedScaleName or best.ScaleName, best.ExistingItemLink
 end
 
 ---------------------------------------------------------------------------
@@ -466,15 +466,13 @@ function P:Owned(itemID)
 	if type(api) ~= "table" or (api.IsReady and not try(api.IsReady)) then return nil end
 	local info = try(api.GetInventoryInfoByItemID, itemID, true, false)
 	if type(info) ~= "table" or type(info.characters) ~= "table" then return nil end
-	local me = ME.Plain((UnitName("player")))
 	local total, parts = 0, {}
 	for _, c in ipairs(info.characters) do
 		local n = (c.bags or 0) + (c.bank or 0) + (c.mail or 0) + (c.equipped or 0) + (c.auctions or 0)
 		if n > 0 then
 			total = total + n
 			local who = tostring(c.character or "?")
-			local mine = me and (who == me or who:find("^" .. me .. "[%s%-]"))
-			if mine then
+			if ME.FromMe(who) then
 				if (c.bank or 0) > 0 then parts[#parts + 1] = ("bank %d"):format(c.bank) end
 				if (c.mail or 0) > 0 then parts[#parts + 1] = ("mail %d"):format(c.mail) end
 			else

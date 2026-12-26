@@ -188,16 +188,9 @@ end
 ---------------------------------------------------------------------------
 -- Bags nearly full on a run
 ---------------------------------------------------------------------------
+-- Room for what this run gathers: a herb or mining bag counts too.
 function Focus.BagsFree()
-	local C = G("C_Container")
-	local fn = (C and C.GetContainerNumFreeSlots) or G("GetContainerNumFreeSlots")
-	if not fn then return nil end
-	local free = 0
-	for bag = 0, 4 do
-		local n, family = ME.Try(fn, bag)
-		if type(n) == "number" and (family == nil or family == 0) then free = free + n end
-	end
-	return free
+	return ME.BagSpace(ME.Routes:Mode() == "ore" and 1024 or 32)
 end
 local warnedRun
 local function checkBags()

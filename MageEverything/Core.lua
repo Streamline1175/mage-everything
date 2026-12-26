@@ -46,6 +46,23 @@ function ME.Try(fn, ...)
 	return nil
 end
 
+-- Is this you? For names in chat and loot. First names are not unique here
+-- ("El" Incendio, "El" Montero) and UnitName gives the surname apart, so the
+-- GUID decides where the game gives one, else the whole name.
+local function bare(s) return (tostring(s or ""):gsub("[%s%-']", ""):lower()) end
+function ME.FromMe(name, guid)
+	guid = ME.Plain(guid)
+	local mine = ME.Plain((ME.Try(UnitGUID, "player")))
+	if mine and type(guid) == "string" and guid ~= "" then return guid == mine end
+	name = ME.Plain(name)
+	local first, second = ME.Try(UnitName, "player")
+	first, second = ME.Plain(first), ME.Plain(second)
+	if type(name) ~= "string" or type(first) ~= "string" then return false end
+	if name == first then return true end
+	local full = bare(first .. (type(second) == "string" and second or ""))
+	return bare(name) == full or bare(name:match("^(.*)%-[^%-]*$")) == full
+end
+
 -- Click handling for the addon's secure (cast-on-click) buttons.
 -- SecureActionButton_OnClick acts on the press when the button's
 -- useOnKeyDown attribute says so (nil: the ActionButtonUseKeyDown CVar, on
@@ -629,16 +646,15 @@ function ME:MakeMovable(f, key, label, point, x, y, shiftDrag)
 		if ME.Tools and ME.Tools.DragStop then ME.Tools:DragStop(f) end
 		savePosition(f)
 	end)
+	-- (A plain click changes nothing: only a drag saves a new place, so a
+	-- part docked to another stays docked.)
 	h:SetScript("OnMouseUp", function(_, which)
-		if which == "RightButton" then
-			-- Back to where this part started.
-			if InCombatLockdown() and f:IsProtected() then return end
-			ME.db.pos[key] = nil
-			local d = f.meDefault
-			ME:RestorePosition(f, key, d[1], d[2], d[3])
-			return
-		end
-		savePosition(f)
+		if which ~= "RightButton" then return end
+		-- Back to where this part started.
+		if InCombatLockdown() and f:IsProtected() then return end
+		ME.db.pos[key] = nil
+		local d = f.meDefault
+		ME:RestorePosition(f, key, d[1], d[2], d[3])
 	end)
 	h:Hide()
 	f.meHandle = h
@@ -731,6 +747,24 @@ function ME.BagIDs()
 	for i = 1, tonumber(rawget(_G, "NUM_REAGENTBAG_SLOTS")) or 0 do add(n + i) end
 	table.sort(ids)
 	return ids
+end
+
+-- Free slots an item can go into: ordinary bags take anything; `family`
+-- (32 herbs, 1024 ore) adds the special bags made for it, and the reagent
+-- bag. nil when the client does not say.
+function ME.BagSpace(family)
+	local C = rawget(_G, "C_Container")
+	local fn = (C and C.GetContainerNumFreeSlots) or rawget(_G, "GetContainerNumFreeSlots")
+	if not fn then return nil end
+	local last, n = tonumber(rawget(_G, "NUM_BAG_SLOTS")) or 4, 0
+	for _, bag in ipairs(ME.BagIDs()) do
+		local free, kind = ME.Try(fn, bag)
+		free, kind = tonumber((ME.Plain(free))), tonumber((ME.Plain(kind))) or 0
+		-- Families are single bits; a bag can carry several.
+		local special = family and math.floor(kind / family) % 2 == 1
+		if free and (special or (kind == 0 and (bag <= last or family))) then n = n + free end
+	end
+	return n
 end
 
 function ME.Comma(n)

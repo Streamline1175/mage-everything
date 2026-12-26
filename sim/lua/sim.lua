@@ -86,7 +86,10 @@ function SIM.Boot(opts)
 	-- version (the welcome window stays shut), unless the scenario is a
 	-- first login.
 	if rawget(_G, "MageEverythingDB") == nil and not (sc and sc.fresh) then
-		rawset(_G, "MageEverythingDB", { seenVersion = rawtype(ns.version) == "string" and ns.version or nil })
+		local flat = { seenVersion = rawtype(ns.version) == "string" and ns.version or nil }
+		-- A scenario may start from settings saved earlier (as they are at login).
+		for k, v in pairs(sc and sc.atLogin or {}) do flat[k] = CopyTable(v) end
+		rawset(_G, "MageEverythingDB", flat)
 	end
 	W.fire("ADDON_LOADED", "MageEverything")
 	W.fire("VARIABLES_LOADED")

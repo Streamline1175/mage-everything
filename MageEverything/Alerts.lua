@@ -182,7 +182,7 @@ function Alerts:OnLogin()
 			end
 		elseif name == "ArcaneBlast4" then
 			local r, g, b = themeColor("ARCANE")
-			Alerts:Show("ab4", ME.SpellIcon("ArcaneBlast"), "ARCANE BLAST x4", "Full power - watch your mana", r, g, b)
+			Alerts:Show("ab4", ME.SpellIcon("ArcaneBlast"), "ARCANE BLAST x4", "Full power - cheaper spells now", r, g, b)
 		end
 	end)
 

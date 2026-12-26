@@ -54,7 +54,7 @@ local function define()
 	slider(db.hud, "scale", "HUD scale", nil, 0.6, 2, 0.05, "%.2f")
 	slider(db.hud, "alphaOOC", "HUD opacity out of combat", nil, 0, 1, 0.05, "%.2f")
 	check(db.hud, "gameProcs", "Procs drawn by the game (exact stacks in combat)",
-		"Fingers of Frost, Heating Up, Missile Barrage, Clearcasting and Winter's Chill, drawn by the game's own aura display, so they are exact even while the game hides buffs from addons.")
+		"Fingers of Frost, Heating Up, Missile Barrage, Clearcasting, Arcane Blast stacks and Winter's Chill, drawn by the game's own aura display, so they are exact even while the game hides buffs from addons.")
 	head("Rotation")
 	check(db.hud, "useWand", "Suggest the wand when out of mana", "Falls back to Shoot when the filler is unaffordable.")
 	check(db.hud, "frostInstant", "Frost: use Fire Blast / Ice Lance between Frost Novas",
@@ -1645,7 +1645,8 @@ function Options:Diagnose(quiet)
 		local unbound = {}
 		for _, key in ipairs({ "Frostbolt", "Fireball", "FireBlast", "IceLance", "FrostNova", "ArcaneMissiles", "ArcaneExplosion",
 			"ConeOfCold", "Blizzard", "Flamestrike", "Pyroblast", "Scorch", "ArcaneBlast", "ArcaneWrath", "Counterspell",
-			"Polymorph", "IceBarrier", "IceBlock", "ManaShield", "Evocation", "Blink", "ColdSnap", "Shoot" }) do
+			"Polymorph", "IceBarrier", "IceBlock", "ManaShield", "Evocation", "Blink", "ColdSnap", "Shoot",
+			"PresenceOfMind", "ArcanePower", "FireballR1" }) do
 			if ME.Known(key) and not ME.Keybind(key) then unbound[#unbound + 1] = key end
 		end
 		p("  suggested spells with no keybind found:", #unbound > 0 and table.concat(unbound, ", ") or "none")
@@ -1839,8 +1840,12 @@ local function help()
 	print("  /mage farm best - print the best zone to farm herbs now; /mage routes best - print this zone's best loop")
 	print("  /mage routes save | forget - keep this zone's loop as it is, or forget it; /mage routes leaveout | addspot - leave the next stop out, or add the spot nearest you; /mage routes skill - rate routes by skill points or gold; /mage routes bigger | smaller - grow or shrink the loop shown; /mage routes stats - live run stats and pick list")
 	print("  /mage overlay - the gathering overlay (live map of herbs round you); /mage overlay + and - zoom, auto (auto zoom back on), reset (back to the middle). Hold Alt over it to drag it or zoom with the wheel")
+	print("  /mage picklog - every herb and vein you picked, counted; /mage export picks | spots | legs - copy them out as a table")
+	print("  /mage hours - the best time of day to farm here, from your own runs; /mage layer - which layer you are on")
+	print("  /mage smelt - smelt the ore in your bags or sell it; /mage mailherbs - who gets your herbs by mail (/mage mailherbs send: now)")
 	print("  /mage run - start / stop the herb route here; /mage skip - skip the stop; /mage focus - fade other panels on herb runs (toggle); /mage focus add - with the mouse over another add-on's panel, fade it too; /mage focus remove")
-	print("  /mage prices - scan herb prices at the open auction house")
+	print("  /mage prices - what your herbs and ore go for, as tables (/mage prices herbs, /mage prices ore); /mage scan - scan herb prices at the open auction house")
+	print("  /mage tsm - how old the loaded TSM prices are")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
 	print("  /mage bars - Bar swap: lay out your action bars for your build (/mage bars list says what it reads)")
@@ -1857,16 +1862,17 @@ local function help()
 	print("  /mage bags - what your bags are worth and what to do with each item; /mage sell - sell the vendor pile (at a vendor)")
 	print("  /mage gold - gold in and out by source, and net worth per character; /mage export - copyable data")
 	print("  /mage goal [item] 20 | price [item] 2g50s | ignore [item] | wish [item] - Shift-click the item into the chat box")
-	print("  /mage nodes - saved herb spots (/mage nodes clear to forget them)")
+	print("  /mage nodes - saved herb spots (/mage nodes clear forgets them, asks first)")
 	print("  /mage fct - turn on the game's combat text for buffs (shows '+Fingers of Frost' by name)")
 	print("  /mage session - everything since you logged in, ready to copy")
 	print("  /mage errors - Lua errors and blocked actions with their stacks, ready to copy (/mage errors clear empties it)")
 	print("  /mage herbicons - turn herb and ore icons back on")
 	print("  /mage levels - how long each level took: time played, XP per hour, kills, quests, deaths")
 	print("  /mage selljunk - sell your grey items at the open vendor; /mage openmail - take everything from your mail (not cash on delivery)")
-	print("  /mage xplog - show / hide the XP log (/mage xplog clear empties it)")
+	print("  /mage xplog - show / hide the XP log (/mage xplog clear empties it, asks first)")
 	print("  /mage rescan - re-read your spellbook and talents now")
 	print("  /mage restock - buy reagents up to your limits from the open vendor")
+	print("  /mage addons - recommended add-ons and which ones you have")
 	print("  /mage welcome - setup guide")
 	print("  /mage on | off - enable or disable the addon (then /reload)")
 end
@@ -1980,7 +1986,7 @@ local function slash(msg)
 		ME.Overlay:Zoom(-40)
 	elseif msg == "overlay -" or msg == "overlay out" then
 		ME.Overlay:Zoom(40)
-	elseif msg == "prices" or msg == "scan" or msg == "herb prices" then
+	elseif msg == "scan" then
 		ME.HerbPrices:Scan()
 	elseif msg == "farm best" then
 		ME.Routes:AnnounceFarm()
@@ -2072,8 +2078,10 @@ local function slash(msg)
 	elseif msg == "nodes" then
 		ME:Print(ME.HerbMap:Describe())
 	elseif msg == "nodes clear" then
-		ME.HerbMap:Clear()
-		ME:Print("Saved herb spots cleared.")
+		local n = ME.HerbMap:Count()
+		if n == 0 then ME:Print("No herb spots saved.") return end
+		ME.Confirm(("Forget all %d herb spots you found yourself, in every zone? Routes are built from them."):format(n),
+			function() return ME.HerbMap:Clear() end, { yes = "Forget them", what = "forgetting the herb spots", done = "Saved herb spots forgotten." })
 	elseif msg == "herbicons" then
 		ME.db.qol.nodeIcons = true
 		ME.QoL:ApplyNodeIcons(true)
@@ -2086,17 +2094,15 @@ local function slash(msg)
 	elseif msg == "openmail" or msg == "open mail" then
 		ME.Mailbox:OpenAll()
 	elseif msg == "xplog clear" then
-		ME.XPFeed:Clear()
-		ME:Print("XP log cleared.")
+		ME.Confirm("Empty this character's XP log?", function() return ME.XPFeed:Clear() end,
+			{ yes = "Empty it", what = "emptying the XP log", done = "XP log emptied." })
 	elseif msg == "xplog" then
 		ME.db.xpfeed.enabled = not ME.db.xpfeed.enabled
 		ME.XPFeed:ApplySettings()
 	elseif msg == "rescan" then
 		ME.Spells:Rebuild()
 		ME.Spec:Update()
-		local n = 0
-		for key in pairs(ME.Spells.DEFS) do if ME.Known(key) then n = n + 1 end end
-		ME:Print(("Rescanned: %d spells recognised. Ice Lance: %s."):format(n, ME.Known("IceLance") and "known" or "not found"))
+		ME:Print(("Rescanned: %d spells recognised. Ice Lance: %s."):format(ME.Spells.CountKnown(), ME.Known("IceLance") and "known" or "not found"))
 	elseif msg == "restock" then
 		if MerchantFrame and MerchantFrame:IsShown() then ME.Reagents:Restock() else ME:Print("Open a vendor first.") end
 	elseif cmd == "profile" then

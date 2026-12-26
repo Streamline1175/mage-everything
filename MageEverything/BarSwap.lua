@@ -23,6 +23,11 @@ local FX = ME.FX
 
 local function db() return ME.db.barswap end
 local function G(name) return rawget(_G, name) end
+-- These moved into C_ActionBar; older clients have them as globals.
+local function action(name, slot)
+	local C = G("C_ActionBar")
+	return ME.Try(type(C) == "table" and C[name] or G(name), slot)
+end
 
 ---------------------------------------------------------------------------
 -- What each build wants
@@ -30,6 +35,7 @@ local function G(name) return rawget(_G, name) end
 -- { spell (or a list: the first one you know), what it is for, kind }
 -- kind: nil = the build needs it; "want" = placed when there is room;
 -- "old" = only when it was on your bars already.
+-- hot: only with the Heating Up talent.
 -- Places 1-9 are the same job in every build. When you do not know a spell
 -- for one of them, the first extra takes the place and the rest stay put.
 local ROLES = 9
@@ -54,9 +60,10 @@ local BUILDS = {
 	},
 	ARCANE = {
 		first = { { { "ArcaneBlast", "Frostbolt", "Fireball" }, "Main spell" }, { "ArcaneMissiles", "Missile Barrage, Clearcasting" }, { "FireBlast", "Instant" }, { "ArcaneWrath", "On cooldown" } },
-		extra = { { "PresenceOfMind", "Instant next cast" }, { "ArcanePower", "Burst" }, { "Pyroblast", "With Presence of Mind" }, { "ArcaneExplosion", "Area, close" },
+		extra = { { "FireballR1", "Once your Arcane Blast stacks are up: 30 mana", "want" }, { "Pyroblast", "At 3 Heating Up", hot = true },
+			{ "PresenceOfMind", "Instant next cast" }, { "ArcanePower", "Burst" }, { "Pyroblast", "With Presence of Mind" }, { "ArcaneExplosion", "Area, close" },
 			{ "Blizzard", "Area, channelled" }, { "Evocation", "Mana back" }, { "IceBlock", "Emergency" }, { "IceBarrier", "Shield" },
-			{ { "Frostbolt", "Fireball" }, "While Arcane Blast drops, slow" }, { "ManaShield", "Shield", "want" }, { "Shoot", "Wand", "want" },
+			{ { "Frostbolt", "Fireball" }, "Slow, and while your stacks are up" }, { "ManaShield", "Shield", "want" }, { "Shoot", "Wand", "want" },
 			{ "IceLance", "Moving", "old" }, { "Fireball", "Not used by this build", "old" }, { "Scorch", "Not used by this build", "old" },
 			{ "Flamestrike", "Not used by this build", "old" }, { "BlastWave", "Area, close", "old" } },
 	},
@@ -74,10 +81,13 @@ BS.BUILDS = BUILDS
 
 -- The spells this build wants, best first: { key, label, kind, prep }.
 -- had: keys on your bars now (the "old" ones are only kept, never added).
-local function wantedList(spec, had)
+-- skip: spells you have told it to leave out.
+local function wantedList(spec, had, skip)
 	local b = BUILDS[spec] or BUILDS.FROST
 	local seen = {}
+	for k in pairs(skip or {}) do seen[k] = true end
 	local function pick(e)
+		if e.hot and not ME.HasHeatingUp() then return nil end
 		local keys = type(e[1]) == "table" and e[1] or { e[1] }
 		if spec == "FIRE" and keys[1] == "FrostfireBolt" and ME.db.hud.fireballFiller then keys = { "Fireball", "FrostfireBolt" } end
 		for _, k in ipairs(keys) do
@@ -96,8 +106,10 @@ local function wantedList(spec, had)
 	for i = 1, ROLES do
 		local e = roles[i]
 		if not e then
-			-- An extra the build needs takes the empty place.
-			if extra[1] and not extra[1].kind then e = table.remove(extra, 1) end
+			-- The first extra the build needs takes the empty place.
+			for j, x in ipairs(extra) do
+				if not x.kind then e = table.remove(extra, j) break end
+			end
 		end
 		if e then fight[#fight + 1] = e end
 	end
@@ -150,6 +162,7 @@ local function barSize(first)
 	local n = type(f) == "table" and ME.Plain(f.numButtonsShowable)
 	return type(n) == "number" and n >= 1 and math.min(12, math.floor(n)) or 12
 end
+ME.BarSize = barSize
 
 local function rankOf(id)
 	local sub = C_Spell and C_Spell.GetSpellSubtext and ME.Plain(ME.Try(C_Spell.GetSpellSubtext, id))
@@ -164,6 +177,8 @@ local function record()
 	local r = root.barSwap[id]
 	if not r then r = {} root.barSwap[id] = r end
 	r.pins, r.layouts = r.pins or {}, r.layouts or {}
+	r.low = r.low or {}   -- slot -> the low rank Bar swap put there
+	r.skip = r.skip or {} -- spells you want on no button
 	return r
 end
 BS.Record = record
@@ -173,7 +188,8 @@ BS.Record = record
 --   kind, lost, locked (why it stays) }
 function BS:Read()
 	local list, bySpell = {}, {}
-	local pins = record().pins
+	local r = record()
+	local pins = r.pins
 	for order, bar in ipairs(ME.ActionBars) do
 		for i = 1, barSize(bar[1]) do
 			local slot = bar[1] + i - 1
@@ -186,22 +202,21 @@ function BS:Read()
 			s.kind = kind
 			if kind == "spell" and real then
 				s.id, s.name = real, ME.Spells.SpellName(real)
-				s.spell = ME.KeyForSpell(real)
+				-- A rank 1 Fireball this window placed is not one you keep on
+				-- purpose once you play another build.
+				s.spell = ME.CheapKey(real) or (r.low[slot] == real and "FireballR1") or ME.KeyForSpell(real)
 				if not s.spell then s.locked = "Not a mage spell"
+				elseif s.spell == "FireballR1" and not ME.CheapKey(real) then s.lost, s.unused = true, true
 				elseif not ME.Known(s.spell) then s.lost = true
 				else bySpell[s.spell] = bySpell[s.spell] or {} table.insert(bySpell[s.spell], s) end
 			elseif kind then
 				s.locked = kind == "macro" and "Your macro" or kind == "item" and "Item" or "Not a spell"
 				s.name = ME.ActionName(slot)
-				if kind == "macro" and G("GetMacroSpell") then
-					local spell = ME.Plain((ME.Try(GetMacroSpell, id)))
-					-- Newer clients name the macro's spell instead of the macro.
-					local _, sid, sub = ME.Try(GetActionInfo, slot)
-					if type(spell) ~= "number" and sub == "spell" then spell = ME.Plain(sid) end
-					s.id = type(spell) == "number" and spell or nil
-					s.covers = s.id and ME.KeyForSpell(s.id) or nil
+				if kind == "macro" then
+					s.id = ME.MacroSpellID(slot, id)
+					s.covers = s.id and (ME.CheapKey(s.id) or ME.KeyForSpell(s.id)) or nil
 				elseif kind == "item" then s.item = id end
-			elseif G("HasAction") and ME.Bool(ME.Try(HasAction, slot)) then
+			elseif ME.Bool((action("HasAction", slot))) then
 				s.locked = "Not readable"
 			end
 			if pins[slot] then
@@ -220,8 +235,8 @@ function BS:Read()
 		local bestRank, full = rankOf(best), false
 		for _, s in ipairs(slots) do if s.id == best then full = true end end
 		for _, s in ipairs(slots) do
-			local r = rankOf(s.id)
-			if s.id ~= best and not s.locked and (keep[s.id] or (full and r and bestRank and r < bestRank)) then s.locked = "Low rank kept on purpose" end
+			local rank = rankOf(s.id)
+			if s.id ~= best and not s.locked and (keep[s.id] or (full and rank and bestRank and rank < bestRank)) then s.locked = "Low rank kept on purpose" end
 		end
 	end
 	return list
@@ -232,20 +247,25 @@ end
 ---------------------------------------------------------------------------
 BS.MODES = {
 	{ "best", "Best layout", "Every mage spell where it works best for this build: what you press most on 1-12, then Ctrl + 1-12, then Shift + 1-12." },
-	{ "swap", "Keep my keys", "Spells this build still uses stay where they are. Only old or empty buttons are filled with what is missing." },
-	{ "saved", "My saved bars", "The bars you had the last time you played this build, with anything new added." },
+	{ "swap", "Keep my keys", "Every spell you still have stays where it is. What this build needs goes on empty buttons and on those of spells you no longer know." },
+	{ "saved", "My saved bars", "The bars you had the last time you played this build, button for button, plus what it needs or you have learned since." },
 }
 
 local function savedLayout() return record().layouts[ME.spec] end
 
-function BS:DefaultMode() return savedLayout() and "saved" or "best" end
+-- Always the best layout. Only coming back to a build you had set up opens
+-- on the bars you had then (see CheckBuild).
+function BS:DefaultMode() return "best" end
 
 -- mode -> { mode, slots, changes = { slot entries with .to / .clear },
--- added, removed, missing (no room), lost }. Changes nothing.
+-- added, removed, missing (no room), lost, needs }. Changes nothing.
 function BS:Plan(mode)
 	mode = mode or self:DefaultMode()
 	if mode == "saved" and not savedLayout() then mode = "best" end
 	local slots = self:Read()
+	-- had: on a button of its own now. covered: on a macro or a pinned
+	-- button, so it need not be added; a button of its own stays all the same
+	-- (your macro may do more, or less, than cast it).
 	local had, covered, free = {}, {}, {}
 	for _, s in ipairs(slots) do
 		if s.covers then covered[s.covers] = true end
@@ -254,17 +274,18 @@ function BS:Plan(mode)
 			if s.spell and not s.lost then had[s.spell] = true end
 		end
 	end
-	local fight, prep = wantedList(ME.spec, had)
+	local skip = record().skip
+	local fight, prep = wantedList(ME.spec, had, skip)
 	local todo, info = {}, {}
 	for _, l in ipairs({ fight, prep }) do
 		for _, e in ipairs(l) do
 			info[e.key] = e
-			if not covered[e.key] then todo[#todo + 1] = e end
+			if had[e.key] or not covered[e.key] then todo[#todo + 1] = e end
 		end
 	end
 	local used, placed = {}, {}      -- slot -> entry; key -> slot
 	local function put(s, e)
-		used[s.slot], placed[e.key] = e, s
+		used[s.slot], placed[e.key] = e, placed[e.key] or s
 	end
 	-- 1-12, Ctrl, Shift, other keys; buttons without a key last, bar by bar.
 	local byEase = {}
@@ -278,12 +299,28 @@ function BS:Plan(mode)
 	local function nextFree()
 		for _, s in ipairs(byEase) do if not used[s.slot] then return s end end
 	end
-	local function stay(test)
+	-- twice: a second button for the same spell stays as well.
+	local function stay(test, twice)
 		for _, s in ipairs(byEase) do
 			local e = s.spell and not s.lost and info[s.spell]
-			if e and not used[s.slot] and not placed[e.key] and not covered[e.key] and test(e, s) then put(s, e) end
+			if e and not used[s.slot] and (twice or not placed[e.key]) and test(e, s) then put(s, e) end
 		end
 	end
+	-- An empty button for a spell the build needs, or else one that holds
+	-- something it can do without: a spell it does not use, a second button.
+	local function makeRoom()
+		local s = nextFree()
+		if s then return s end
+		for i = #byEase, 1, -1 do
+			local u = used[byEase[i].slot]
+			if u.kind == "old" then return byEase[i] end
+		end
+		for i = #byEase, 1, -1 do
+			local u = used[byEase[i].slot]
+			if placed[u.key] ~= byEase[i] then return byEase[i] end
+		end
+	end
+	local saved = mode == "saved" and savedLayout()
 	if mode == "best" then
 		for _, e in ipairs(todo) do
 			if not e.prep then
@@ -293,36 +330,48 @@ function BS:Plan(mode)
 		end
 		-- Buffs and conjures already on a key the fight spells leave stay there.
 		stay(function(e, s) return e.prep and s.cost ~= nil end)
+	elseif mode == "swap" then
+		-- Every spell you still have stays where it is.
+		stay(function() return true end, true)
 	else
-		if mode == "saved" then
-			local saved = savedLayout().slots
-			for _, s in ipairs(byEase) do
-				local e = saved[s.slot] and info[saved[s.slot]]
-				if not e and saved[s.slot] and ME.Known(saved[s.slot]) then
-					e = { key = saved[s.slot], label = "On your saved bars", kind = "old" }
-					info[e.key] = e
-				end
-				if e and not placed[e.key] and not covered[e.key] then put(s, e) end
+		-- Button for button as it was, second buttons and empty ones included.
+		for _, s in ipairs(byEase) do
+			-- false: it was empty. nil: it was not a button to fill then (a
+			-- macro, a bar that was off), so what it holds now stays.
+			local key = saved.slots[s.slot]
+			if key == nil and not s.lost then key = s.spell end
+			local e = key and info[key]
+			if not e and key and ME.Known(key) and not skip[key] then
+				e = { key = key, label = "On your saved bars", kind = "old" }
+				info[e.key] = e
 			end
+			if e then put(s, e) end
 		end
-		-- What the build needs may push out what it does not use.
-		stay(function(e) return e.kind ~= "old" end)
 	end
 	for _, e in ipairs(todo) do
 		if not placed[e.key] and e.kind ~= "old" then
-			local s = nextFree()
-			if s then put(s, e) end
+			-- Saved bars: what they did not have is only added when the build
+			-- needs it, or when you have learned it since.
+			local new = not saved or not e.kind or (saved.known and not saved.known[e.key])
+			local s = new and (mode ~= "best" and not e.kind and makeRoom() or nextFree())
+			if s then
+				local out = used[s.slot]
+				if out and placed[out.key] == s then placed[out.key] = nil end
+				put(s, e)
+			end
 		end
 	end
-	stay(function() return true end)
-	for _, e in ipairs(todo) do
-		if not placed[e.key] then
-			local s = nextFree()
-			if s then put(s, e) end
+	if not saved then
+		stay(function() return true end)
+		for _, e in ipairs(todo) do
+			if not placed[e.key] then
+				local s = nextFree()
+				if s then put(s, e) end
+			end
 		end
 	end
 
-	local p = { mode = mode, spec = ME.spec, slots = slots, changes = {}, added = {}, removed = {}, missing = {}, lost = {}, needs = {}, nokey = 0 }
+	local p = { mode = mode, spec = ME.spec, slots = slots, changes = {}, added = {}, removed = {}, missing = {}, dropped = {}, lost = {}, needs = {}, nokey = 0 }
 	for _, s in ipairs(slots) do
 		if s.lost then p.lost[#p.lost + 1] = s end
 		if not s.locked then
@@ -341,12 +390,20 @@ function BS:Plan(mode)
 	for k in pairs(had) do onNow[k] = true end
 	for k in pairs(covered) do onNow[k] = true end
 	for _, e in ipairs(todo) do
-		if not placed[e.key] then p.missing[#p.missing + 1] = e.key
-		elseif not onNow[e.key] then p.added[#p.added + 1] = e.key end
+		if placed[e.key] then
+			if not onNow[e.key] then p.added[#p.added + 1] = e.key end
+		-- Spells you still know that lose their button (told apart from those
+		-- there was never room for).
+		elseif had[e.key] then p.dropped[#p.dropped + 1] = e.key
+		elseif not saved or not e.kind then p.missing[#p.missing + 1] = e.key end
 	end
 	local gone = {}
 	for _, s in ipairs(p.lost) do
-		if not s.locked and not gone[s.spell] then gone[s.spell] = true p.removed[#p.removed + 1] = s.spell end
+		if not s.locked and not gone[s.spell] then
+			gone[s.spell] = true
+			local to = s.unused and p.dropped or p.removed
+			to[#to + 1] = s.spell
+		end
 	end
 	-- What the build needs that is on no button now.
 	for _, e in ipairs(fight) do
@@ -378,9 +435,12 @@ local busy = false -- our own changes are not "you moved a button"
 
 -- Keeps the bars of the build you play, once they hold all it needs.
 local function snapshot(slots)
-	local out = {}
-	for _, s in ipairs(slots) do if s.spell and not s.lost then out[s.slot] = s.spell end end
-	return { slots = out, at = time() }
+	local out, known = {}, {}
+	for _, s in ipairs(slots) do
+		if s.spell and not s.lost then out[s.slot] = s.spell elseif not s.kind and not s.locked then out[s.slot] = false end
+	end
+	for key in pairs(ME.Spells.DEFS) do if ME.Known(key) then known[key] = true end end
+	return { slots = out, known = known, at = time() }
 end
 function BS:SaveIfComplete()
 	if busy or InCombatLockdown() or ME.spec == "NONE" or not (ME.specDetected or ME.db.specOverride ~= "AUTO") then return false end
@@ -392,6 +452,48 @@ function BS:SaveIfComplete()
 	return true
 end
 
+-- Undo is kept with the character, so a /reload does not lose it:
+--   undo = { spec, layout = the saved bars before, slots = { [slot] = {
+--     was = spell ID or false for empty, now = what Apply put there } } }
+-- Pressing Apply again (say a few buttons did not take) keeps the oldest
+-- "was". A button you have changed yourself since is left alone.
+function BS:CanUndo() return record().undo ~= nil end
+
+function BS:Undo()
+	local r = record()
+	local u = r.undo
+	if not u then ME:Print("Bar swap: nothing to undo.") return false end
+	if InCombatLockdown() then
+		ME:Print("Bar swap: Undo works after the fight.")
+		return false
+	end
+	busy = true
+	local gone, kept = 0, 0
+	for slot, b in pairs(u.slots) do
+		-- What is on it now: a spell, nothing, or something else of yours.
+		local real, kind = ME.ActionSpellID(slot, true)
+		local now = kind == "spell" and real or (not kind and false) or nil
+		if now == b.now then
+			if not setSlot(slot, b.was or nil) then
+				-- A spell you no longer know cannot be put back.
+				setSlot(slot, nil)
+				gone = gone + 1
+			end
+			r.low[slot] = b.low
+		else kept = kept + 1 end
+	end
+	busy = false
+	r.layouts[u.spec] = u.layout
+	r.undo = nil
+	-- Once only, from the window or from /mage undo.
+	if ME.lastUndo and ME.lastUndo.fn == BS.undoFn then ME.lastUndo = nil end
+	if gone > 0 then ME:Print(("Bar swap: %d button%s held a spell you no longer know and stay%s empty."):format(gone, gone == 1 and "" or "s", gone == 1 and "s" or "")) end
+	if kept > 0 then ME:Print(("Bar swap: %d button%s you have changed since stay%s as %s."):format(kept, kept == 1 and "" or "s", kept == 1 and "s" or "", kept == 1 and "it is" or "they are")) end
+	self:Refresh()
+	return true
+end
+function BS.undoFn() return BS:Undo() end
+
 function BS:Apply(plan)
 	if InCombatLockdown() then ME:Print("Bar swap: not in combat. Press it again after the fight.") return 0 end
 	if not (G("PlaceAction") and G("PickupAction")) then ME:Print("Bar swap: this client does not let add-ons place spells.") return 0 end
@@ -399,52 +501,39 @@ function BS:Apply(plan)
 	local p = self:Plan(plan and plan.mode)
 	if #p.changes == 0 then ME:Print("Bar swap: your bars already match.") return 0 end
 	local r, spec = record(), ME.spec
-	local before, oldLayout = {}, r.layouts[spec]
+	-- Another build since the last Apply: that one's undo is over.
+	local u = r.undo
+	if not u or u.spec ~= spec then u = { spec = spec, layout = r.layouts[spec], slots = {} } end
 	busy = true
-	local n, failed = 0, 0
+	local n = 0
 	for _, s in ipairs(p.changes) do
-		if setSlot(s.slot, s.to and ME.Spell(s.to) or nil) then
-			before[#before + 1] = { slot = s.slot, id = s.id }
+		local id = s.to and ME.Spell(s.to) or nil
+		if setSlot(s.slot, id) then
+			local old = u.slots[s.slot]
+			-- Still as the last Apply left it: its "was" is the older one.
+			if old and old.now == (s.id or false) then old.now = id or false
+			else u.slots[s.slot] = { was = s.id or false, now = id or false, low = r.low[s.slot] } end
+			r.low[s.slot] = s.to == "FireballR1" and id or nil
 			n = n + 1
-		else failed = failed + 1 end
+		end
 	end
 	busy = false
-	r.spec = spec
+	r.spec, r.undo = spec, u
 	r.layouts[spec] = snapshot(self:Read())
-	self.undo = function()
-		if InCombatLockdown() then
-			ME:Print("Bar swap: Undo works after the fight.")
-			return false
-		end
-		busy = true
-		local gone = 0
-		for _, b in ipairs(before) do
-			if not setSlot(b.slot, b.id) then
-				-- A spell you no longer know cannot be put back.
-				setSlot(b.slot, nil)
-				gone = gone + 1
-			end
-		end
-		busy = false
-		r.layouts[spec] = oldLayout
-		-- Once only, from the window or from /mage undo.
-		if ME.lastUndo and ME.lastUndo.fn == BS.undo then ME.lastUndo = nil end
-		BS.undo = nil
-		if gone > 0 then ME:Print(("Bar swap: %d button%s held a spell you no longer know and stay%s empty."):format(gone, gone == 1 and "" or "s", gone == 1 and "s" or "")) end
-		BS:Refresh()
-		return true
-	end
-	ME.Tools:Remember("the bar swap", self.undo)
+	ME.Tools:Remember("the bar swap", BS.undoFn)
 	ME:Print(("Bar swap: %d button%s set for %s. Undo in the window, or /mage undo."):format(n, n == 1 and "" or "s", self.SpecName(spec)))
 	-- The game may refuse a button without saying so: look again.
 	ME.After(1, function()
-		if InCombatLockdown() or not BS.undo then return end
-		local bad = failed
-		local now = {}
+		if InCombatLockdown() or r.undo ~= u then return end
+		local bad, now = 0, {}
 		for _, s in ipairs(BS:Read()) do now[s.slot] = s end
 		for _, s in ipairs(p.changes) do
 			local c = now[s.slot]
-			if c and s.to and c.spell ~= s.to then bad = math.max(bad, failed) + 1 end
+			if c and s.to and c.spell ~= s.to then
+				bad = bad + 1
+				-- For Undo: this is what Apply left there, not a change of yours.
+				if u.slots[s.slot] then u.slots[s.slot].now = c.id or false end
+			end
 		end
 		if bad > 0 then ME:Print(("Bar swap: %d button%s did not take. Press Apply again; if it stays like that, tell me what /mage bars list says."):format(bad, bad == 1 and "" or "s")) end
 	end)
@@ -505,18 +594,23 @@ local function cell(row, i)
 		else
 			GameTooltip:SetText(s.to and ME.SpellLabel(s.to) or "Empty", 1, 1, 1)
 			if s.label then GameTooltip:AddLine(s.label, 0.41, 0.8, 0.94) end
-			if s.changed then GameTooltip:AddLine("Now: " .. now .. (s.lost and " (you no longer know it)" or ""), 0.8, 0.8, 0.8) end
+			if s.changed then GameTooltip:AddLine("Now: " .. now .. (s.unused and " (not used by this build)" or s.lost and " (you no longer know it)" or ""), 0.8, 0.8, 0.8) end
 		end
 		GameTooltip:AddLine(s.key and ("Key: " .. s.key) or "No key bound", 0.6, 0.6, 0.6)
 		GameTooltip:AddLine(s.pinned and "Click to let Bar swap use this button again" or "Click to pin: this button stays as it is now", 1, 0.82, 0, true)
+		if not s.locked and s.to then GameTooltip:AddLine("Right-click to leave this spell out from now on", 1, 0.82, 0, true) end
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	b:SetScript("OnClick", function(self)
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:SetScript("OnClick", function(self, button)
 		local s = self.s
 		if not s then return end
-		local pins = record().pins
-		pins[s.slot] = not pins[s.slot] or nil
+		local r = record()
+		if button == "RightButton" then
+			if s.locked or not s.to then return end
+			r.skip[s.to] = true
+		else r.pins[s.slot] = not r.pins[s.slot] or nil end
 		GameTooltip:Hide()
 		BS:Refresh()
 	end)
@@ -575,8 +669,11 @@ local function build()
 	win.undo = FX.Button(win, "Undo", 90, 28, { size = 12 })
 	win.undo:SetPoint("LEFT", win.apply, "RIGHT", 8, 0)
 	win.undo:SetScript("OnClick", function()
-		if BS.undo then ME.Call("Bar swap undo", BS.undo) end
+		if BS:CanUndo() then ME.Call("Bar swap undo", BS.Undo, BS) end
 	end)
+	win.back = FX.Button(win, "Bring back", 124, 28, { size = 12 })
+	win.back:SetPoint("LEFT", win.undo, "RIGHT", 8, 0)
+	win.back:SetScript("OnClick", function() wipe(record().skip) BS:Refresh() end)
 	win.done = FX.Button(win, "Close", 90, 28, { size = 12 })
 	win.done:SetPoint("BOTTOMRIGHT", -12, 12)
 	win.done:SetScript("OnClick", function() win:Hide() end)
@@ -610,7 +707,7 @@ function BS:Refresh()
 				b.keytext:SetText(#key <= 4 and key or "")
 				local tex
 				if s.locked then
-					tex = ME.Plain((ME.Try(GetActionTexture, s.slot))) or (s.id and ME.Plain((ME.Try(C_Spell.GetSpellTexture, s.id))))
+					tex = ME.Plain((action("GetActionTexture", s.slot))) or (s.id and ME.Plain((ME.Try(C_Spell.GetSpellTexture, s.id))))
 				elseif s.to then tex = ME.SpellIcon(s.to) end
 				b.icon:SetTexture(tex)
 				b.icon:SetShown(tex ~= nil)
@@ -633,10 +730,17 @@ function BS:Refresh()
 	if ME.spec == "NONE" then lines[#lines + 1] = "|cffff8866No talent points found: spend them first, then this follows your build.|r" end
 	if #p.removed > 0 then lines[#lines + 1] = "|cffff8866No longer known:|r " .. names(p.removed, 6) end
 	if #p.added > 0 then lines[#lines + 1] = "|cff4dff66Added:|r " .. names(p.added, 6) end
+	if #p.dropped > 0 then lines[#lines + 1] = "|cffffd100Loses its button:|r " .. names(p.dropped, 6) end
 	if #p.missing > 0 then lines[#lines + 1] = "|cffffd100No room for:|r " .. names(p.missing, 5) .. ". Turn on another bar in the game's options." end
 	if p.nokey > 0 then lines[#lines + 1] = ("|cffffd100%d fight spell%s on a button without a key.|r Bind more keys for a better layout."):format(p.nokey, p.nokey == 1 and " is" or "s are") end
 	if #p.changes == 0 then lines[#lines + 1] = "|cff4dff66Your bars already match this layout.|r" end
-	lines[#lines + 1] = "|cff888888Green: changes. Red: emptied. Faded: stays (macros, items, other spells). Click a button to pin it.|r"
+	local out = {}
+	for k in pairs(record().skip) do if ME.Known(k) then out[#out + 1] = k end end
+	table.sort(out)
+	if #out > 0 then lines[#lines + 1] = "|cff888888Left out by you:|r " .. names(out, 6) end
+	win.back:SetShown(#out > 0)
+	win.back:SetText(("Bring back (%d)"):format(#out))
+	lines[#lines + 1] = "|cff888888Green: changes. Red: emptied. Faded: stays (macros, items, other spells). Click a button to pin it, right-click to leave its spell out.|r"
 	win.info:ClearAllPoints()
 	win.info:SetPoint("TOPLEFT", 12, y - 4)
 	win.info:SetText(table.concat(lines, "\n"))
@@ -644,7 +748,7 @@ function BS:Refresh()
 	win:SetHeight(-y + 4 + math.max(14, tonumber(ME.Plain(h)) or #lines * 15) + 54)
 	win.apply:SetText(#p.changes > 0 and ("Apply (%d change%s)"):format(#p.changes, #p.changes == 1 and "" or "s") or "Apply")
 	win.apply:SetEnabled(#p.changes > 0 and not InCombatLockdown())
-	win.undo:SetEnabled(self.undo ~= nil and not InCombatLockdown())
+	win.undo:SetEnabled(self:CanUndo() and not InCombatLockdown())
 end
 
 function BS:IsShown() return win ~= nil and win:IsShown() and true or false end
@@ -662,6 +766,7 @@ end
 function BS:List()
 	local p = self:Plan()
 	ME:Print(("Bar swap: %s, layout '%s', %d buttons seen, %d change%s."):format(self.SpecName(), p.mode, #p.slots, #p.changes, #p.changes == 1 and "" or "s"))
+	if #p.changes == 0 then ME:Print("  Nothing to do: your bars match.") end
 	for _, s in ipairs(p.changes) do
 		ME:Print(("  slot %d (%s): %s%s -> %s"):format(s.slot, s.key or "no key", s.name or "empty", s.lost and " (not known)" or "", s.to and ME.SpellLabel(s.to) or "empty"))
 	end
@@ -670,6 +775,15 @@ end
 ---------------------------------------------------------------------------
 -- After a respec
 ---------------------------------------------------------------------------
+-- Talent points still to spend: 0 when there are none.
+function BS.PointsLeft()
+	local C = G("C_ClassTalents")
+	if type(C) == "table" and ME.Plain((ME.Try(C.HasUnspentTalentPoints))) == false then return 0 end
+	local spent = 0
+	for _, n in pairs(ME.specPoints or {}) do spent = spent + (tonumber(n) or 0) end
+	return math.max(0, (tonumber((ME.Plain((ME.Try(UnitLevel, "player"))))) or 0) - 9 - spent)
+end
+
 -- Once the talents have settled: a new build opens the window (it still
 -- changes nothing by itself); the first time only a line in chat.
 function BS:CheckBuild()
@@ -678,40 +792,56 @@ function BS:CheckBuild()
 	local old = r.spec
 	r.spec = ME.spec
 	if old == nil or old == ME.spec then self:SaveIfComplete() end
-	local p = self:Plan()
+	-- Back to a build you had set up: the bars you had then.
+	local mode = old ~= nil and old ~= ME.spec and savedLayout() and "saved" or "best"
+	local p = self:Plan(mode)
+	local sig, lost = {}, 0
+	for _, s in ipairs(p.lost) do
+		if not s.locked and not s.unused then sig[#sig + 1] = s.slot .. s.spell lost = lost + 1 end
+	end
+	for _, k in ipairs(p.needs) do sig[#sig + 1] = "+" .. k end
+	local text = table.concat(sig, ",")
 	if old == ME.spec then
-		-- Same tree, other talents: a line in chat, once per set of lost spells.
-		local sig = {}
-		for _, s in ipairs(p.lost) do if not s.locked then sig[#sig + 1] = s.slot .. s.spell end end
-		local text = table.concat(sig, ",")
+		-- Same tree, other talents: a line in chat, once per set of spells.
 		if text ~= "" and text ~= r.told and db().offer then
-			ME:Print(("%d button%s on your bars hold%s a spell you no longer know. /mage bars fills %s for this build."):format(#sig, #sig == 1 and "" or "s", #sig == 1 and "s" or "", #sig == 1 and "it" or "them"))
+			local parts = {}
+			if #p.needs > 0 then parts[1] = ("%s %s on no button"):format(names(p.needs, 4), #p.needs == 1 and "is" or "are") end
+			if lost > 0 then parts[#parts + 1] = ("%d button%s hold%s a spell you no longer know"):format(lost, lost == 1 and "" or "s", lost == 1 and "s" or "") end
+			ME:Print(("Your bars: %s. /mage bars puts that right."):format(table.concat(parts, ", and ")))
 		end
 		r.told = text
 		return
 	end
+	r.told = text
 	if #p.changes == 0 or not db().offer then return end
 	if old == nil then
-		if #p.lost > 0 or #p.needs > 0 then
-			ME:Print(("Your bars are not set up for %s yet (%d spell%s missing). /mage bars lays them out."):format(self.SpecName(), #p.needs, #p.needs == 1 and "" or "s"))
+		if text ~= "" then
+			local parts = {}
+			if #p.needs > 0 then parts[1] = ("%d spell%s missing"):format(#p.needs, #p.needs == 1 and "" or "s") end
+			if lost > 0 then parts[#parts + 1] = ("%d button%s with a spell you no longer know"):format(lost, lost == 1 and "" or "s") end
+			ME:Print(("Your bars are not set up for %s yet (%s). /mage bars lays them out."):format(self.SpecName(), table.concat(parts, ", ")))
 		end
 		return
 	end
 	ME:Print(("New build: %s. Bar swap shows how your bars could look; press Apply to use it."):format(self.SpecName()))
-	self:Open()
+	self:Open(mode)
 end
 
 function BS:OnLogin()
 	-- Each new event starts the wait again: points can be spent one by one.
+	-- With points left the build is not finished; it is looked at anyway a
+	-- minute after the last change (some people keep a point).
 	local token, saveToken = 0, 0
 	local function soon()
 		token = token + 1
-		local mine = token
-		ME.After(4, function()
+		local mine, since = token, GetTime()
+		local function check()
 			if mine ~= token then return end
+			if GetTime() - since < 60 and BS.PointsLeft() > 0 then ME.After(4, check) return end
 			local function go() ME.Call("Bar swap check", function() BS:CheckBuild() BS:Refresh() end) end
 			if InCombatLockdown() then ME:AfterCombat(go) else go() end
-		end)
+		end
+		ME.After(4, check)
 	end
 	ME:Listen("SPEC_CHANGED", soon)
 	ME:Listen("SPELLS_UPDATED", soon)

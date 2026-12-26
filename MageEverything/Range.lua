@@ -241,7 +241,9 @@ end
 --   * Crossing a step pins the enemy to that step's distance at that moment.
 --   * Two crossings in the same direction give the closing speed.
 --   * Movement speeds (GetUnitSpeed for you and the enemy) cap that speed:
---     when neither of you is moving the number holds still.
+--     when neither of you is moving the number holds still. In a fight the
+--     game hides them: then the plain band is shown, not a number that
+--     would keep running after the enemy has stopped.
 --   * Between crossings the estimate moves on at that speed, kept half a
 --     yard inside the band (it has not reached the next step yet).
 -- st is a table kept per plate.
@@ -261,9 +263,10 @@ end
 function Range:Estimate(st, lo, hi, now, unit)
 	if not hi or hi - lo > 15 then st.lo, st.hi, st.est = lo, hi, nil return nil end
 	local margin = math.min(0.5, (hi - lo) / 4)
-	-- Closing speed limit from both movement speeds (nil if unreadable).
+	-- Closing speed limit from both movement speeds.
 	local mine, theirs = speedOf("player"), unit and speedOf(unit)
-	local cap = (mine and theirs) and (mine + theirs) or nil
+	if not (mine and theirs) then st.lo, st.hi, st.est, st.edge, st.dir, st.speed = lo, hi, nil, nil, nil, nil return nil end
+	local cap = mine + theirs
 	if st.lo ~= lo or st.hi ~= hi then
 		local edge, dir
 		if st.lo ~= nil then
@@ -290,9 +293,7 @@ function Range:Estimate(st, lo, hi, now, unit)
 	local dt = now - (st.t or now)
 	st.t = now
 	if st.dir and st.est then
-		local v = st.speed or cap or 3.5
-		if cap then v = math.min(v, cap) end
-		st.est = st.est + st.dir * v * dt
+		st.est = st.est + st.dir * math.min(st.speed or cap, cap) * dt
 	end
 	st.est = clampIn(st.est or (lo + hi) / 2, lo, hi, margin)
 	return st.est

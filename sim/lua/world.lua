@@ -100,6 +100,10 @@ function W.resetPlayer(o)
 	P.rested = o.rested or 3000
 	P.money = o.money or 23456
 	P.talents = o.talents or { 0, 0, 18 } -- arcane, fire, frost
+	-- Single talents (spell ID -> ranks) as the talent API lists them; nil:
+	-- the client does not answer and the add-on works from the points.
+	P.talentRanks = o.talentRanks
+	P.noProcs = false -- true: nothing procs by chance (the script adds auras)
 	P.hostile = false
 	P.isPlayer = true
 	P.alive = true
@@ -134,9 +138,13 @@ end
 
 -- The spells the player knows: trainer spells up to their level (all
 -- ranks, like the spellbook keeps), talents for their points, racials.
+W.BLAST_BUFF = 1337226 -- the buff Arcane Blast shows (its effect is 400573)
+-- { spell, points in the tree you need to have it, tree }. Forever's rows:
+-- Arcane Blast opens at 10 points, Arcane Wrath and Heating Up at 15,
+-- Presence of Mind at 20, Arcane Power at 30.
 local TALENT_SPELLS = {
-	{ 12043, 11, 1 }, { 12042, 31, 1 }, { 12536, 6, 1 }, { 400589, 21, 1 }, { 400574, 1, 1 }, { 1326079, 35, 1 },
-	{ 11366, 11, 2 }, { 11113, 21, 2 }, { 11129, 31, 2 }, { 400625, 6, 2 }, { 401502, 1, 2 },
+	{ 12043, 21, 1 }, { 12042, 31, 1 }, { 12536, 6, 1 }, { 400589, 6, 1 }, { 400574, 11, 1 }, { 1326079, 16, 1 },
+	{ 11366, 11, 2 }, { 11113, 21, 2 }, { 11129, 31, 2 }, { 400625, 16, 2 }, { 401502, 1, 2 },
 	{ 12472, 11, 3 }, { 11426, 21, 3 }, { 11958, 21, 3 }, { 400669, 16, 3 }, { 1312002, 1, 3 },
 }
 function W.knows(id)
@@ -226,7 +234,8 @@ function W.unit(tok)
 		local u = W.unit(base)
 		if not u then return nil end
 		if u == P then return W.unit("target") end
-		if u.aggro and u.alive then return P end
+		-- A sheep has no target; `others`: it fights someone else.
+		if u.aggro and u.alive and not u.sheeped and not u.others then return P end
 		return nil
 	end
 	if tok:match("^Creature") or tok:match("^Player%-") then return W.units[tok] or (tok == P.guid and P) end
@@ -335,12 +344,14 @@ function C_DurationUtil_CreateDuration() return W.duration(W.now, 0) end
 local auraSeq = 0
 function W.addAura(u, spellId, o)
 	o = o or {}
-	local s = spells[spellId] or { name = o.name or ("Aura " .. spellId), icon = 136243 }
+	local s = spells[spellId] or spellId == W.BLAST_BUFF and { name = "Arcane Blast", icon = spells[400574] and spells[400574].icon }
+		or { name = o.name or ("Aura " .. spellId), icon = 136243 }
 	for _, a in ipairs(u.auras) do
-		if a.spellId == spellId and (a.mine or false) == (o.mine ~= false and u ~= P or o.mine or false) then
+		-- One buff of a kind on you; on others, yours and theirs are apart.
+		if a.spellId == spellId and (u == P or (a.mine or false) == (o.mine ~= false)) then
 			a.start = W.now
 			a.duration = o.duration or (s.dur and s.dur / 1000) or a.duration
-			if o.stack then a.stacks = math.min((a.stacks or 1) + 1, o.maxStacks or 99) end
+			if o.stack then a.stacks = math.min((a.stacks or 1) + 1, o.maxStacks or 99) elseif o.stacks then a.stacks = o.stacks end
 			W.fireUnit("UNIT_AURA", u, { isFullUpdate = false, updatedAuraInstanceIDs = { a.id } })
 			return a
 		end
@@ -544,13 +555,15 @@ W.AOE = AOE
 
 function W.spellCost(s)
 	if not s then return 0 end
-	if W.findAura(P, "Clearcasting") and s.cost then return 0 end
+	if W.findAura(P, "Clearcasting") and (s.cost or s.costPct) then return 0 end
 	if s.name == "Arcane Missiles" and W.findAura(P, "Missile Barrage") then return 0 end
+	local power = W.findAura(P, "Arcane Power") and 1.3 or 1
+	-- Arcane Blast: a share of base mana, and +100% per stack.
 	if s.name == "Arcane Blast" then
 		local a = W.findAura(P, "Arcane Blast")
-		return math.floor((s.cost or 0) * (1 + 0.75 * (a and a.stacks or 0)))
+		return math.floor((s.cost or (P.manaMax * (s.costPct or 0) / 400)) * (1 + (a and a.stacks or 0)) * power)
 	end
-	return s.cost or (s.costPct and math.floor(P.manaMax * s.costPct / 100)) or 0
+	return math.floor((s.cost or (s.costPct and P.manaMax * s.costPct / 100) or 0) * power)
 end
 function W.castTime(s)
 	if not s or not s.cast then return 0 end
@@ -558,7 +571,7 @@ function W.castTime(s)
 	local t = s.cast / 1000
 	if s.name == "Pyroblast" then
 		local hs = W.findAura(P, "Heating Up")
-		if hs and (hs.stacks or 1) >= 3 then t = t / 4 elseif hs and (hs.stacks or 1) >= 2 then t = t / 2 end
+		t = t * (1 - 0.25 * math.min(3, hs and hs.stacks or 0))
 	end
 	if s.name == "Frostbolt" and W.findAura(P, "Fingers of Frost") then t = t * 0.6 end
 	return t
@@ -619,7 +632,13 @@ function W.cast(spell, unitTok)
 	local chan = CHANNEL[s.name]
 	if chan then
 		P.mana = P.mana - cost
-		P.cast = { id = s.id, s = s, guid = guid, start = W.now, endAt = W.now + chan, channel = true, target = target, nextTick = W.now + 1 }
+		-- Missile Barrage: free, in half the time, and used up as it starts.
+		local step = 1
+		if s.name == "Arcane Missiles" and W.findAura(P, "Missile Barrage") then
+			step, chan = 0.5, chan / 2
+			W.removeAura(P, "Missile Barrage")
+		end
+		P.cast = { id = s.id, s = s, guid = guid, start = W.now, endAt = W.now + chan, channel = true, target = target, nextTick = W.now + step, step = step }
 		W.fire("UNIT_SPELLCAST_CHANNEL_START", "player", guid, s.id)
 		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
 		log("cast", "channel " .. s.name)
@@ -651,7 +670,7 @@ function W.stopCast(reason)
 end
 
 local function proc(id, chance, o)
-	if spells[id] and math.random() < chance then
+	if spells[id] and not P.noProcs and math.random() < chance then
 		W.addAura(P, id, o)
 		W.fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", id)
 		log("proc", spells[id].name)
@@ -668,7 +687,6 @@ function W.finishCast(s, target, guid)
 	W.fire("ACTIONBAR_UPDATE_COOLDOWN")
 	-- Consumed procs.
 	if DAMAGE[name] and W.findAura(P, "Clearcasting") and s.cost then W.removeAura(P, "Clearcasting") end
-	if name == "Arcane Missiles" then W.removeAura(P, "Missile Barrage") end
 	if name == "Pyroblast" then W.removeAura(P, "Heating Up") end
 	if name == "Ice Lance" then W.removeAura(P, "Fingers of Frost") end
 	local mult = 1 + (s.level or 1) * 0.12
@@ -694,11 +712,11 @@ function W.finishCast(s, target, guid)
 	end
 	-- Utility.
 	if name == "Polymorph" or name == "Polymorph: Cow" then
+		-- It stays on your threat list and in combat, as in the game.
+		W.aggro(target)
 		target.sheeped = true
-		target.aggro = false
 		target.cast = nil
 		W.addAura(target, s.id, { harmful = true, kind = "sheep" })
-		leaveCombatIfDone()
 	elseif name == "Counterspell" then
 		if target.cast and target.interruptible then
 			local c = target.cast
@@ -736,9 +754,23 @@ function W.finishCast(s, target, guid)
 	-- Procs (Forever talents).
 	if DAMAGE[name] and P.talents[1] >= 6 and s.cost then proc(12536, 0.10) end
 	if name == "Frostbolt" and P.talents[3] >= 16 then proc(400669, 0.15, { stacks = 2 }) end
-	if (name == "Frostbolt" or name == "Arcane Blast") and P.talents[1] >= 21 then proc(400589, 0.2) end
-	if s.line == 8 and DAMAGE[name] and P.talents[2] >= 6 and crit then proc(400625, 1, { stack = true, maxStacks = 3 }) end
-	if name == "Arcane Blast" then W.addAura(P, 400574, { stack = true, maxStacks = 3, duration = 6 }) end
+	if P.talents[1] >= 6 then
+		if name == "Arcane Blast" then proc(400589, 0.4)
+		elseif name == "Frostbolt" or name == "Fireball" or name == "Frostfire Bolt" or name == "Arcane Wrath" then proc(400589, 0.2) end
+	end
+	-- Heating Up: Fire Blast always adds a stack, and a
+	-- second one on a critical hit; Fireball and Scorch only on one.
+	if P.talents[2] >= 16 then
+		local up = { stack = true, maxStacks = 3, duration = 20 }
+		if name == "Fire Blast" then W.addAura(P, 400625, up) if crit and not P.noProcs then W.addAura(P, 400625, up) end
+		elseif (name == "Fireball" or name == "Scorch") and crit and not P.noProcs then W.addAura(P, 400625, up) end
+	end
+	-- Arcane Blast: four stacks at most, all gone 18 s after the first.
+	if name == "Arcane Blast" then
+		local a = W.findAura(P, W.BLAST_BUFF)
+		if a then W.addAura(P, W.BLAST_BUFF, { stack = true, maxStacks = 4, duration = a.start + a.duration - W.now })
+		else W.addAura(P, W.BLAST_BUFF, { duration = 18 }) end
+	end
 	W.fire("SPELL_UPDATE_USABLE")
 	W.fire("UNIT_POWER_UPDATE", "player", "MANA")
 	if W.findAura(P, "Presence of Mind") and s.cast and name ~= "Presence of Mind" then W.removeAura(P, "Presence of Mind") end
@@ -893,8 +925,8 @@ end
 ---------------------------------------------------------------------------
 -- Chat events
 ---------------------------------------------------------------------------
-function W.chatEvent(event, text, sender)
-	W.fire(event, text, sender or "", "", "", sender or "", "", 0, 0, "", 0, 0, "")
+function W.chatEvent(event, text, sender, guid)
+	W.fire(event, text, sender or "", "", "", sender or "", "", 0, 0, "", 0, 0, guid or "")
 	local colors = { CHAT_MSG_LOOT = { 0, 0.67, 0 }, CHAT_MSG_MONEY = { 1, 1, 0 }, CHAT_MSG_COMBAT_XP_GAIN = { 0.44, 0.44, 1 },
 		CHAT_MSG_SYSTEM = { 1, 1, 0 }, CHAT_MSG_SKILL = { 0.33, 0.33, 1 }, CHAT_MSG_PARTY = { 0.67, 0.67, 1 }, CHAT_MSG_WHISPER = { 1, 0.5, 1 } }
 	local c = colors[event] or { 1, 1, 1 }
@@ -945,6 +977,7 @@ function W.assignPlate(u)
 	local plate = W.plateFrame(i)
 	ST[plate].unit = tok
 	plate:Show()
+	W.takeUnitFrame(plate)
 	W.syncPlate(plate, u)
 	W.fire("NAME_PLATE_UNIT_ADDED", tok)
 end
@@ -952,6 +985,7 @@ function W.releasePlate(u)
 	local i = u and W.plates[u.guid]
 	if not i then return end
 	local tok = "nameplate" .. i
+	if plateFrames[i] then W.returnUnitFrame(plateFrames[i]) end
 	W.fire("NAME_PLATE_UNIT_REMOVED", tok)
 	W.plates[u.guid] = nil
 	W.setToken(tok, nil)
@@ -986,7 +1020,7 @@ function W.tickUnits(dt)
 	if c then
 		if c.channel then
 			if W.now >= c.nextTick then
-				c.nextTick = c.nextTick + 1
+				c.nextTick = c.nextTick + (c.step or 1)
 				if c.s.name == "Evocation" then P.mana = math.min(P.manaMax, P.mana + P.manaMax * 0.15); W.fire("UNIT_POWER_UPDATE", "player", "MANA")
 				elseif c.s.name == "Arcane Missiles" and c.target and c.target.alive then W.damage(c.target, (DAMAGE["Arcane Missiles"] * (1 + (c.s.level or 1) * 0.12)) / 5, "arcane")
 				elseif c.s.name == "Blizzard" then

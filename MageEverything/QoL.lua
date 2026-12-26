@@ -325,19 +325,43 @@ local function arcWanted()
 	return ME.db.routes.liveNodes ~= false and ME.Routes and ME.Routes.Following and ME.Routes:Following() and true or false
 end
 
--- Your own values, saved when the option was first turned on. Older
--- versions saved fewer settings: what is missing comes back as the game's
--- default (the current value may be ours from a past session).
-local function fillSaved(db)
+-- Your own values, saved when the option was first turned on. The game
+-- keeps these settings for the whole account, so they are kept that way too:
+-- a profile reset, or a character with another profile, still finds them.
+-- (Up to 1.43.0 each profile had its own copy.)
+local function savedCVars()
+	local r = ME.root
+	if r.savedNodeCVars == nil then
+		local mine = ME.db.qol.savedNodeCVars
+		if type(mine) ~= "table" then
+			for _, p in pairs(r.profiles or {}) do
+				local q = type(p) == "table" and p.qol
+				if type(q) == "table" and type(q.savedNodeCVars) == "table" then mine = q.savedNodeCVars break end
+			end
+		end
+		if type(mine) == "table" then r.savedNodeCVars = CopyTable(mine) end
+	end
+	ME.db.qol.savedNodeCVars = nil
+	return r.savedNodeCVars
+end
+local function forgetSaved()
+	ME.root.savedNodeCVars = nil
+	for _, p in pairs(ME.root.profiles or {}) do
+		if type(p) == "table" and type(p.qol) == "table" then p.qol.savedNodeCVars = nil end
+	end
+end
+-- Older versions saved fewer settings: what is missing comes back as the
+-- game's default (the current value may be ours from a past session).
+local function fillSaved(saved)
 	local def = (C_CVar and C_CVar.GetCVarDefault) or G("GetCVarDefault")
 	for _, name in ipairs(NODE_CVARS) do
-		if db.savedNodeCVars[name] == nil and def then db.savedNodeCVars[name] = ME.Try(def, name) end
+		if saved[name] == nil and def then saved[name] = ME.Try(def, name) end
 	end
 end
 
-local function restoreSaved(db)
-	fillSaved(db)
-	for name, value in pairs(db.savedNodeCVars) do
+local function restoreSaved(saved)
+	fillSaved(saved)
+	for name, value in pairs(saved) do
 		if value ~= nil then setOurs(name, value) end
 	end
 end
@@ -352,19 +376,21 @@ function QoL:ApplyNodeIcons(force)
 	-- OneForAll's node glow chosen for this job: leave the settings to it.
 	if db.nodeIcons and ME.Providers:Yield("nodeIcons") then return end
 	if force then wipe(applied) outside = nil end
+	local saved = savedCVars()
 	local wanted, why = QoL.NodeIconsWanted()
 	QoL.nodePaused = db.nodeIcons and not wanted and why or nil
 	if db.nodeIcons and not wanted then
 		-- Paused here: your own settings, until you are out gathering again.
 		-- (Also at login: the game keeps our values from the last session.)
-		if db.savedNodeCVars and QoL.nodeState ~= "paused" then restoreSaved(db) end
+		if saved and QoL.nodeState ~= "paused" then restoreSaved(saved) end
 		QoL.nodeState = "paused"
 		wipe(applied)
 	elseif db.nodeIcons then
 		QoL.nodeState = "on"
-		if not db.savedNodeCVars then
-			db.savedNodeCVars = {}
-			for _, name in ipairs(NODE_CVARS) do db.savedNodeCVars[name] = getCVar(name) end
+		if not saved then
+			saved = {}
+			for _, name in ipairs(NODE_CVARS) do saved[name] = getCVar(name) end
+			ME.root.savedNodeCVars = saved
 		end
 		if not applied.icons then
 			local any = (Enum.SoftTargetEnableFlags and Enum.SoftTargetEnableFlags.Any) or 3
@@ -387,15 +413,16 @@ function QoL:ApplyNodeIcons(force)
 			applied.arc = true
 		elseif not live and (applied.arc or not applied.arcChecked) then
 			-- Also once per session: our all-around arc may be left from before.
-			fillSaved(db)
-			local was = db.savedNodeCVars.SoftTargetInteractArc
+			fillSaved(saved)
+			local was = saved.SoftTargetInteractArc
 			if was ~= nil and tostring(getCVar("SoftTargetInteractArc")) ~= tostring(was) then setOurs("SoftTargetInteractArc", was) end
 			applied.arc = nil
 		end
 		applied.arcChecked = true
-	elseif db.savedNodeCVars then
-		restoreSaved(db)
-		db.savedNodeCVars = nil
+	elseif saved then
+		-- Switched off, or a profile without it: your own settings are back.
+		restoreSaved(saved)
+		forgetSaved()
 		QoL.nodeState = nil
 		wipe(applied)
 	end
@@ -417,7 +444,7 @@ end
 local login = QoL.OnLogin
 function QoL:OnLogin()
 	login(self)
-	if ME.db.qol.nodeIcons then self:ApplyNodeIcons() end
+	if ME.db.qol.nodeIcons or savedCVars() then self:ApplyNodeIcons() end
 	-- On and off as you come and go (rest areas, instances, flights, routes).
 	local function again() if ME.db.qol.nodeIcons then QoL:ApplyNodeIcons() end end
 	for _, ev in ipairs({ "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST", "SKILL_LINES_CHANGED" }) do

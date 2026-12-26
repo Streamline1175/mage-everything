@@ -212,7 +212,8 @@ function Ledger:Snapshot(withBags, withBank)
 	local key = ME.charKey or "?"
 	local w = ME.root.worth[key] or {}
 	ME.root.worth[key] = w
-	w.name = ME.Plain((UnitName("player"))) or key
+	-- Both parts of the name: two of your characters can share the first.
+	w.name = ME.MailOut and ME.MailOut.MyFull() and (ME.MailOut.MyFull():gsub("%-", " ")) or key
 	w.class = select(2, UnitClass("player"))
 	w.gold = GetMoney() or 0
 	w.when = time()

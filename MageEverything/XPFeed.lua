@@ -414,10 +414,21 @@ function Feed:ApplySettings()
 	self:Render()
 end
 
+-- Empties the log; returns an undo (what came in since stays after it).
 function Feed:Clear()
+	local before = {}
+	for i, e in ipairs(entries) do before[i] = e end
 	wipe(entries)
 	offset = 0
 	self:Render()
+	return function()
+		for _, e in ipairs(entries) do before[#before + 1] = e end
+		wipe(entries)
+		for i, e in ipairs(before) do entries[i] = e end
+		trim()
+		offset = 0
+		self:Render()
+	end
 end
 
 function Feed:OnLogin()

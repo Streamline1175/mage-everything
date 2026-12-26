@@ -582,14 +582,14 @@ function Rem:OnLogin()
 	ME:On("GROUP_ROSTER_UPDATE", queue)
 
 	-- A party member asking for water or food raises the stock asked for.
-	local function onChat(text, sender)
+	local function onChat(text, sender, _, _, _, _, _, _, _, _, _, guid)
 		local db = ME.db.reminders
 		if not (db.enabled and db.conjure and db.groupStock ~= false and ME.Group and ME.Group.Request) then return end
 		local what = ME.Group.Request(text)
 		if what ~= "water" and what ~= "food" then return end
+		if ME.FromMe(sender, guid) then return end
 		local who = ME.Plain(sender) or "Someone"
 		who = who:match("^[^-]+") or who
-		if who == ME.Plain((UnitName("player"))) then return end
 		wantedUntil, wantedWhy = GetTime() + WANTED_FOR, ("%s asked for %s."):format(who, what)
 		queue()
 	end

@@ -35,7 +35,9 @@ local function add(key, reason, glow, once)
 	return true
 end
 
+-- Never with your own sheep up: any of these spells would wake it.
 local function aoe()
+	if S.sheeped or ME.SheepRemaining() > 0 then return false end
 	return S.enemies >= (ME.db.hud.aoeThreshold or 3)
 end
 
@@ -51,9 +53,10 @@ local function closeAoE()
 	return close(math.max(2, (ME.db.hud.aoeThreshold or 3) - 1))
 end
 
--- Worth spending a long cooldown: elites, or several enemies at once.
+-- Worth spending a long cooldown: elites, or several enemies at once (one
+-- that is a sheep waits its turn).
 local function bigFight()
-	return S.inCombat and (S.targetElite or S.enemies >= 2)
+	return S.inCombat and (S.targetElite or S.enemies - (S.sheeped and 1 or 0) >= 2)
 end
 
 ---------------------------------------------------------------------------
@@ -73,8 +76,14 @@ end
 
 -- Clearcasting in a Fire or Frost build (Arcane Concentration): the next
 -- spell is free, so spend it on the dearest one that is useful now.
+local function clearcast()
+	-- The spell you are casting right now is the one that will be free (a
+	-- channel was paid for when it began).
+	if S.casting and not S.channeling and not S.casting:find("^Polymorph") then return false end
+	return ME.Proc("Clearcasting")
+end
 local function clearcastFree(filler)
-	if not S.inCombat or not ME.Proc("Clearcasting") then return end
+	if not S.inCombat or not clearcast() then return end
 	situation = "PROC"
 	if aoe() and not S.moving then
 		add(ME.spec == "FIRE" and "Flamestrike" or "Blizzard", "Clearcasting - free AoE", true)
@@ -83,11 +92,20 @@ local function clearcastFree(filler)
 	if not S.moving then add(filler, "Clearcasting - free", true) end
 end
 
+-- Fire Blast reaches less far than your other spells: left out while the
+-- target is known to be out of its range.
+local function fireBlast(reason)
+	if ME.InRange("FireBlast") == false then return false end
+	return add("FireBlast", reason)
+end
+
 -- Fire Blast and Ice Lance share one 8 s cooldown, so only ever queue one.
 local function quickInstant(reason, preferLance)
-	local first, second = "FireBlast", "IceLance"
-	if preferLance then first, second = second, first end
-	if not add(first, reason) then add(second, reason) end
+	if preferLance then
+		if not add("IceLance", reason) then fireBlast(reason) end
+	elseif not fireBlast(reason) then
+		add("IceLance", reason)
+	end
 end
 
 local function movingInstants()
@@ -103,6 +121,12 @@ end
 
 local function justCast(key, within)
 	return S.casting == key or (S.lastCast == key and GetTime() - S.lastCastTime < (within or 2))
+end
+
+local function buildHeatingUp()
+	-- A Pyroblast on its way uses the stacks up.
+	local two = S.casting ~= "Pyroblast" and ME.HeatingUpStacks() == 2
+	return fireBlast(two and "Heating Up -> 3" or "Build Heating Up")
 end
 
 ---------------------------------------------------------------------------
@@ -148,7 +172,7 @@ local function frost()
 	movingInstants()
 	if not ME.Known("IceLance") then
 		-- Before Ice Lance exists, Fire Blast is simply free instant damage.
-		add("FireBlast", "Instant damage")
+		fireBlast("Instant damage")
 	elseif S.inCombat and ME.db.hud.frostInstant and not ME.Proc("Frozen") then
 		-- Ice Lance and Fire Blast share an 8 s cooldown. Keep it for the
 		-- shatter window while Frost Nova is available; once Nova is on
@@ -178,10 +202,10 @@ local function fire()
 			add(filler, "Opener")
 		end
 	end
-	-- Three stacks make Pyroblast a 1.5 s cast (not an instant).
+	-- Three stacks make Pyroblast a 1.5 s cast (not an instant). The cast
+	-- uses them up, so it is not suggested again while you cast it.
 	if ME.Proc("HeatingUp") and not S.moving then
-		situation = "PROC"
-		add("Pyroblast", "Heating Up x3", true)
+		if add("Pyroblast", "Heating Up x3", true, true) then situation = "PROC" end
 	end
 	clearcastFree(filler)
 	if aoe() then
@@ -210,10 +234,7 @@ local function fire()
 			add("Scorch", "Refresh Fire Vulnerability")
 		end
 	end
-	if S.inCombat then
-		local n = ME.HeatingUpStacks()
-		add("FireBlast", n >= 2 and "Heating Up -> 3" or "Build Heating Up")
-	end
+	if S.inCombat then buildHeatingUp() end
 	movingInstants()
 	if S.moving then add("Scorch", "Short cast") end
 	fillerOrWand(filler, "Filler")
@@ -222,21 +243,40 @@ end
 ---------------------------------------------------------------------------
 -- Arcane
 ---------------------------------------------------------------------------
+-- Checked with a damage model after the 22 December 2026 changes (+9% to
+-- +19% on the Arcane and Fire spells used here): the changes lift every
+-- order alike and do not change which one is best.
+--
+-- Each Arcane Blast stack adds 12% of your Intellect to the damage of every
+-- spell and 100% to Blast's own cost; four at most, all gone 18 s after the
+-- first. So: build the stacks, then let cheaper spells use them. A third
+-- and fourth pay off on an elite or under Arcane Power; anything else is
+-- dead before they do.
+local function blastCap() return (S.targetElite or ME.Remembered("ArcanePower")) and 4 or 2 end
+
 local function arcane()
 	local filler = ME.FirstKnown("ArcaneBlast", "Frostbolt", "Fireball")
-	local stacks = ME.ArcaneBlastStacks()
+	-- A Blast on its way counts already: this is about what comes after it.
+	local stacks = math.min(4, ME.ArcaneBlastStacks() + (S.casting == "ArcaneBlast" and 1 or 0))
+	local pom = ME.Remembered("PoM")
+	local hot = ME.HasHeatingUp() and ME.Proc("HeatingUp") and S.casting ~= "Pyroblast"
 	if not S.inCombat then
 		situation = "OPENER"
 		if not add("ArcaneWrath", "Opener", false, true) then add(filler, "Opener") end
 	end
 	if not S.moving then
+		-- With Fire as the second tree: three stacks make Pyroblast a 1.5 s
+		-- cast. Presence of Mind is worth more on another spell.
+		if hot and not pom and add("Pyroblast", "Heating Up x3", true) then situation = "PROC" end
 		if ME.Proc("MissileBarrage") then
 			situation = "PROC"
 			add("ArcaneMissiles", "Missile Barrage", true)
-		elseif ME.Proc("Clearcasting") then
+		elseif clearcast() then
 			-- Spend the free cast on the most expensive spell available.
 			situation = "PROC"
-			if not add("ArcaneWrath", "Clearcasting - free", true) then
+			if aoe() then
+				add(closeAoE() and "ArcaneExplosion" or "Blizzard", "Clearcasting - free AoE", true)
+			elseif not add("ArcaneWrath", "Clearcasting - free", true) then
 				if stacks >= 2 then
 					add("ArcaneBlast", "Clearcasting - free", true)
 				else
@@ -253,32 +293,37 @@ local function arcane()
 		end
 		if not S.moving then add("Blizzard", "AoE - channel") end
 	end
-	local burning = false
-	if bigFight() then
-		if add("ArcanePower", "Burst") then situation = "BURST" end
-		burning = ME.Remembered("ArcanePower") or S.targetElite
-	end
-	if ME.Remembered("PoM") then
+	if bigFight() and add("ArcanePower", "Burst") then situation = "BURST" end
+	if pom then
 		if not add("ArcaneWrath", "Presence of Mind - instant", true) then
 			add("Pyroblast", "Presence of Mind - instant", true)
 		end
-	elseif S.inCombat and (ME.Ready("ArcaneWrath") or ME.Ready("Pyroblast")) then
+	elseif S.inCombat and not hot and ((ME.Ready("ArcaneWrath") and S.casting ~= "ArcaneWrath") or ME.Ready("Pyroblast")) then
 		add("PresenceOfMind", "Instant next cast")
 	end
-	if not S.moving then add("ArcaneWrath", "On cooldown") end
+	if S.inCombat and ME.HasHeatingUp() then buildHeatingUp() end
+	if not S.moving then add("ArcaneWrath", "On cooldown", false, true) end
 	movingInstants()
-	if filler == "ArcaneBlast" then
-		-- Each stack doubles Blast's cost: outside burst, stop at 3 and let
-		-- the buff fall off (it lasts 18 s from the first cast).
-		if stacks >= 3 and not burning and not S.moving then
-			add("ArcaneMissiles", "Let Arcane Blast drop")
-			add(ME.FirstKnown("Frostbolt", "Fireball"), "Let Arcane Blast drop")
-		end
-		fillerOrWand("ArcaneBlast", ("Arcane Blast %d/4"):format(stacks))
-		if oom and not S.moving then add("ArcaneMissiles", "Low mana - cheaper") end
-	else
+	if filler ~= "ArcaneBlast" then
 		fillerOrWand(filler, "Filler")
+		return
 	end
+	-- A rank 1 Fireball costs 30 mana, gets the same lift from the stacks and
+	-- sets off Missile Barrage as often as a full one. Only when you have it
+	-- on a button.
+	local cheap = ME.OnBars("FireballR1") and "FireballR1" or nil
+	local cap, dry = blastCap(), ME.OutOfMana("ArcaneBlast")
+	-- Too little for the next Blast: time for a mana gem or Evocation.
+	if dry then oom = true end
+	if stacks >= cap then
+		fillerOrWand(cheap or ME.FirstKnown("Frostbolt", "Fireball"), "Stacks are up - cheaper filler")
+		return
+	end
+	if add("ArcaneBlast", ("Stacks %d/%d"):format(stacks, cap)) or not dry then return end
+	-- The cheapest cast you can still pay for, then the wand.
+	if cheap then add(cheap, "Low mana - 30 mana a cast") else add(ME.FirstKnown("Frostbolt", "Fireball"), "Low mana - cheaper") end
+	if ME.db.hud.useWand then add("Shoot", "Out of mana - wand") end
+	if not S.moving then add("ArcaneMissiles", "Low mana - cheaper") end
 end
 
 ---------------------------------------------------------------------------
@@ -294,7 +339,7 @@ local function apprentice()
 		situation = "AOE x" .. S.enemies
 		if closeAoE() then add("ArcaneExplosion", "AoE - point blank") end
 	end
-	add("FireBlast", "Instant damage")
+	fireBlast("Instant damage")
 	movingInstants()
 	fillerOrWand(filler, "Filler")
 end

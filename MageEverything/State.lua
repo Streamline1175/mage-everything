@@ -86,7 +86,7 @@ end
 -- plus the aura table when present.
 -- Remembers the real spell ID of a proc buff seen out of combat (the
 -- game-drawn proc strip asks for it by ID; shown by /mage diag).
-local PROC_KEYS = { FingersOfFrost = true, HeatingUp = true, MissileBarrage = true, Clearcasting = true }
+local PROC_KEYS = { FingersOfFrost = true, HeatingUp = true, MissileBarrage = true, Clearcasting = true, ArcaneBlast = true }
 local function noteID(key, aura)
 	if not PROC_KEYS[key] or not ME.root or type(aura) ~= "table" then return end
 	local sid = Plain(aura.spellId)
@@ -376,9 +376,16 @@ local abBase
 local function arcaneBlastByCost()
 	local c = manaCost("ArcaneBlast")
 	if not c or c <= 0 then return nil end
-	if ME.Remembered("ArcanePower") then c = c / 1.3 end
-	if not abBase or c < abBase then abBase = c end
-	return math.max(0, math.min(4, math.floor(c / abBase + 0.5) - 1))
+	local base = abBase
+	if ME.Remembered("ArcanePower") then
+		-- Arcane Power adds 30%. The timer and the real buff start and end a
+		-- moment apart, so a cost read now never becomes the new base.
+		c = c / 1.3
+		base = base or c
+	elseif not base or c < base then
+		abBase, base = c, c
+	end
+	return math.max(0, math.min(4, math.floor(c / base + 0.5) - 1))
 end
 
 -- Talents that make each proc possible (Forever 1.60.1 data).
@@ -408,15 +415,25 @@ function ME.Proc(name)
 	return false
 end
 
+-- The game may report what a cast changed a moment after the cast itself.
+local function justCast(key) return S.lastCast == key and now() - (S.lastCastTime or 0) < 0.5 end
+
 function ME.ArcaneBlastStacks()
 	local byCost = arcaneBlastByCost()
-	if byCost then return byCost end
-	return now() < S.abExpire and S.abStacks or 0
+	local counted = now() < S.abExpire and S.abStacks or 0
+	if not byCost then return counted end
+	if justCast("ArcaneBlast") then return math.max(byCost, counted) end
+	-- Keep the count in step: Clearcasting makes Blast free, and then only
+	-- the count is left.
+	S.abStacks = byCost
+	if byCost > 0 and now() >= S.abExpire then S.abExpire = now() + 18 end
+	return byCost
 end
 
 function ME.HeatingUpStacks()
 	-- Heating Up is a Fire talent: without it there are no stacks at all.
 	if ME.TalentRank(400624, 1) == 0 then return 0 end
+	if justCast("Pyroblast") then return 0 end -- it has just used them up
 	if S.overlay.Pyroblast then return 3 end
 	local has, aura = ME.HasBuff("HeatingUp")
 	local n = has and stacksOf(aura)
@@ -425,6 +442,12 @@ function ME.HeatingUpStacks()
 	if byCast then return byCast end
 	-- Lower bound from Fire Blast casts (crits add more, unseen).
 	return now() < S.huExpire and S.huStacks or 0
+end
+
+-- Do you have the Heating Up talent? (When the talents themselves cannot
+-- be read: it opens at 15 points in Fire, so it is the 16th at the least.)
+function ME.HasHeatingUp()
+	return ME.TalentRank(400624, (ME.specPoints.FIRE or 0) >= 16 and 1 or 0) > 0
 end
 
 function ME.ScorchStacks()
@@ -725,6 +748,12 @@ function ME.Controlled()
 			elseif FORSAKEN_BREAKS[kind or ""] then return true end
 		end
 	end
+	-- The game hides the kind. Fear and charm take your control away, a stun
+	-- or a root does not, and that much it does tell.
+	if unknown then
+		local full = Try(rawget(_G, "HasFullControl"))
+		if full ~= nil and not issecret(full) and not full then return true end
+	end
 	return unknown and "unknown" or false
 end
 
@@ -881,7 +910,8 @@ function ME.SheepableAdd()
 	for i = 1, 40 do
 		local unit = PLATE_UNITS[i]
 		if Bool(UnitExists(unit)) and not Bool(UnitIsUnit(unit, "target")) and Bool(UnitCanAttack("player", unit))
-			and not Bool(UnitIsDead(unit)) and Bool(UnitAffectingCombat(unit)) and ME.CanSheep(unit) ~= false then
+			and not Bool(UnitIsDead(unit)) and Bool(UnitAffectingCombat(unit)) and ME.CanSheep(unit) ~= false
+			and ME.InMyFight(unit) then
 			return true
 		end
 	end
@@ -901,6 +931,29 @@ function ME.TargetFleeing()
 	return true
 end
 
+-- Are you moving? Your speed is hidden in a fight, this answer is not.
+local function playerMoving()
+	local v = Try(rawget(_G, "IsPlayerMoving"))
+	if has(v) and not issecret(v) then return v and true or false end
+	return (Plain((Try(GetUnitSpeed, "player")), 0) or 0) > 0
+end
+
+-- Is this enemy, already in combat, in YOUR fight? Alone, that is one with
+-- you or your pet on its threat list: another player's enemies next to you
+-- are not. In a group, any but those someone outside it hit first. When the
+-- game does not say, it counts.
+local function inMyFight(unit)
+	if Bool(Try(rawget(_G, "IsInGroup"))) then return not Bool(Try(rawget(_G, "UnitIsTapDenied"), unit)) end
+	local ok, v = pcall(UnitThreatSituation, "player", unit)
+	if not ok or has(v) then return true end
+	if Bool(UnitExists("pet")) then
+		ok, v = pcall(UnitThreatSituation, "pet", unit)
+		if not ok or has(v) then return true end
+	end
+	return Bool(Try(UnitIsUnit, unit .. "target", "player"))
+end
+ME.InMyFight = inMyFight
+
 local WATCHED = { "MissileBarrage", "Clearcasting", "FingersOfFrost", "HeatingUp" }
 local procState = {}
 
@@ -912,7 +965,15 @@ function State:Refresh(force)
 
 	S.inCombat = Bool(UnitAffectingCombat("player"))
 	S.hasTarget = hostile("target")
-	S.moving = (Plain(GetUnitSpeed("player"), 0) or 0) > 0
+	S.moving = playerMoving()
+
+	-- The same for your own cast: when the game plainly shows none, none is
+	-- running, whatever event got lost.
+	if S.casting and t - (S.castStartAt or 0) > 0.5 then
+		local ok1, a = pcall(UnitCastingInfo, "player")
+		local ok2, b = pcall(UnitChannelInfo, "player")
+		if ok1 and ok2 and not has(a) and not has(b) then S.casting, S.channeling = nil, nil end
+	end
 
 	-- A missed stop event must not leave "casting" on: once the game has
 	-- shown cast info at all, a target that plainly casts nothing is idle.
@@ -935,17 +996,19 @@ function State:Refresh(force)
 		S.targetElite, S.aggro = false, false
 	end
 
-	-- Enemies = hostile nameplates that are in combat (the target counts once).
+	-- Enemies = hostile nameplates in your fight (the target counts once).
+	-- S.sheeped: your sheep is one of them.
 	-- S.close counts those within 10 yards (Cone of Cold, Frost Nova,
 	-- Arcane Explosion); S.closeKnown is false when no range check answered.
-	local n, targetCounted = 0, false
+	local n, targetCounted, sheeped = 0, false, false
 	local close, closeKnown = 0, false
 	local R = ME.Range
 	for i = 1, 40 do
 		local unit = PLATE_UNITS[i]
-		if hostile(unit) and Bool(UnitAffectingCombat(unit)) then
+		if hostile(unit) and Bool(UnitAffectingCombat(unit)) and inMyFight(unit) then
 			n = n + 1
 			if Bool(UnitIsUnit(unit, "target")) then targetCounted = true end
+			if S.sheepDur > 0 and isSheep(unit) == true then sheeped = true end
 			local c = R and R.Close and R:Close(unit)
 			if c ~= nil then closeKnown = true end
 			if c == true then close = close + 1 end
@@ -958,6 +1021,7 @@ function State:Refresh(force)
 	if n >= 2 and S.enemies < 2 then S.addsAt = t end -- a second enemy just joined
 	watchSheep()
 	S.enemies = n
+	S.sheeped = sheeped and ME.SheepRemaining() > 0
 
 	-- Announce procs as they appear (drives the banners).
 	for i = 1, #WATCHED do
@@ -1093,7 +1157,7 @@ local function onPlayerCast(key, spellID)
 		local live = t < S.abExpire and S.abStacks or 0
 		if live == 0 then S.abExpire = t + 18 end
 		S.abStacks = math.min(4, live + 1)
-		if S.abStacks == 4 then ME:Fire("MEM_PROC", "ArcaneBlast4") end
+		if S.abStacks == 4 and live < 4 then ME:Fire("MEM_PROC", "ArcaneBlast4") end
 	end
 	if key == "FireBlast" then
 		local before = t < S.huExpire and S.huStacks or 0
@@ -1115,7 +1179,7 @@ local function onPlayerCast(key, spellID)
 	if CAST_TIME[key] and ME.Remembered("PoM") and key ~= "PresenceOfMind" then
 		ME.Forget("PoM")
 	end
-	ME:Fire("PLAYER_CAST", key)
+	ME:Fire("PLAYER_CAST", key, spellID)
 end
 
 function State:OnLogin()
@@ -1151,6 +1215,7 @@ function State:OnLogin()
 		S.targetSerial = S.targetSerial + 1
 		S.targetIsCaster = false
 		S.scorchStacks, S.wcStacks, S.frozenHits = 0, 0, 0
+		S.fleeAt = 0 -- it was the old target that ran
 		-- The new target may already be casting or channelling.
 		local busy, chan = noteCast("target")
 		S.targetCasting, S.targetChanneling = busy, chan
@@ -1256,6 +1321,7 @@ function State:OnLogin()
 	-- and every couple of seconds, so a buff cast before logging in counts.
 	local function syncBuffs()
 		if S.inCombat or ME.AurasHidden() then return end
+		if now() < S.abExpire then ME.HasBuff("ArcaneBlast") end -- note its ID for the proc strip
 		for key, mem in pairs({ DampenMagic = "Dampen", AmplifyMagic = "Amplify" }) do
 			local has, aura = ME.HasBuff(key)
 			if has == true then
@@ -1371,9 +1437,18 @@ function State:OnLogin()
 			casts[unit] = nil
 		end
 	end
-	for _, e in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
-		ME:On(e, stop)
-	end
+	ME:On("UNIT_SPELLCAST_STOP", stop)
+	ME:On("UNIT_SPELLCAST_INTERRUPTED", stop)
+	-- Also sent for a key pressed while another spell is still under way (a
+	-- refused press): that one goes on.
+	ME:On("UNIT_SPELLCAST_FAILED", function(unit)
+		if unit == "player" and S.casting then
+			local ok1, a = pcall(UnitCastingInfo, "player")
+			local ok2, b = pcall(UnitChannelInfo, "player")
+			if (ok1 and has(a)) or (ok2 and has(b)) then return end
+		end
+		stop(unit)
+	end)
 	ME:On("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
 		if unit == "player" then
 			S.casting, S.channeling = nil, nil

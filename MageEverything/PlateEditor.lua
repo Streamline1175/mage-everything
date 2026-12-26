@@ -287,7 +287,7 @@ local function build()
 		local b = button(panel, "Stack plates (no overlap)", bw, function()
 			ME.Plates.SetStacking(not ME.Plates.Stacking())
 			Editor:Refresh()
-		end, "The game's own setting: stacked plates never overlap; overlapping ones stay over their mobs. Out of combat only.")
+		end, "The game's own setting for enemies: stacked plates never overlap; overlapping ones stay over their mobs. Out of combat only.")
 		panel.stack = b
 		return b
 	end)

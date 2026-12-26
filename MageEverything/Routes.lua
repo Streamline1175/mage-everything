@@ -77,7 +77,7 @@ local function calKey(map, m)
 	return m .. ":" .. map
 end
 
-local DEFAULT_YIELD = 2.0     -- herbs per pick until you have picked a herb 5 times
+local DEFAULT_YIELD = 4       -- herbs a pick until you have picked a herb 5 times (doubled on 17 December 2026)
 local DEFAULT_ACTIVE = 0.35   -- share of spots with a herb up when you pass
 -- A stop counts as passed this close (routes.passYards): herbs show on the
 -- minimap from well off, so there is no need to walk onto each spot.
@@ -99,11 +99,17 @@ local function calib()
 	return ME.root.routeCalib
 end
 
+-- What a pick gives before it is known from your own: a Black Lotus is one
+-- (scarce herbs were not doubled), a vein about two ore.
+function Routes.FirstYield(id)
+	if Routes.RARE[id] then return 1 end
+	return ME.Gather.KindOf(id) == "ore" and 2 or DEFAULT_YIELD
+end
 -- Herbs per pick of this herb (yours after 5 picks), and whether it is yours.
 function Routes:Yield(id)
 	local s = stats()[id]
 	if s and s.picks >= 5 then return s.qty / s.picks, true end
-	return DEFAULT_YIELD, false
+	return Routes.FirstYield(id), false
 end
 
 -- Share of spots on this map with a herb up when you pass, and whether it
@@ -227,8 +233,8 @@ end
 -- The work runs a few milliseconds per frame, so the game never stutters.
 local ops, sliceStart = 0, 0
 local function clock() return (G("debugprofilestop") and debugprofilestop()) or GetTime() * 1000 end
-local function tick()
-	ops = ops + 1
+local function tick(cost)
+	ops = ops + (cost or 1)
 	if ops >= 400 then
 		ops = 0
 		if coroutine.running() and clock() - sliceStart > 6 then coroutine.yield() end
@@ -264,16 +270,22 @@ Routes.RegrowSecs = regrowSecs
 -- of its spots' values (ev) and of their pick chances (pp). In skill-up
 -- mode the values are skill points, so "gold/hour" is points an hour.
 function Routes:Numbers(map, L, ev, pp)
-	local f = self:Active(map)
-	local speed = self:Speed()
-	local pick = db().pickSeconds or 4
-	local respawn = regrowSecs(map)
-	local T = L / speed + f * pp * pick
-	-- A loop shorter than the regrowth time finds fewer herbs up.
-	local grown = T < respawn and math.max(0.15, T / respawn) or 1
-	T = L / speed + f * grown * pp * pick
+	local T, grown, f = self:LoopTime(map, L, pp)
 	local copper = f * grown * ev
 	return T, copper, T > 0 and copper / T * 3600 or 0
+end
+-- Seconds a loop takes, how much of it has grown back by the next time
+-- round (1: everything), and the share of spots up.
+-- A spot gives one herb a regrowth at most, so a loop quicker than that
+-- finds fewer up; and a tiny one has you waiting for them: it takes 15% of
+-- the regrowth at least (one spot by itself is not a gold mine).
+function Routes:LoopTime(map, L, pp)
+	local f = self:Active(map)
+	local walk, picks = L / (self:Speed()), f * pp * (db().pickSeconds or 4)
+	local T, respawn = walk + picks, regrowSecs(map)
+	if T >= respawn then return T, 1, f end
+	T = math.max(walk / (1 - picks / respawn), respawn * 0.15)
+	return T, T / respawn, f
 end
 
 local function sums(route)
@@ -500,7 +512,7 @@ local function buildIndex()
 					end
 				end
 			end
-			tick()
+			tick(20) -- (QuestieDB unpacks each mob's record when asked for it)
 		end
 	end
 	index, indexState = out, "done"
@@ -943,11 +955,11 @@ function Routes:Breakdown(z, v, set)
 	local route = v.route
 	local pp = 0
 	for _, s in ipairs(route) do pp = pp + s.pp end
-	local T0 = v.L / speed + f * pp * pick
-	local grown = T0 < respawn and math.max(0.15, T0 / respawn) or 1
+	local _, grown = self:LoopTime(z.map, v.L, pp)
 	local up = f * grown
 	local travel = v.L / speed
-	local picking = v.T - travel
+	local picking = math.min(up * pp * pick, math.max(0, v.T - travel))
+	local waiting = math.max(0, v.T - travel - picking)
 	local loopsH = v.T > 0 and 3600 / v.T or 0
 	local herbs, byId = {}, {}
 	for _, s in ipairs(route) do
@@ -982,7 +994,7 @@ function Routes:Breakdown(z, v, set)
 	table.sort(herbs, function(a, b) return worth(a) > worth(b) end)
 	return {
 		herbs = herbs, f = f, ownF = ownF, grown = grown, up = up, speed = speed, how = how, pick = pick, respawn = respawn,
-		travel = travel, picking = picking, loopsH = loopsH, picksLoop = picksLoop, copperH = totalH, pointsH = pointsH,
+		travel = travel, picking = picking, waiting = waiting >= 1 and waiting or nil, loopsH = loopsH, picksLoop = picksLoop, copperH = totalH, pointsH = pointsH,
 
 		gap = herbStops(route) > 0 and v.L / herbStops(route) or 0,
 	}
@@ -1465,7 +1477,10 @@ local function regrowing(s)
 	if s.via or db().skipRegrowing == false then return false end
 	local O, L = ME.Overlay, ME.LiveNodes
 	if not (O and O.RegrowLeft and L) then return false end
-	return O.RegrowLeft(follow.map, L.Key(s.x, s.y)) > 45
+	-- Passed over only while well short of the regrowth: how long herbs take
+	-- is learned from when you see them again, so a spot that is never looked
+	-- at early would keep it too long, and its herbs would go unpicked.
+	return O.RegrowLeft(follow.map, L.Key(s.x, s.y)) > math.max(45, regrowSecs(follow.map) * 0.2)
 end
 local reroute
 
@@ -1480,45 +1495,52 @@ Routes.NewLap = newLap
 local function finishLap()
 	local lap = follow.lap
 	lap.t1 = GetTime()
-	lap.dur = lap.t1 - lap.t0
+	lap.dur = math.max(0, lap.t1 - lap.t0 - (lap.away or 0))
 	lap.stops = herbStops(follow.route)
 	local laps = follow.laps
 	laps[#laps + 1] = lap
 	if #laps > MAX_LAPS then table.remove(laps, 1) end
 	follow.loops = (follow.loops or 0) + 1
+	lap.no = follow.loops
 	follow.lap, follow.lapSteps = newLap(), 0
-	if db().lapChat ~= false then
-		local best
-		for _, l in ipairs(laps) do if not best or l.dur < best then best = l.dur end end
-		local function mmss(t) return ("%d:%02d"):format(t / 60, t % 60) end
-		ME:Print(("Loop %d done in %s: %d herb%s from %d pick%s, %s%s."):format(follow.loops, mmss(lap.dur), lap.qty, lap.qty == 1 and "" or "s",
-			lap.picks, lap.picks == 1 and "" or "s", ME.Value.Money(lap.gold), #laps > 1 and (" (best %s)"):format(mmss(best)) or ""))
-	end
+	follow.untold = follow.untold or {}
+	table.insert(follow.untold, lap)
 	ME:Fire("ROUTE_LAP", lap)
-	Routes.NoteLap(lap)
+end
+-- Says a loop is done, and how it did against the others: once its last
+-- stops are settled, so their herbs are in it.
+function Routes.TellLaps()
+	while follow and follow.untold and follow.untold[1] do
+		local lap = follow.untold[1]
+		for _, q in ipairs(follow.held or {}) do if q.lap == lap then return end end
+		table.remove(follow.untold, 1)
+		if db().lapChat ~= false then
+			local best
+			for _, l in ipairs(follow.laps) do if not best or l.dur < best then best = l.dur end end
+			local function mmss(t) return ("%d:%02d"):format(t / 60, t % 60) end
+			ME:Print(("Loop %d done in %s: %d herb%s from %d pick%s, %s%s."):format(lap.no, mmss(lap.dur), lap.qty, lap.qty == 1 and "" or "s",
+				lap.picks, lap.picks == 1 and "" or "s", ME.Value.Money(lap.gold), best and lap.no > 1 and (" (best %s)"):format(mmss(best)) or ""))
+		end
+		Routes.NoteLap(lap)
+	end
 end
 local function stepOn()
-	local n = #follow.route
-	local from = follow.route[follow.idx]
-	follow.idx = follow.idx % n + 1
+	follow.idx = follow.idx % #follow.route + 1
 	follow.lapSteps = (follow.lapSteps or 0) + 1
-	if follow.lapSteps >= n then
-		finishLap()
-		follow.lapEnd = { t = GetTime(), stop = from }
-	end
+	if follow.lapSteps >= #follow.route then finishLap() end
 end
 
 -- Layers: when the last stops of a loop are nearly all bare (picked by you
 -- or others), and you can switch layers, say so once in a while. A stop
 -- counts as having a herb when you picked at it.
 -- (A field, not a local: this file is near Lua's 200-locals limit.)
-function Routes.noteStop(had)
+function Routes.noteStop(had, stop)
 	local RECENT = 12
 	local r = follow.recent or {}
 	follow.recent = r
 	r[#r + 1] = had and true or false
 	while #r > RECENT do table.remove(r, 1) end
-	Routes.NoteRare(follow.route[follow.idx])
+	Routes.NoteRare(stop or follow.route[follow.idx])
 	if had or #r < RECENT or db().layerHint == false then return end
 	local found = 0
 	for _, v in ipairs(r) do if v then found = found + 1 end end
@@ -1550,8 +1572,8 @@ end
 function Routes.NoteLap(lap)
 	if not follow or db().layerHint == false or (lap.passed or 0) < 8 then return end
 	local picks, passed = 0, 0
-	for i = 1, #follow.laps - 1 do
-		local l = follow.laps[i]
+	for _, l in ipairs(follow.laps) do
+		if l == lap then break end
 		if not l.edited then picks, passed = picks + (l.picks or 0), passed + (l.passed or 0) end
 	end
 	local rate = passed >= 16 and picks / passed or (Routes:Active(follow.map))
@@ -1603,16 +1625,78 @@ function Routes.NoteRarePick(id)
 	t.picks = t.picks + 1
 end
 
+-- How often a stop has a herb here: your runs' stops passed, and those you
+-- picked at. Old runs fade, so the realm as it is now counts most.
+function Routes.Calib(passed, found)
+	local all, k = calib(), calKey(follow.map, follow.mode)
+	local c = all[k] or { passed = 0, found = 0 }
+	all[k] = c
+	c.passed, c.found = math.max(0, c.passed + passed), c.found + found
+	if c.passed > 300 then c.passed, c.found = c.passed / 2, c.found / 2 end
+end
+
+-- A stop counts as passed up to routes.passYards away, and its herb is
+-- picked after that. So whether it had one is known only once you ride on:
+-- until then the stop is held here, with the loop it belongs to.
+-- follow.held = { { stop, had, lap, at } }, the first passed first.
+Routes.PICK_YARDS = 45 -- a pick this close to a stop was made at it
+-- The held stop you stand at (the nearest); fresh: one not picked at yet.
+function Routes.HeldAt(fresh)
+	if not (follow.held and follow.held[1]) then return nil end
+	local map, x, y = ME.HerbMap.Here()
+	if map ~= follow.map then return nil end
+	local best, bd
+	for _, q in ipairs(follow.held) do
+		if not (fresh and q.had) then
+			local d = dist({ px = x * follow.w, py = y * follow.h }, q.stop)
+			if d <= Routes.PICK_YARDS and (not bd or d < bd) then best, bd = q, d end
+		end
+	end
+	return best
+end
+-- Whether this stop is still held (passed, and not left since).
+function Routes.HeldStop(s)
+	for _, q in ipairs(follow.held or {}) do
+		if q.stop == s or (q.stop.x == s.x and q.stop.y == s.y) then return q end
+	end
+	return nil
+end
+-- Settles the stops you have left behind (you are at x, y), the held stop
+-- given, or every one ("all": the route ends here).
+function Routes.Settle(x, y, which)
+	local held = follow.held
+	local far, now, i = math.max(60, reach() * 1.2), GetTime(), 1
+	while held and held[i] do
+		local q = held[i]
+		-- Still beside it a minute and a half on (out of any fight): settled all
+		-- the same, so a loop of a few stops close together keeps going round.
+		if which == "all" or which == q or (x and (dist({ px = x * follow.w, py = y * follow.h }, q.stop) > far or now - math.max(q.at, follow.foughtAt or 0) > 90)) then
+			table.remove(held, i)
+			if which == "all" and not q.had then
+				Routes.Calib(-1, 0) -- you stopped on your way to it: not known
+			else
+				if ME.PickLog then ME.Call("Pick log stop", ME.PickLog.NotePass, ME.PickLog, follow.map, q.stop.x, q.stop.y, q.had) end
+				Routes.noteStop(q.had, q.stop)
+			end
+		else
+			i = i + 1
+		end
+	end
+	Routes.TellLaps()
+end
+
 local function advance(passed)
-	if passed and not follow.route[follow.idx].via then
-		if ME.PickLog then ME.Call("Pick log stop", ME.PickLog.StopPassed, ME.PickLog, follow, follow.route[follow.idx], follow.hadHerb == follow.idx) end
-		Routes.noteStop(follow.hadHerb == follow.idx)
+	local stop = follow.route[follow.idx]
+	if passed and not stop.via then
+		local before = Routes.HeldStop(stop)
+		if before then Routes.Settle(nil, nil, before) end
+		if ME.PickLog then ME.Call("Pick log leg", ME.PickLog.StopPassed, ME.PickLog, follow, stop) end
+		follow.held = follow.held or {}
+		table.insert(follow.held, { stop = stop, had = follow.hadHerb == follow.idx, lap = follow.lap, at = GetTime() })
 		follow.hadHerb = nil
 		follow.passed = follow.passed + 1
 		follow.lap.passed = follow.lap.passed + 1
-		local c, k = calib(), calKey(follow.map, follow.mode)
-		c[k] = c[k] or { passed = 0, found = 0 }
-		c[k].passed = c[k].passed + 1
+		Routes.Calib(1, 0)
 	end
 	local n = #follow.route
 	stepOn()
@@ -1624,7 +1708,6 @@ local function advance(passed)
 	end
 	follow.lap.skipped = follow.lap.skipped + skipped
 	follow.skipped = (follow.skipped or 0) + skipped
-	for _ = 1, skipped do Routes.noteStop(false) end
 	follow.dist, follow.live, follow.wp, follow.ptsRef, follow.stuck, follow.stray = nil, nil, 1, nil, nil, nil
 	follow.direct = skipped > 0 or nil
 	pointAt(follow.idx)
@@ -1752,13 +1835,24 @@ function Routes:Start()
 	self:Refresh()
 end
 
+-- Seconds farmed on a run: since Start, without the time you were away from
+-- its zone or from the keyboard.
+function Routes.RunSeconds(r)
+	return math.max(0, (r.ended or GetTime()) - r.started - (r.away or 0))
+end
+-- Skill points gained on the run you follow.
+function Routes.RunSkill()
+	return (Routes:SkillSum(follow.mode) or follow.skill0 or 0) - (follow.skill0 or 0)
+end
+
 function Routes:Stop()
 	if not follow then return end
-	local mins = (GetTime() - follow.started) / 60
+	Routes.Settle(nil, nil, "all")
+	local mins = Routes.RunSeconds(follow) / 60
 	local live = ""
 	if (follow.skipped or 0) > 0 then live = (" %d regrowing stops skipped."):format(follow.skipped) end
 	local perH = mins >= 1 and (", %s/h"):format(ME.Value.Money(follow.earned / mins * 60)) or ""
-	local gained = (self:SkillSum(follow.mode) or follow.skill0 or 0) - (follow.skill0 or 0)
+	local gained = Routes.RunSkill()
 	if gained > 0 then live = live .. (" %s +%d."):format(WORDS.prof[follow.mode] or "Skill", gained) end
 	ME:Print(("%s route stopped: %d %ss gathered in %d min (%s%s), %d loop%s.%s"):format(label(follow.mode), follow.found, noun(follow.mode), mins + 0.5, ME.Value.Money(follow.earned), perH,
 		follow.loops, follow.loops == 1 and "" or "s", live))
@@ -1884,10 +1978,13 @@ local function watchStuck(map, x, y, target)
 	local fighting = G("UnitAffectingCombat") and ME.Plain(UnitAffectingCombat("player"))
 	local d = yd(x, y, target.x, target.y)
 	local st = follow.stuck
-	if speed <= 0 or fighting or not st or st.target ~= target then
-		follow.stuck = { target = target, best = d, at = now }
+	local away = ME.Bool((ME.Try(G("UnitOnTaxi"), "player"))) or ME.Bool((ME.Try(G("UnitIsDeadOrGhost"), "player")))
+	-- Stuck is running on the spot: riding off after another herb is not.
+	if speed <= 0 or fighting or away or not st or st.target ~= target or now - st.seen > 2 or yd(x, y, st.x, st.y) > 15 then
+		follow.stuck = { target = target, best = d, at = now, x = x, y = y, seen = now }
 		return
 	end
+	st.seen = now
 	if d < st.best - 4 then st.best, st.at = d, now return end
 	if now - st.at > 10 then
 		follow.stuck = nil
@@ -2550,7 +2647,17 @@ local function followTick()
 	findTick = findTick + 1
 	if findTick >= 40 then findTick = 0 Routes:CheckFindHerbs() end
 	local map, x, y = ME.HerbMap.Here()
+	-- Time away from the route's zone or from the keyboard is not farming.
+	local now = GetTime()
+	local out = map ~= follow.map or ME.Bool((ME.Try(G("UnitIsAFK"), "player")))
+	if out or follow.out then
+		local gap = now - (follow.tickAt or now)
+		follow.away, follow.lap.away = (follow.away or 0) + gap, (follow.lap.away or 0) + gap
+	end
+	follow.out, follow.tickAt = out, now
 	if map ~= follow.map then Routes:RefreshHUD() return end
+	if ME.Bool((ME.Try(G("UnitAffectingCombat"), "player"))) then follow.foughtAt = now end
+	Routes.Settle(x, y)
 
 	-- Yards walked (jumps of more than 60 yd between ticks are not walking).
 	local lx, ly = follow.lastX, follow.lastY
@@ -2586,7 +2693,9 @@ local function followTick()
 	else
 		follow.linger = nil
 	end
-	if near and (short or over) then
+	if near and (short or over) and Routes.HeldStop(s) then
+		follow.linger = nil -- passed already, and you have not left it since
+	elseif near and (short or over) then
 		advance(true)
 		follow.linger = nil
 		if over then
@@ -2603,19 +2712,16 @@ local function followTick()
 	Routes:RefreshHUD()
 end
 
--- What comes along with a pick (Swiftthistle, stones, gems): its worth
--- counts on the run and in the pick list, but it is not a pick.
--- The loop a pick belongs to: arriving at the last stop of a loop closes
--- it, so a herb or vein picked there a moment later still counts for that
--- loop, not the next one.
+-- The loop a pick belongs to: that of the stop you are at. Reaching the last
+-- stop of a loop closes it, and its herb is picked a moment later.
 function Routes.LapFor()
-	local e, lap = follow.lapEnd, follow.lap
-	if not e or (lap.picks or 0) > 0 or GetTime() - e.t > 10 or e.stop.via then return lap end
-	local d = yardsTo(e.stop)
-	if d and d <= math.max(45, reach()) then return follow.laps[#follow.laps] or lap end
-	return lap
+	local q = Routes.HeldAt()
+	return q and q.lap or follow.lap
 end
 
+-- What comes along with a pick (Swiftthistle, stones, gems, a bonus Black
+-- Lotus): its worth counts on the run and in the pick list, but it is not a
+-- pick.
 local function onExtra(id, qty)
 	if not follow then return end
 	local kind = ME.Mining.IsExtra(id) and "ore" or "herb"
@@ -2639,36 +2745,43 @@ local function onHerb(id, qty)
 	s[id].qty = s[id].qty + (qty or 1)
 	if follow and KINDS[follow.mode][kind] then
 		follow.found = follow.found + 1
-		-- How often a stop has a herb counts only picks at the loop's stops
-		-- (not herbs chased off it, or picked in another zone).
-		local map, x, y = ME.HerbMap.Here()
-		local atStop = false
-		if map == follow.map then
-			local R = math.max(45, reach())
-			for _, st in ipairs(follow.route) do
-				if not st.via and dist({ px = x * follow.w, py = y * follow.h }, st) <= R then atStop = true break end
-			end
-		end
-		if atStop then
-			local c, k = calib(), calKey(follow.map, follow.mode)
-			c[k] = c[k] or { passed = 0, found = 0 }
-			c[k].found = c[k].found + 1
+		-- The stop it grew at: one you passed and have not left yet (the nearest
+		-- not picked at), else the one you head for.
+		local head = follow.route[follow.idx]
+		local q = Routes.HeldAt(true)
+		local d = not q and yardsTo(head) or nil
+		local atHead = d ~= nil and not head.via and d <= Routes.PICK_YARDS
+		-- How often a stop has a herb counts only those (not herbs chased off
+		-- the loop, at a stop skipped as regrowing, or in another zone).
+		if q or atHead then
+			Routes.Calib(0, 1)
 			Routes.NoteRarePick(id)
 		else
-			follow.offRoute = (follow.offRoute or 0) + 1
+			local map, x, y = ME.HerbMap.Here()
+			local near = false
+			for _, st in ipairs(map == follow.map and follow.route or {}) do
+				if not st.via and dist({ px = x * follow.w, py = y * follow.h }, st) <= math.max(Routes.PICK_YARDS, reach()) then near = true break end
+			end
+			if not near then follow.offRoute = (follow.offRoute or 0) + 1 end
 		end
 		local worth = (Routes:Price(id)) * (qty or 1)
 		follow.earned = follow.earned + worth
 		follow.herbs = follow.herbs or {}
 		follow.herbs[id] = (follow.herbs[id] or 0) + (qty or 1)
 		follow.qty = (follow.qty or 0) + (qty or 1)
-		local lap = Routes.LapFor()
+		local lap = q and q.lap or Routes.LapFor()
 		lap.picks, lap.qty, lap.gold = lap.picks + 1, lap.qty + (qty or 1), lap.gold + worth
 		lap.herbs[id] = (lap.herbs[id] or 0) + (qty or 1)
-		if atStop then lap.atStop = lap.atStop + 1 end
-		-- Picked at the stop (spots from other sources sit a little off): on you go.
-		local d = yardsTo(follow.route[follow.idx])
-		if d and d <= math.max(45, reach()) then follow.hadHerb = follow.idx advance(true) Routes:RefreshHUD() end
+		if q or atHead then lap.atStop = lap.atStop + 1 end
+		if q then
+			q.had = true
+		elseif d and d <= math.max(Routes.PICK_YARDS, reach()) then
+			-- Picked at the stop you head for (spots from other sources sit a
+			-- little off): on you go.
+			if atHead then follow.hadHerb = follow.idx end
+			advance(true)
+		end
+		Routes:RefreshHUD()
 	end
 end
 
@@ -3508,7 +3621,8 @@ function Routes:RefreshDetails()
 		line("kv", "Safety", Routes:SafetyText(z, v))
 		line("kv", "Ground", Routes:GroundText(z, v))
 		line("kv", "Length", ("%.2f km (%d yd) as walked, passing stops within %d yd; %d yd between stops on average"):format(v.L / 1094, v.L + 0.5, reach(), b.gap + 0.5))
-		line("kv", "Loop time", ("%s: %s moving at %.1f yd/s (%s), %s picking"):format(clockText(v.T), clockText(b.travel), b.speed, b.how, clockText(b.picking)))
+		line("kv", "Loop time", ("%s: %s moving at %.1f yd/s (%s), %s picking%s"):format(clockText(v.T), clockText(b.travel), b.speed, b.how, clockText(b.picking),
+			b.waiting and (", %s waiting for herbs"):format(clockText(b.waiting)) or ""))
 		line("kv", "Time split", ("%d%% moving, %d%% picking"):format(v.T > 0 and b.travel / v.T * 100 + 0.5 or 0, v.T > 0 and b.picking / v.T * 100 + 0.5 or 0))
 		line("kv", "Loops per hour", ("%.1f"):format(b.loopsH))
 		line("kv", "Picks per loop", ("%.1f of %d stops have a herb up (%d%%)%s"):format(b.picksLoop, herbStops(v.route), b.up * 100 + 0.5,
@@ -3537,13 +3651,14 @@ function Routes:RefreshDetails()
 		line("head", "WHAT THE ESTIMATE ASSUMES")
 		local src = #ME.Value:Sources() > 0 and table.concat(ME.Value:Sources(), "/") or "vendor prices only (no TSM or Auctionator)"
 		line("kv", "Prices", ("%s; after the 5%% cut and a deposit, weighted by sale rate"):format(src))
-		local c = calib()[z.map]
-		line("kv", "Spots with a herb", ("%d%% %s"):format(b.f * 100 + 0.5, b.ownF and ("(your runs here: %d found at %d stops)"):format(c.found, c.passed)
+		local c = calib()[calKey(z.map, z.kind)]
+		line("kv", "Spots with a herb", ("%d%% %s"):format(b.f * 100 + 0.5, b.ownF and ("(your runs here: %d found at the last %d stops)"):format(c.found, c.passed)
 			or ("(assumed until you pass 15 stops here; so far %d)"):format(c and c.passed or 0)))
 		local own = {}
 		for _, h in ipairs(b.herbs) do if h.row.ownYield then own[#own + 1] = ("%s %.1f"):format(h.row.name, h.row.yield) end end
-		line("kv", "Herbs per pick", #own > 0 and ("yours: %s; others %.1f until you pick them 5 times"):format(table.concat(own, ", "), DEFAULT_YIELD)
-			or ("%.1f (assumed until you pick a herb 5 times)"):format(DEFAULT_YIELD))
+		local first = b.herbs[1] and Routes.FirstYield(b.herbs[1].row.id) or DEFAULT_YIELD
+		line("kv", "Herbs per pick", #own > 0 and ("yours: %s; others about %d until you pick them 5 times"):format(table.concat(own, ", "), first)
+			or ("about %d (assumed until you pick a herb 5 times)"):format(first))
 		line("kv", "Speed", ("%.1f yd/s %s (your fastest seen%s)"):format(b.speed, b.how, b.how == "on foot" and "; mounted speed is learned when you ride" or ""))
 		local _, learnedGrow, nGrow = regrowSecs(z.map)
 		if ME.LiveNodes and ME.LiveNodes.Regrow then _, learnedGrow, nGrow = ME.LiveNodes:Regrow(z.map) end
@@ -4029,8 +4144,8 @@ function Routes:RefreshHUD()
 	else
 		hud.title:SetText(("Stop %d/%d: %s  -  %d yd"):format(follow.idx, #follow.route, stopName(s), (follow.dist or 0) + 0.5))
 	end
-	local mins = math.max(1 / 60, (GetTime() - follow.started) / 60)
-	local gained = follow.skillUp and ((self:SkillSum(follow.mode) or follow.skill0 or 0) - (follow.skill0 or 0)) or 0
+	local mins = math.max(1 / 60, Routes.RunSeconds(follow) / 60)
+	local gained = follow.skillUp and Routes.RunSkill() or 0
 	hud.sub:SetText(("Loop %d  -  %d picked%s  -  %s (%s/h)"):format(follow.loops + 1, follow.found, gained > 0 and ("  -  +%d skill"):format(gained) or "",
 		money(follow.earned), money(follow.earned / mins * 60)))
 	hud:Show()
@@ -4444,6 +4559,13 @@ function Routes:OnLogin()
 	ME:Listen("HERB_LOOTED", onHerb)
 	ME:Listen("ORE_LOOTED", onHerb)
 	ME:Listen("ORE_EXTRA", onExtra)
+	ME:Listen("HERB_EXTRA", onExtra)
+	-- Logging out or a /reload ends the route without Stop: the run is kept.
+	ME:On("PLAYER_LOGOUT", function()
+		if not follow then return end
+		Routes.Settle(nil, nil, "all")
+		Routes:RecordRun(follow, Routes.RunSeconds(follow) / 60, Routes.RunSkill())
+	end)
 	-- Herbalism or Mining learned or dropped: what the routes gather follows.
 	ME:Listen("PROFESSIONS_CHANGED", function()
 		if follow then return end

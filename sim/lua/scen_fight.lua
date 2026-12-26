@@ -501,6 +501,375 @@ add({ key = "fclear", name = "Clearcasting in a Frost build", group = "Fight",
 		e.killAll()
 	end })
 
+-- Arcane with Fire as the second tree (level 60: 32 / 16 / 3), every talent
+-- readable: Missile Barrage, Clearcasting, Heating Up.
+local ARCANE = { level = 60, talents = { 32, 16, 3 }, talentRanks = { [400588] = 2, [11213] = 5, [400624] = 1, [11078] = 2 } }
+local function key(i) local e = build().queue[i] return e and e.key or "-" end
+local function why(i) local e = build().queue[i] return e and e.reason or "" end
+local function list() local t = {} for i, e in ipairs(build().queue) do t[i] = e.key .. " (" .. (e.reason or "") .. ")" end return table.concat(t, ", ") end
+local function stacks(n)
+	W.removeAura(P, W.BLAST_BUFF)
+	if n > 0 then local a = W.addAura(P, W.BLAST_BUFF, { duration = 18 }) a.stacks = n end
+	W.fire("UNIT_AURA", "player")
+end
+-- Cooldowns out of the way, to look at the rest of the list.
+local function busy(...) for _, n in ipairs({ ... }) do P.cds[W.highest(n)] = { start = W.now, dur = 60 } end W.fire("SPELL_UPDATE_COOLDOWN") end
+local function idle(...) for _, n in ipairs({ ... }) do P.cds[W.highest(n)] = nil end W.fire("SPELL_UPDATE_COOLDOWN") end
+local function place(slot, id) W.actions[slot] = id and { kind = "spell", id = id } or nil W.fire("ACTIONBAR_SLOT_CHANGED", slot) end
+
+add({ key = "farcane", name = "Arcane with Fire: Heating Up, stacks, cheap filler", group = "Fight",
+	desc = "Pyroblast at 3 Heating Up, Fire Blast on cooldown, Arcane Blast to 4 stacks on an elite and to 2 on a normal enemy, then a cheaper filler: a rank 1 Fireball when it is on your bars. The spell you are casting already counts.",
+	zone = TARREN,
+	player = ARCANE,
+	setup = function(e)
+		P.noProcs = true
+		SC.defaultBar()
+		e.SC.a = SC.spawn("farmer", { dist = 18, angle = 0, level = 60, classification = "elite", hp = 60000 })
+		e.SC.b = SC.spawn("farmer", { dist = 19, angle = 0.8, level = 58, hp = 60000 })
+	end,
+	script = function(e)
+		local ns, a, b = ME(), e.SC.a, e.SC.b
+		local S = ns.state
+		e.wait(1)
+		e.target(a)
+		e.wait(0.3)
+		e.expect(ns.spec == "ARCANE" and ns.HasHeatingUp(), "Arcane, with the Heating Up talent")
+		e.expect(key(1) == "ArcaneWrath" and why(1) == "Opener", "Opener: Arcane Wrath")
+		W.cast("Arcane Wrath")
+		e.wait(0.5)
+		e.expect(key(1) == "ArcaneBlast", "While Wrath is being cast the list is about what comes next: " .. key(1))
+		e.castWait("Arcane Wrath")
+		W.aggro(a) a.rooted = true
+		e.wait(0.5)
+		e.expect(S.inCombat and S.targetElite, "In a fight with an elite")
+		e.expect(key(1) == "ArcanePower", "Elite: Arcane Power first: " .. list())
+		busy("Arcane Power", "Presence of Mind", "Arcane Wrath")
+		e.wait(0.3)
+		e.expect(key(1) == "FireBlast" and why(1) == "Build Heating Up", "Fire Blast on cooldown builds Heating Up: " .. list())
+		a.dist = 26
+		e.wait(0.5)
+		e.expect(not queueHas("FireBlast"), "...but not while the enemy is out of its 20 yards")
+		a.dist = 18
+		e.castWait("Fire Blast")
+		e.wait(0.2)
+		e.expect(ns.HeatingUpStacks() == 1, "One stack from it")
+		-- Stacks on an elite: up to four, then something cheaper.
+		stacks(3)
+		e.wait(0.3)
+		e.expect(ns.ArcaneBlastStacks() == 3 and key(1) == "ArcaneBlast" and why(1) == "Stacks 3/4", "Elite: a fourth stack is worth it: " .. list())
+		W.cast("Arcane Blast")
+		e.wait(0.4)
+		e.expect(P.cast and key(1) == "Frostbolt", "While the fourth is on its way: the filler comes next, not a fifth at five times the cost: " .. list())
+		e.until_(function() return not P.cast end, 3)
+		local early
+		for _ = 1, 8 do if key(1) == "ArcaneBlast" then early = true end e.wait(0.1) end
+		e.expect(ns.ArcaneBlastStacks() == 4 and not early, "Four stacks, and Blast does not flash up in between")
+		-- The rank 1 Fireball, once it is on a button.
+		local full = W.highest("Fireball")
+		place(2, 133)
+		place(6, full)
+		e.wait(0.8)
+		e.expect(key(1) == "FireballR1" and ns.SpellLabel("FireballR1") == "Fireball (Rank 1)", "With a rank 1 Fireball on the bars that is the filler: " .. list())
+		e.expect(ns.Keybind("FireballR1") == "2" and ns.Keybind("Fireball") == "6", ("Each shows its own key (%s, %s)"):format(tostring(ns.Keybind("FireballR1")), tostring(ns.Keybind("Fireball"))))
+		e.expect(#ns.LowRank:Scan() == 0, "The rank check does not offer to replace it")
+		place(2, nil)
+		W.actions[2] = { kind = "macro", id = 9 }
+		local spellOf = rawget(_G, "GetMacroSpell")
+		rawset(_G, "GetMacroSpell", function(id) if id == 9 then return 133 end return spellOf and spellOf(id) end)
+		W.fire("ACTIONBAR_SLOT_CHANGED", 2)
+		e.wait(0.8)
+		e.expect(key(1) == "FireballR1" and ns.Keybind("FireballR1") == "2", "A macro with Fireball(Rank 1) counts too")
+		rawset(_G, "GetMacroSpell", spellOf)
+		-- The tooltip does not answer: rank 1 may be the game's word for any rank.
+		local tip = C_TooltipInfo.GetAction
+		place(2, 133)
+		C_TooltipInfo.GetAction = function() return nil end
+		ns.ForgetActionSlots()
+		e.wait(0.8)
+		e.expect(key(1) == "Frostbolt" and not ns.OnBars("FireballR1"), "Rank not certain: not suggested")
+		C_TooltipInfo.GetAction = tip
+		ns.ForgetActionSlots()
+		place(2, 133)
+		e.wait(0.8)
+		-- A normal enemy is dead before the dear stacks pay off.
+		busy("Fire Blast")
+		stacks(2)
+		e.target(b)
+		W.aggro(b) b.rooted = true
+		e.wait(0.5)
+		e.expect(not S.targetElite and key(1) == "FireballR1", "Normal enemy: two stacks are enough: " .. list())
+		stacks(1)
+		e.wait(0.3)
+		e.expect(key(1) == "ArcaneBlast" and why(1) == "Stacks 1/2", "...the second one still is: " .. list())
+		stacks(2)
+		idle("Arcane Power")
+		e.castWait("Arcane Power")
+		e.wait(0.3)
+		e.expect(key(1) == "ArcaneBlast" and why(1) == "Stacks 2/4", "Under Arcane Power: up to four: " .. list())
+		W.removeAura(P, "Arcane Power") ns.Forget("ArcanePower")
+		-- Heating Up x3.
+		busy("Arcane Power")
+		idle("Presence of Mind", "Arcane Wrath")
+		e.wait(0.3)
+		e.expect(queueHas("PresenceOfMind"), "Presence of Mind is offered: " .. list())
+		W.addAura(P, 400625, { stacks = 3, duration = 20 })
+		e.wait(0.3)
+		e.expect(key(1) == "Pyroblast" and why(1) == "Heating Up x3", "Three stacks: Pyroblast first: " .. list())
+		e.expect(not queueHas("PresenceOfMind"), "...and no Presence of Mind for a cast that is short already")
+		W.cast("Pyroblast")
+		e.wait(0.3)
+		e.expect(P.cast and P.cast.s.name == "Pyroblast" and P.cast.endAt - P.cast.start < 1.6, "Pyroblast takes 1.5 s")
+		e.expect(not queueHas("Pyroblast"), "While it is being cast: not again (that one would take 6 s): " .. list())
+		e.until_(function() return not P.cast end, 3)
+		local again
+		for _ = 1, 8 do if key(1) == "Pyroblast" then again = true end e.wait(0.1) end
+		e.expect(ns.HeatingUpStacks() == 0 and not again, "The stacks are gone with it")
+		-- Presence of Mind goes to Wrath, also at three stacks.
+		W.addAura(P, 400625, { stacks = 3, duration = 20 })
+		e.castWait("Presence of Mind")
+		e.wait(0.2)
+		e.expect(key(1) == "ArcaneWrath" and why(1):find("Presence of Mind"), "Presence of Mind up: Arcane Wrath: " .. list())
+		e.castWait("Arcane Wrath")
+		e.wait(0.3)
+		e.expect(key(1) == "Pyroblast", "...then the Pyroblast: " .. list())
+		W.removeAura(P, 400625)
+		e.wait(0.3)
+		-- Procs.
+		W.addAura(P, 400589, { duration = 15 })
+		e.wait(0.3)
+		e.expect(key(1) == "ArcaneMissiles" and why(1) == "Missile Barrage", "Missile Barrage: Arcane Missiles")
+		W.removeAura(P, 400589)
+		busy("Arcane Wrath")
+		stacks(2)
+		W.addAura(P, 12536, { duration = 15 })
+		e.wait(0.3)
+		e.expect(key(1) == "ArcaneBlast" and why(1):find("free"), "Clearcasting: a free Blast at two stacks: " .. list())
+		W.cast("Arcane Blast")
+		e.wait(0.4)
+		e.expect(not queueHas("ArcaneBlast", "free") and not queueHas("ArcaneMissiles", "free"), "The spell being cast is the free one, not the next: " .. list())
+		e.killAll()
+		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
+	end })
+
+add({ key = "farcanelow", name = "Arcane: low on mana, no Heating Up, packs", group = "Fight",
+	desc = "Too little mana for Arcane Blast: the 30 mana Fireball before the wand, and Evocation as the way back. Without the Heating Up talent there is no Fire Blast or Pyroblast on the list. Clearcasting with a pack goes to an area spell.",
+	zone = TARREN,
+	player = { level = 52, talents = { 35, 5, 3 }, talentRanks = { [400588] = 2, [11213] = 5 } },
+	setup = function(e)
+		P.noProcs = true
+		noGems()
+		SC.defaultBar()
+		e.SC.a = SC.spawn("farmer", { dist = 18, angle = 0, level = 52, hp = 60000 })
+		e.SC.more = {}
+		for i = 1, 3 do e.SC.more[i] = SC.spawn("farmer", { dist = 20 + i, angle = 0.6 + i * 0.15, level = 52, hp = 60000 }) end
+	end,
+	script = function(e)
+		local ns, a = ME(), e.SC.a
+		e.target(a)
+		W.aggro(a) a.rooted = true
+		busy("Arcane Power", "Presence of Mind", "Arcane Wrath")
+		e.wait(0.6)
+		e.expect(not ns.HasHeatingUp() and key(1) == "ArcaneBlast" and not queueHas("FireBlast") and not queueHas("Pyroblast"), "No Heating Up: Arcane Blast, no Fire Blast: " .. list())
+		place(2, 133)
+		stacks(1)
+		local dear = W.spellCost(W.spell(W.highest("Arcane Blast")))
+		P.mana = dear - 5
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+		e.wait(0.9)
+		e.expect(key(1) == "FireballR1" and why(1):find("Low mana") and key(2) == "Shoot", "Arcane Blast too dear: the 30 mana Fireball, then the wand: " .. list())
+		e.expect(reactKey() == "Evocation", "...and Evocation as the way back: " .. tostring(reactKey()))
+		P.mana = 10
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+		e.wait(0.4)
+		e.expect(key(1) == "Shoot", "Nothing left: the wand: " .. list())
+		P.mana = P.manaMax
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+		stacks(0)
+		for _, u in ipairs(e.SC.more) do W.aggro(u) u.rooted = true end
+		W.addAura(P, 12536, { duration = 15 })
+		e.wait(0.8)
+		e.expect(key(1) == "Blizzard" and why(1):find("free"), "A pack at range with Clearcasting: a free Blizzard: " .. list())
+		a.dist = 6
+		for _, u in ipairs(e.SC.more) do u.dist = 6 end
+		e.wait(0.8)
+		e.expect(key(1) == "ArcaneExplosion" and why(1):find("free"), "...and Arcane Explosion when they are on you: " .. list())
+		-- Another build: the rank check speaks up about a rank 1 Fireball again.
+		e.killAll()
+		e.wait(1)
+		P.talents = { 5, 38, 0 }
+		P.talentRanks = { [400624] = 1 }
+		W.fire("TRAIT_CONFIG_UPDATED", 77)
+		W.fire("SPELLS_CHANGED")
+		e.wait(2)
+		local low = ns.LowRank:Scan()
+		e.expect(ns.spec == "FIRE" and #low == 1 and low[1].old == 133, "As a Fire mage the rank check offers to update it (" .. #low .. ")")
+		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
+	end })
+
+add({ key = "fmoving", name = "On the move in a fight", group = "Fight",
+	desc = "Your speed is hidden in combat. While you run the HUD asks for spells you can cast on the move, and the distance shows as a plain band instead of a number that keeps counting.",
+	zone = TARREN,
+	player = ARCANE,
+	setup = function(e)
+		P.noProcs = true
+		SC.defaultBar()
+		e.SC.a = SC.spawn("farmer", { dist = 18, angle = 0, level = 60, classification = "elite", hp = 60000 })
+	end,
+	script = function(e)
+		local ns, a = ME(), e.SC.a
+		e.target(a)
+		W.aggro(a) a.rooted = true
+		busy("Arcane Power", "Presence of Mind")
+		e.wait(0.6)
+		e.expect(key(1) == "FireBlast" and key(2) == "ArcaneWrath", "Standing: Fire Blast, then Arcane Wrath: " .. list())
+		busy("Fire Blast")
+		e.wait(0.3)
+		e.expect(key(1) == "ArcaneWrath", "Fire Blast on cooldown: Arcane Wrath: " .. list())
+		idle("Fire Blast")
+		P.moving = true
+		a.dist = 18
+		e.wait(0.3)
+		local bad
+		for i, q in ipairs(build().queue) do if q.key == "ArcaneWrath" or q.key == "Pyroblast" or q.key == "ArcaneMissiles" then bad = q.key end end
+		e.expect(ns.state.moving and key(1) == "FireBlast" and not bad, "Running: only what works on the move comes first: " .. list())
+		P.moving = false
+		e.wait(0.3)
+		e.expect(not ns.state.moving and queueHas("ArcaneWrath"), "Standing again: Arcane Wrath is back: " .. list())
+		-- The distance between two steps: a band while speeds are hidden.
+		local st, now = {}, GetTime()
+		local first = ns.Range:Estimate(st, 20, 30, now, "target")
+		local second = ns.Range:Estimate(st, 10, 20, now + 1, "target")
+		local third = ns.Range:Estimate(st, 10, 20, now + 3, "target")
+		e.expect(first == nil and second == nil and third == nil, "Speeds hidden: no made-up number")
+		e.killAll()
+	end })
+
+add({ key = "fmine", name = "Whose enemies count", group = "Fight",
+	desc = "Another player's enemies next to you are no reason for area spells or a sheep. Your own sheep does not count towards them either, and nothing that would wake it is suggested.",
+	zone = TARREN,
+	setup = function(e)
+		e.SC.a = SC.spawn("farmer", { dist = 20, angle = 0, hp = 60000 })
+		e.SC.o = {}
+		for i = 1, 3 do e.SC.o[i] = SC.spawn("farmer", { dist = 22 + i, angle = 0.4 + 0.15 * i, hp = 60000 }) end
+	end,
+	script = function(e)
+		local ns, a, o = ME(), e.SC.a, e.SC.o
+		e.target(a)
+		W.aggro(a) a.rooted = true
+		for _, u in ipairs(o) do u.others = true u.aggro = true u.rooted = true end
+		e.wait(0.6)
+		e.expect(ns.state.enemies == 1 and not queueHas("Blizzard"), "Three of someone else's enemies: one enemy, no Blizzard: " .. list())
+		e.expect(not reactReason():find("Sheep the add"), "...and no 'sheep the add' (" .. reactReason() .. ")")
+		-- They turn on you.
+		for _, u in ipairs(o) do u.others = nil end
+		e.wait(0.6)
+		e.expect(ns.state.enemies == 4 and queueHas("Blizzard"), "All four on you: Blizzard: " .. list())
+		-- One of them becomes a sheep: it stays in the fight.
+		e.target(o[1])
+		e.castWait("Polymorph")
+		e.target(a)
+		e.wait(1)
+		e.expect(o[1].sheeped and o[1].aggro and ns.state.enemies == 4 and ns.state.sheeped, "The sheep stays in combat and is known as one")
+		e.expect(not queueHas("Blizzard") and not queueHas("ArcaneExplosion") and not queueHas("ConeOfCold"), "Nothing that would wake it: " .. list())
+		e.killAll()
+	end })
+
+add({ key = "frefused", name = "A key pressed too early, and fear", group = "Fight",
+	desc = "Pressing a key while Arcane Missiles runs is refused by the game: the HUD keeps saying not to clip. Feared as an undead mage: Will of the Forsaken; a stun does not ask for it. A running enemy's warning ends when you change target.",
+	zone = TARREN,
+	player = ARCANE,
+	setup = function(e)
+		P.noProcs = true
+		SC.defaultBar()
+		e.SC.a = SC.spawn("farmer", { dist = 18, angle = 0, level = 60, hp = 60000 })
+		e.SC.b = SC.spawn("farmer", { dist = 19, angle = 0.8, level = 60, hp = 60000 })
+	end,
+	script = function(e)
+		local ns, a, b = ME(), e.SC.a, e.SC.b
+		e.target(a)
+		W.aggro(a) a.rooted = true
+		W.cast("Arcane Missiles")
+		e.wait(0.4)
+		e.expect(ns.state.channeling == "ArcaneMissiles" and why(1):find("clip"), "Channelling: don't clip")
+		W.cast("Frostbolt") -- refused
+		e.wait(0.2)
+		e.expect(P.cast and ns.state.channeling == "ArcaneMissiles" and why(1):find("clip"), "A refused key press changes nothing: " .. list())
+		e.until_(function() return not P.cast end, 6)
+		e.wait(0.2)
+		e.expect(not ns.state.channeling and not ns.state.casting, "The channel's own end is noticed")
+		-- A stop event that never came.
+		ns.state.casting, ns.state.castStartAt = "ArcaneBlast", GetTime()
+		e.wait(1)
+		e.expect(ns.state.casting == nil, "A lost stop event does not leave 'casting' on")
+		-- Loss of control.
+		local ready, known = ns.Ready, ns.Known
+		ns.Ready = function(k) if k == "WillOfTheForsaken" then return true end return ready(k) end
+		P.control = { kind = "FEAR", full = false }
+		e.wait(0.3)
+		e.expect(ns.Controlled() == true and reactKey() == "WillOfTheForsaken" and build().panic == "WillOfTheForsaken", "Feared (kind hidden): Will of the Forsaken")
+		P.control = { kind = "STUN" }
+		e.wait(0.3)
+		e.expect(ns.Controlled() == "unknown" and reactKey() ~= "WillOfTheForsaken", "Stunned: no prompt for it")
+		P.control = nil
+		ns.Ready = ready
+		-- Someone runs away; you change target.
+		a.hp = 90
+		W.fire("CHAT_MSG_MONSTER_EMOTE", "%s attempts to run away in fear!", a.name)
+		e.wait(0.2)
+		e.expect(ns.TargetFleeing(), "It runs away")
+		e.target(b)
+		W.aggro(b) b.rooted = true
+		e.wait(0.3)
+		e.expect(not ns.TargetFleeing(), "Your next target does not")
+		e.killAll()
+	end })
+
+add({ key = "fcount", name = "Arcane Power, the x4 banner, room for herbs", group = "Fight",
+	desc = "Arcane Power's dearer spells do not spoil the Arcane Blast count afterwards, 'Arcane Blast x4' shows once per build-up, a herb bag counts as room for herbs, and the switched-off shield icon stays away.",
+	zone = TARREN,
+	player = ARCANE,
+	setup = function(e)
+		P.noProcs = true
+		SC.defaultBar()
+		e.SC.a = SC.spawn("farmer", { dist = 18, angle = 0, level = 60, classification = "elite", hp = 60000 })
+		e.SC.x4 = 0
+		ME():Listen("MEM_PROC", function(n) if n == "ArcaneBlast4" then e.SC.x4 = e.SC.x4 + 1 end end)
+	end,
+	script = function(e)
+		local ns, a = ME(), e.SC.a
+		e.target(a)
+		W.aggro(a) a.rooted = true
+		e.wait(0.5)
+		e.expect(ns.ArcaneBlastStacks() == 0, "No stacks")
+		-- The timer says Arcane Power, the buff is not there yet.
+		ns.Remember("ArcanePower", 15)
+		e.wait(0.5)
+		ns.Forget("ArcanePower")
+		stacks(2)
+		e.wait(0.3)
+		e.expect(ns.ArcaneBlastStacks() == 2, "Two stacks read as two afterwards (" .. ns.ArcaneBlastStacks() .. ")")
+		stacks(0)
+		e.wait(0.3)
+		for _ = 1, 6 do P.mana = P.manaMax e.castWait("Arcane Blast") e.wait(0.1) end
+		e.expect(e.SC.x4 == 1, "Six Blasts in a row: the banner once (" .. e.SC.x4 .. ")")
+		e.killAll()
+		e.wait(3)
+		e.expect(strict() or (ns.root.procIDs or {}).ArcaneBlast == W.BLAST_BUFF, "The buff's ID is noted for the proc strip")
+		-- Bags: 2 free slots, and 8 in a herb bag.
+		P.bagFamily = {}
+		for b = 0, 4 do for s = 1, P.bagSize[b] or 0 do P.bags[b][s] = P.bags[b][s] or { id = 159, count = 1 } end end
+		P.bags[0][1], P.bags[0][2] = nil, nil
+		local before = ns.BagSpace(32)
+		P.bagSize[4], P.bags[4], P.bagFamily[4] = 8, {}, 32
+		e.expect(before == 2 and ns.BagSpace(32) == 10 and ns.BagSpace() == 2 and ns.Focus.BagsFree() == 10, "A herb bag is room for herbs, not for other things")
+		-- "Ice Barrier left" switched off.
+		ns.db.hud.shieldIcon = false
+		ns.Shield:ApplySettings()
+		e.castWait("Mana Shield")
+		e.wait(0.5)
+		e.expect(not rawget(_G, "MageEverythingShield"):IsShown(), "Shield icon off: casting a shield does not bring it back")
+	end })
+
 add({ key = "fopts", name = "Options: suggestions without a target, sheep banners off", group = "Fight",
 	desc = "With 'Only with an enemy targeted' off, the HUD suggests buffs out of combat. With the Polymorph timer off, no sheep banners.",
 	zone = TARREN,

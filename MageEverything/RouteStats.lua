@@ -178,10 +178,10 @@ function RS:Refresh()
 		note("Start a route (/mage routes) and this fills in as you go: the loop you are on, loop times, what you gather and what it brings.")
 	else
 		local now = live and GetTime() or (run.ended or GetTime())
-		local secs = math.max(1, now - run.started)
+		local secs = math.max(1, R.RunSeconds(run)) -- without the time away
 		local laps = run.laps or {}
 		local lap = run.lap or {}
-		local lapNow = live and (now - (lap.t0 or now)) or nil
+		local lapNow = live and math.max(0, now - (lap.t0 or now) - (lap.away or 0)) or nil
 		local last, best, avg, spread, worst = lapTimes(laps)
 		frame.w.subtitle:SetText(("%s%s  -  %s"):format(live and "|cff59ff73LIVE|r  " or "Last run  ", tostring(zone or ""), mmss(secs)))
 		-- The loop you are on.
@@ -268,15 +268,15 @@ function RS:Refresh()
 				pairsLine("Best gold/h", t.bestGph > 0 and money(t.bestGph) or "-", "Best loop", mmss(t.bestLap))
 				if t.walked > 0 then pairsLine("Walked", ("%.1f km"):format(t.walked / 1094), nil, nil) end
 			end
-			-- Picks a loop by hour of the day (FarmHours.lua).
+			-- Picks per 10 stops by hour of the day (FarmHours.lua).
 			local FH = ME.FarmHours
 			local z = FH and FH:Zone(run.map, run.mode or "herb")
 			if z then
 				head("BY HOUR OF DAY (YOUR CLOCK)")
 				local nowS = z.now
-				pairsLine("Best hours", z.best and FH.Span(z.best.from, z.best.to) or "not yet", "Picks/loop", z.best and ("%.1f"):format(z.best.rate) or "-")
-				pairsLine("Now", FH.HourName(z.hour), "Picks/loop", FH.Rate(nowS) and (("%.1f"):format(FH.Rate(nowS)) .. (FH.Reliable(nowS) and "" or "?")) or "-")
-				pairsLine("Usual", z.avg and ("%.1f a loop"):format(z.avg) or "-", "Hours known", ("%d of 24"):format(z.reliable))
+				pairsLine("Best hours", z.best and FH.Span(z.best.from, z.best.to) or "not yet", "Per 10 stops", z.best and ("%.1f"):format(z.best.rate) or "-")
+				pairsLine("Now", FH.HourName(z.hour), "Per 10 stops", FH.Rate(nowS) and (("%.1f"):format(FH.Rate(nowS)) .. (FH.Reliable(nowS) and "" or "?")) or "-")
+				pairsLine("Usual", z.avg and ("%.1f picks"):format(z.avg) or "-", "Hours known", ("%d of 24"):format(z.reliable))
 				-- A bar per hour, the best hours in green, this hour marked.
 				local hi = 0
 				for hr = 0, 23 do hi = math.max(hi, FH.Rate(z.hours[hr]) or 0) end

@@ -108,8 +108,9 @@ function Session:OnLogin()
 	ME:On("UNIT_SPELLCAST_CHANNEL_START", function(unit)
 		if unit == "player" then atStart, atStartAt = ME.suggested, GetTime() end
 	end)
-	ME:Listen("PLAYER_CAST", function(key)
+	ME:Listen("PLAYER_CAST", function(key, spellID)
 		if not fight then return end
+		key = ME.CheapKey(spellID) or key
 		fight.total = fight.total + 1
 		fight.casts[key] = (fight.casts[key] or 0) + 1
 		local suggested = ME.suggested

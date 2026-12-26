@@ -263,10 +263,35 @@ function W.plateFrame(i)
 	plate = CreateFrame("Frame", "NamePlate" .. i, WorldFrame)
 	plate:SetSize(110, 45)
 	plate:SetFrameStrata("BACKGROUND")
-	local uf = CreateFrame("Button", "NamePlate" .. i .. "UnitFrame", plate)
-	uf:SetAllPoints()
-	uf:EnableMouse(true)
+	W.plateFrames[i] = plate
+	return plate
+end
+-- As in the client (Blizzard_NamePlateBase.lua): a plate borrows its
+-- UnitFrame from a shared pool when it appears, and has given it back before
+-- add-ons hear that it is gone. Nothing resets the frame's alpha.
+local ufPool, ufCount = {}, 0
+function W.takeUnitFrame(plate)
+	local uf = table.remove(ufPool)
+	if not uf then
+		ufCount = ufCount + 1
+		uf = W.newUnitFrame(plate, ufCount)
+	end
+	uf:SetParent(plate)
+	uf:SetAllPoints(plate)
+	uf:Show()
 	plate.UnitFrame = uf
+end
+function W.returnUnitFrame(plate)
+	local uf = plate.UnitFrame
+	if not uf then return end
+	uf:Hide()
+	uf:ClearAllPoints()
+	plate.UnitFrame = nil
+	ufPool[#ufPool + 1] = uf
+end
+function W.newUnitFrame(plate, i)
+	local uf = CreateFrame("Button", "SimPlateUnitFrame" .. i, plate)
+	uf:EnableMouse(true)
 	uf.healthBar = CreateFrame("StatusBar", nil, uf)
 	uf.healthBar:SetSize(110, 10)
 	uf.healthBar:SetPoint("CENTER", 0, 0)
@@ -296,14 +321,14 @@ function W.plateFrame(i)
 	castBar:Hide()
 	uf.CastBarsContainer.castBar = castBar
 	uf:SetScript("OnClick", function(self)
-		local u = W.unit(ST[plate].unit)
+		local u = W.unit(ST[self:GetParent()].unit)
 		if u then W.target(u) end
 	end)
-	W.plateFrames[i] = plate
-	return plate
+	return uf
 end
 function W.syncPlate(plate, u)
 	local uf = plate.UnitFrame
+	if not uf then return end
 	local x, y, f = W.project(u.dist, u.angle)
 	plate:ClearAllPoints()
 	-- The plate sits above the creature's head.

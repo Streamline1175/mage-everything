@@ -260,6 +260,10 @@ local function mergeInto(dst, src, def)
 end
 
 local function applyAll()
+	for _, f in ipairs(ME.movers or {}) do
+		local d = f.meDefault
+		if d and not (InCombatLockdown() and f:IsProtected()) then pcall(ME.RestorePosition, ME, f, f.meKey, d[1], d[2], d[3]) end
+	end
 	for _, m in ipairs(ME.modules) do
 		if m.ApplySettings then pcall(m.ApplySettings, m) end
 	end

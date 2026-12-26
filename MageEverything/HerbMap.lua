@@ -97,6 +97,8 @@ function HerbMap.MinimapView(mm)
 	return radius, half, facing, shape == "SQUARE"
 end
 
+local touched -- what is known of a spot changed (below)
+
 -- Saves a herb (or a vein's ore: kind "ore") looted where you stand.
 -- Returns the node.
 function HerbMap:Record(id, kind)
@@ -110,6 +112,7 @@ function HerbMap:Record(id, kind)
 		if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then
 			n.ids[id] = (n.ids[id] or 0) + 1
 			n.n = n.n + 1
+			touched(kind)
 			self:Refresh()
 			return n
 		end
@@ -170,59 +173,120 @@ local KIND = {
 		byName = function(n) return ME.Mining.NodeByName(n) end, numbers = ME.Mining.GM_ORE },
 }
 
--- Every known node of a kind on a map ("herb" when not given): yours, then
--- GatherMate2's (marked .gm). Each node carries its kind.
-function HerbMap:NodesOn(map, kind)
-	kind = kind == "ore" and "ore" or "herb"
-	local K = KIND[kind]
-	local out = {}
-	for _, n in ipairs(nodes(kind)[map] or {}) do n.kind = kind out[#out + 1] = n end
-	if db().gatherMate == false then return out end
-	-- GatherMate2's own table first, then its bundled Forever data set.
-	local zone
+-- GatherMate2's own spots for a map, then those of its bundled Forever
+-- data set (both count: its own may hold just a few you picked).
+local function gmTables(K, map)
+	local a, b
+	if db().gatherMate == false then return nil end
 	for _, tname in ipairs(K.tables) do
 		local t = G(tname)
-		if type(t) == "table" and type(t[map]) == "table" and next(t[map]) then zone = t[map] break end
+		local zone = type(t) == "table" and t[map]
+		if type(zone) == "table" and next(zone) then
+			if a then b = zone else a = zone end
+		end
 	end
-	if type(zone) == "table" then
-		local w, h = mapSize(map)
-		local addon = G("GatherMate2")
+	return a, b
+end
+
+local function listNodes(map, kind, own, gmA, gmB)
+	local K = KIND[kind]
+	local w, h = mapSize(map)
+	-- Spots by squares as wide as the merge distance, so what is next to a
+	-- spot is found without going through the whole zone.
+	local squares = {}
+	local function square(x, y) return math.floor(x * w / MERGE_YARDS), math.floor(y * h / MERGE_YARDS) end
+	local function put(n)
+		local cx, cy = square(n.x, n.y)
+		local k = cx * 100000 + cy
+		local s = squares[k]
+		if s then s[#s + 1] = n else squares[k] = { n } end
+	end
+	local function taken(x, y)
+		local cx, cy = square(x, y)
+		for i = cx - 1, cx + 1 do
+			for j = cy - 1, cy + 1 do
+				for _, n in ipairs(squares[i * 100000 + j] or {}) do
+					local dx, dy = (n.x - x) * w, (n.y - y) * h
+					if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then return true end
+				end
+			end
+		end
+		return false
+	end
+	local out = {}
+	for _, n in ipairs(own or {}) do n.kind = kind out[#out + 1] = n put(n) end
+	local addon = G("GatherMate2")
+	local known = {} -- GatherMate2's node number -> { name, item }: a few dozen for thousands of spots
+	for _, zone in ipairs({ gmA or {}, gmB or {} }) do
+		local first = #out + 1
 		for coord, nodeID in pairs(zone) do
 			if type(coord) == "number" then
 				-- GatherMate2 packs x and y (four decimals each) into one number.
 				local x = math.floor(coord / 1000000) / 10000
 				local y = math.floor(coord % 1000000 / 100) / 10000
-				local dup = false
-				for _, n in ipairs(nodes(kind)[map] or {}) do
-					local dx, dy = (n.x - x) * w, (n.y - y) * h
-					if dx * dx + dy * dy <= MERGE_YARDS * MERGE_YARDS then dup = true break end
-				end
-				if not dup then
-					local name
-					if type(addon) == "table" and addon.GetNameForNode then
-						local ok, nm = pcall(addon.GetNameForNode, addon, K.cat, nodeID)
-						if ok then name = nm end
+				if not taken(x, y) then
+					local k = known[nodeID]
+					if not k then
+						local name
+						if type(addon) == "table" and addon.GetNameForNode then
+							local ok, nm = pcall(addon.GetNameForNode, addon, K.cat, nodeID)
+							if ok then name = nm end
+						end
+						-- By name (any language the game uses), else by GatherMate2's own
+						-- node number (also when only its data add-on is loaded).
+						k = { name, K.byName(name) or K.numbers[tonumber(nodeID) or 0] }
+						known[nodeID] = k
 					end
-					-- By name (any language the game uses), else by GatherMate2's own
-					-- node number (also when only its data add-on is loaded).
-					local id = K.byName(name) or K.numbers[tonumber(nodeID) or 0]
-					out[#out + 1] = { x = x, y = y, n = 0, gm = true, name = name, ids = {}, id = id, kind = kind }
+					out[#out + 1] = { x = x, y = y, n = 0, gm = true, name = k[1], ids = {}, id = k[2], kind = kind }
 				end
 			end
 		end
+		for i = first, #out do put(out[i]) end
 	end
 	return out
 end
 
+-- Every known node of a kind on a map ("herb" when not given): yours, then
+-- GatherMate2's (marked .gm). Each node carries its kind. Also a number
+-- that changes when the list does.
+-- The overlay and the live detection ask for the map you are on all the
+-- time, and with GatherMate2 a zone has over a thousand spots: that list is
+-- kept until something in it changes. Read it, never change it.
+local kept, stamp = {}, 0
+local function count(t) local n = 0 if t then for _ in pairs(t) do n = n + 1 end end return n end
+function HerbMap:NodesOn(map, kind)
+	kind = kind == "ore" and "ore" or "herb"
+	local own = nodes(kind)[map]
+	local a, b = gmTables(KIND[kind], map)
+	local n, na, nb = own and #own or 0, count(a), count(b)
+	local k = kept[kind]
+	if k and k.map == map and k.own == own and k.a == a and k.b == b and k.n == n and k.na == na and k.nb == nb then return k.list, k.stamp end
+	stamp = stamp + 1
+	local list = listNodes(map, kind, own, a, b)
+	if map == hereCache.map then kept[kind] = { map = map, own = own, a = a, b = b, n = n, na = na, nb = nb, list = list, stamp = stamp } end
+	return list, stamp
+end
+-- What is known of a spot changed (the list itself did not).
+function touched(kind)
+	stamp = stamp + 1
+	local k = kept[kind == "ore" and "ore" or "herb"]
+	if k then k.stamp = stamp end
+end
+HerbMap.Touched = touched
+
 -- Nodes of several kinds together: kinds = { herb = true, ore = true }.
+-- The same rules: a number that changes with it, and only to be read.
 function HerbMap:GatherNodes(map, kinds)
-	local out = {}
-	for _, k in ipairs({ "herb", "ore" }) do
-		if kinds[k] then
-			for _, n in ipairs(self:NodesOn(map, k)) do out[#out + 1] = n end
-		end
+	if not (kinds.herb and kinds.ore) then
+		if kinds.herb or kinds.ore then return self:NodesOn(map, kinds.ore and "ore" or "herb") end
+		return {}, 0
 	end
-	return out
+	local herbs, a = self:NodesOn(map, "herb")
+	local ores, b = self:NodesOn(map, "ore")
+	local out = {}
+	for _, n in ipairs(herbs) do out[#out + 1] = n end
+	for _, n in ipairs(ores) do out[#out + 1] = n end
+	return out, a + b
 end
 
 function HerbMap:Count(kind)
@@ -439,9 +503,20 @@ end
 
 function HerbMap:ApplySettings() self:Refresh() end
 
+-- Forgets your own spots; returns an undo (spots found since are kept).
 function HerbMap:Clear(kind)
-	if kind == "ore" then ME.root.oreNodes = {} else ME.root.nodes = {} end
+	local key = kind == "ore" and "oreNodes" or "nodes"
+	local before = ME.root[key] or {}
+	ME.root[key] = {}
 	self:Refresh()
+	return function()
+		for map, list in pairs(ME.root[key]) do
+			before[map] = before[map] or {}
+			for _, n in ipairs(list) do table.insert(before[map], n) end
+		end
+		ME.root[key] = before
+		self:Refresh()
+	end
 end
 
 -- The nearest herb node that still gives you skill-ups (or the nearest of

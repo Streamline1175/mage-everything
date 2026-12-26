@@ -1531,13 +1531,15 @@ end
 -- alpha again on updates, so a hook puts it back to 0 straight away. Its
 -- aura icons stay clickable even at alpha 0, so their frame is moved to a
 -- hidden parent while ours is shown.
+-- The game lends these frames to plates from a shared pool, and takes one
+-- back before an add-on hears that its plate is gone. So the frame we hid is
+-- kept on the overlay (o.uf) and always shown again: the next plate to get it
+-- may be a friend's, which has no overlay of ours.
 local hiddenUF = setmetatable({}, { __mode = "k" })
 local hooked = setmetatable({}, { __mode = "k" })
 local movedAuras = setmetatable({}, { __mode = "k" })
 local auraHider
-local function hideDefault(plate, hide)
-	local uf = rawget(plate, "UnitFrame")
-	if type(uf) ~= "table" or not uf.SetAlpha then return end
+local function setHidden(uf, hide)
 	hiddenUF[uf] = hide or nil
 	if hide and not hooked[uf] then
 		hooked[uf] = true
@@ -1566,6 +1568,13 @@ local function hideDefault(plate, hide)
 		pcall(container.SetIgnoreParentAlpha, container, (hide and db().castbar and useGameCast()) and true or false)
 	end
 end
+local function hideDefault(o, hide)
+	local uf = hide and o.plate and rawget(o.plate, "UnitFrame") or nil
+	if type(uf) ~= "table" or not uf.SetAlpha then uf = nil end
+	if o.uf and o.uf ~= uf then setHidden(o.uf, false) end
+	o.uf = uf or false
+	if uf then setHidden(uf, true) end
+end
 
 -- The game's cast bar of a plate, or nil.
 gameCastBar = function(plate)
@@ -1589,10 +1598,8 @@ local function release(unit)
 	if not o then return end
 	overlays[unit] = nil
 	if ME.QuestMarks then ME.QuestMarks:Hide(o) end
-	if o.plate then
-		hideDefault(o.plate, false)
-		byPlate[o.plate] = nil
-	end
+	hideDefault(o, false)
+	if o.plate then byPlate[o.plate] = nil end
 	o.flashUntil = false
 	castStop(o)
 	if o.container then pcall(o.container.SetUnit, o.container, "none") end
@@ -1644,7 +1651,7 @@ local function attach(unit)
 		o.container:SetShown(db().debuffs)
 	end
 	byPlate[plate] = o
-	if db().replace then hideDefault(plate, true) end
+	if db().replace then hideDefault(o, true) end
 	-- The default bars are hidden by now: whatever goes wrong while painting,
 	-- the overlay is still shown (an error is logged, not an invisible plate).
 	ME.Call("plate paint", paint, o, unit)
@@ -1674,11 +1681,19 @@ function Plates:ApplySettings()
 	self:RefreshAll()
 end
 
--- Plate stacking is a game setting (nameplateMotion): 1 stacks, 0 overlaps.
+-- Plate stacking is a game setting: one switch each for enemies and friends
+-- (older clients: nameplateMotion, 1 stacks, 0 overlaps).
+local STACK = "nameplateStackingTypes"
+local function stackBit()
+	local t = (G("Enum") or {}).NamePlateStackType
+	return type(t) == "table" and tonumber(t.Enemy) or 1
+end
 function Plates.Stacking()
 	local CV = G("C_CVar")
-	local v = CV and ME.Try(CV.GetCVar, "nameplateMotion")
-	return v == "1"
+	if not CV then return false end
+	local v = ME.Plain((ME.Try(CV.GetCVarBitfield, STACK, stackBit())))
+	if v == nil then return ME.Try(CV.GetCVar, "nameplateMotion") == "1" end
+	return v == true
 end
 
 function Plates.SetStacking(on)
@@ -1687,7 +1702,10 @@ function Plates.SetStacking(on)
 		return
 	end
 	local CV = G("C_CVar")
-	if CV then pcall(CV.SetCVar, "nameplateMotion", on and "1" or "0") end
+	if not CV then return end
+	if ME.Try(CV.GetCVarBitfield, STACK, stackBit()) ~= nil then
+		pcall(CV.SetCVarBitfield, STACK, stackBit(), on and true or false)
+	else pcall(CV.SetCVar, "nameplateMotion", on and "1" or "0") end
 end
 
 function Plates:OnLogin()
@@ -1729,8 +1747,18 @@ function Plates:OnLogin()
 	ME:On("PLAYER_TARGET_CHANGED", looks)
 	ME:On("PLAYER_FOCUS_CHANGED", looks)
 	ME:On("UPDATE_MOUSEOVER_UNIT", looks)
-	ME:On("UNIT_THREAT_SITUATION_UPDATE", looks)
-	ME:On("UNIT_THREAT_LIST_UPDATE", looks)
+	-- Threat events come in bursts, one or more for each mob in a fight: only
+	-- that mob's plate is painted, and your own (a mob turned on you) once.
+	local all
+	local function threat(unit)
+		local o = unit and overlays[unit]
+		if o then setLook(o, unit) setStates(o, unit) return end
+		if unit ~= "player" or all then return end
+		all = true
+		ME.After(0, function() all = nil looks() end)
+	end
+	ME:On("UNIT_THREAT_SITUATION_UPDATE", threat)
+	ME:On("UNIT_THREAT_LIST_UPDATE", threat)
 	-- Tracked states, threat and the default plate staying hidden.
 	ME.NewTicker(0.2, function()
 		for unit, o in pairs(overlays) do
@@ -1740,7 +1768,7 @@ function Plates:OnLogin()
 				setLook(o, unit)
 				setStates(o, unit)
 				setRange(o, unit)
-				if db().replace and o.plate then hideDefault(o.plate, true) end
+				if db().replace and o.plate then hideDefault(o, true) end
 			end
 		end
 	end)

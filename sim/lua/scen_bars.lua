@@ -2,6 +2,7 @@
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 
 local function ME() return SIMAPI.ns end
+local function G(n) return rawget(_G, n) end
 local KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" }
 
 -- Three bars as on a twelve-button mouse: 1-12, Ctrl + 1-12, Shift + 1-12.
@@ -80,8 +81,9 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		e.say(row(1)) e.say(row(61)) e.say(row(49))
 		e.expect(at(1) == "Arcane Blast" and at(2) == "Arcane Missiles" and at(3) == "Fire Blast" and at(4) == "Arcane Wrath", "1-4: " .. row(1))
 		e.expect(at(5) == "Frost Nova" and at(7) == "Counterspell" and at(8) == "Polymorph" and at(9) == "Blink", "5-9 keep the job they had in Frost")
-		e.expect(at(10) == "Presence of Mind" and at(11) == "Arcane Power" and at(12) == "Pyroblast", "10-12: Presence of Mind, Arcane Power, Pyroblast")
-		e.expect(at(61) == "Arcane Explosion", "Then Ctrl + 1: " .. at(61))
+		e.expect(at(10) == "Fireball" and W.actions[10].id == 133 and at(11) == "Pyroblast" and at(12) == "Presence of Mind", "10-12: the rank 1 Fireball, Pyroblast for Heating Up, Presence of Mind")
+		e.expect(at(61) == "Arcane Power" and at(62) == "Arcane Explosion", "Then Ctrl + 1 and 2: " .. at(61) .. ", " .. at(62))
+		e.expect(#ME().LowRank:Scan() == 0, "The rank check leaves the rank 1 Fireball alone")
 		e.expect(W.actions[64].kind == "item" and W.actions[72].kind == "macro" and at(25) == "Fireball", "The item, the macro and the hidden bar are untouched")
 		local bad, count = nil, {}
 		for s, a in pairs(W.actions) do if a.kind == "spell" and s ~= 25 then
@@ -92,7 +94,7 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		e.expect(not bad, "No unknown spell and none twice" .. (bad and (": " .. bad) or ""))
 		e.expect(W.cursor == nil, "Nothing left on the cursor")
 		e.wait(1)
-		e.expect(ME().Keybind("ArcaneBlast") == "1", "The HUD shows the new keys")
+		e.expect(ME().Keybind("ArcaneBlast") == "1" and ME().Keybind("FireballR1") == "0", "The HUD shows the new keys")
 		e.expect(#BS:Plan("best").changes == 0, "Applying again changes nothing")
 		e.wait(1.5)
 		e.expect(not e.chatHas("did not take"), "The check afterwards is happy")
@@ -104,7 +106,7 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		e.expect(same(applied, copy()) and not e.chatHas("Undone: the bar swap") and e.chatHas("Undo works after the fight"), "Undo in combat waits, and says so")
 		P.combat, P.lockdown = false, false
 		ME().Tools:Undo()
-		e.expect(ME().lastUndo == nil and BS.undo == nil, "Undo runs once")
+		e.expect(ME().lastUndo == nil and not BS:CanUndo(), "Undo runs once")
 		local ok = true
 		for s, v in pairs(before) do
 			local a = W.actions[s]
@@ -147,11 +149,14 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		-- Back to Frost: the old bars are offered and come back.
 		respec(10, 0, 41)
 		e.wait(6)
-		e.expect(BS:IsShown() and BS:DefaultMode() == "saved", "Back to Frost: your saved bars are offered")
-		BS:Apply(BS:Plan("saved"))
+		e.expect(BS:IsShown() and G("MageEverythingBarSwap").mode == "saved", "Back to Frost: your saved bars are offered")
+		BS:Apply(G("MageEverythingBarSwap").plan)
 		local back = true
 		for i = 1, 12 do local a = W.actions[i] if not a or a.kind .. a.id ~= frostBars[i] then back = false end end
 		e.expect(back and at(61) == "Cold Snap" and at(62) == "Evocation", "The Frost bars are back as they were: " .. row(1))
+		local low
+		for s, a in pairs(W.actions) do if a.kind == "spell" and a.id == 133 and s ~= 25 then low = s end end
+		e.expect(not low, "...and the rank 1 Fireball is gone with the Arcane build")
 		e.wait(4)
 		tidy(e)
 		e.expect(ME().Errors:Count() == 0, "No errors (" .. ME().Errors:Count() .. ")")
@@ -178,11 +183,16 @@ add({ key = "uibarswap", name = "Bar swap window", group = "Windows",
 		e.expect(e.chatHas("Ice Barrier %(not known%)"), "/mage bars list says what it reads")
 		-- A macro named by its spell counts as that spell's button.
 		local real = GetActionInfo
+		for s, a in pairs(W.actions) do if a.kind == "spell" and a.id == W.highest("Blink") then W.actions[s] = nil end end
 		W.actions[66] = { kind = "macro", id = 7 }
 		rawset(_G, "GetActionInfo", function(s) if s == 66 then return "macro", W.highest("Blink"), "spell" end return real(s) end)
 		local twice
 		for _, s in ipairs(BS:Plan("best").slots) do if s.to == "Blink" then twice = true end end
 		e.expect(not twice, "A Blink macro counts as Blink: not placed again")
+		ME().ForgetActionSlots()
+		W.fire("ACTIONBAR_SLOT_CHANGED", 66)
+		e.wait(1)
+		e.expect(ME().Keybind("Blink") == "C6", "...and the HUD shows the macro's key for it (" .. tostring(ME().Keybind("Blink")) .. ")")
 		rawset(_G, "GetActionInfo", real)
 		W.actions[66] = nil
 		-- Only the main bar: says what has no room.
@@ -194,4 +204,127 @@ add({ key = "uibarswap", name = "Bar swap window", group = "Windows",
 		e.wait(3)
 		tidy(e)
 		e.expect(ME().Errors:Count() == 0, "No errors (" .. ME().Errors:Count() .. ")")
+	end })
+
+add({ key = "barkeep", name = "Bar swap: macros, second buttons, saved bars, Undo", group = "Combat",
+	desc = "The easy button opens on the best layout, also when your own bars hold every spell. A focus macro does not cost a spell its own button. Keep my keys moves nothing, saved bars come back button for button, and Undo survives a second Apply and a reload.",
+	player = { level = 60, talents = { 35, 16, 0 } },
+	setup = function(e)
+		bars(e)
+		W.actions = {}
+		-- Hand-made: everything Arcane needs, but in odd places.
+		local mine = { "Frostbolt", "Fire Blast", "Arcane Missiles", "Arcane Wrath", "Frost Nova", "Cone of Cold", "Counterspell", "Polymorph", "Blink", "Presence of Mind", "Arcane Power", "Pyroblast" }
+		for i, n in ipairs(mine) do put(i, n) end
+		for i, n in ipairs({ "Arcane Blast", "Arcane Explosion", "Blizzard", "Evocation" }) do put(60 + i, n) end
+		-- Two focus macros and a second Blink.
+		W.actions[65] = { kind = "macro", id = 11 }
+		W.actions[66] = { kind = "macro", id = 12 }
+		put(70, "Blink")
+		e.SC.macro = rawget(_G, "GetMacroSpell")
+		rawset(_G, "GetMacroSpell", function(id)
+			if id == 11 then return W.highest("Polymorph") elseif id == 12 then return W.highest("Counterspell") end
+			return e.SC.macro and e.SC.macro(id)
+		end)
+	end,
+	script = function(e)
+		local ns = ME()
+		local BS = ns.BarSwap
+		local function place(p) local t = {} for _, s in ipairs(p.slots) do if s.to then t[s.slot] = s.to end end return t end
+		local function slotsOf(name) local n = 0 for _, a in pairs(W.actions) do if a.kind == "spell" and W.spells[a.id].name == name then n = n + 1 end end return n end
+		e.wait(6)
+		e.expect(BS.Record().layouts.ARCANE ~= nil, "Your own bars hold all the build needs: remembered")
+		SlashCmdList.MAGEEVERYTHING("bars")
+		e.wait(0.5)
+		local win = G("MageEverythingBarSwap")
+		e.expect(win.mode == "best" and place(win.plan)[1] == "ArcaneBlast", "/mage bars opens on the best layout: Arcane Blast on 1")
+		for _, mode in ipairs({ "best", "swap", "saved" }) do
+			local t, poly, counter = place(BS:Plan(mode)), 0, 0
+			for _, k in pairs(t) do if k == "Polymorph" then poly = poly + 1 elseif k == "Counterspell" then counter = counter + 1 end end
+			e.expect(poly == 1 and counter == 1, "Focus macros on the bars: Polymorph and Counterspell keep a button (" .. mode .. ")")
+		end
+		-- Keep my keys: every spell stays, the second Blink too.
+		local p, moved = BS:Plan("swap"), nil
+		for _, s in ipairs(p.changes) do if s.id then moved = s.name end end
+		e.expect(not moved and #p.dropped == 0, "Keep my keys: only empty buttons change" .. (moved and " (" .. moved .. ")" or ""))
+
+		-- Apply twice, with a change of your own in between; then Undo.
+		local before = copy()
+		BS:Apply(BS:Plan("best"))
+		W.actions[3] = nil -- one button did not take
+		e.wait(1.5)
+		e.expect(slotsOf("Blink") == 1 and at(1) == "Arcane Blast" and e.chatHas("1 button did not take"), "Applied, one button refused: " .. row(1))
+		W.actions[12] = { kind = "item", id = 5350 } -- you put water there
+		W.fire("ACTIONBAR_SLOT_CHANGED", 0)
+		e.expect(BS:Apply(BS:Plan("best")) > 0, "Applied again")
+		ns.lastUndo = nil -- as after a /reload
+		e.expect(BS:CanUndo(), "Undo is still there after a reload")
+		BS:Undo()
+		local wrong
+		for s, v in pairs(before) do
+			local a = W.actions[s]
+			if s ~= 12 and (not a or a.kind .. a.id ~= v) then wrong = s end
+		end
+		for s in pairs(W.actions) do if not before[s] and s ~= 12 then wrong = s end end
+		e.expect(not wrong, "Undo: back to the bars from before the first Apply" .. (wrong and (" (slot " .. wrong .. ")") or ""))
+		e.expect(W.actions[12] and W.actions[12].kind == "item" and e.chatHas("you have changed since"), "...but not over the item you put there")
+		W.actions[12] = nil
+		put(12, "Pyroblast")
+		W.fire("ACTIONBAR_SLOT_CHANGED", 0)
+
+		-- Leave a spell out for good.
+		local cellOf = {}
+		for _, r in ipairs(win.rows) do for _, c in ipairs(r.cells) do if c.s and c.s.to then cellOf[c.s.to] = c end end end
+		local ward = cellOf.FireWard
+		if ward then
+			ward:GetScript("OnClick")(ward, "RightButton")
+			local found
+			for _, k in pairs(place(BS:Plan("best"))) do if k == "FireWard" then found = true end end
+			e.expect(not found and win.back:IsShown(), "Right-click: Fire Ward is left out from now on")
+			win.back:GetScript("OnClick")(win.back)
+			for _, k in pairs(place(BS:Plan("best"))) do if k == "FireWard" then found = true end end
+			e.expect(found and not win.back:IsShown(), "Bring back: it is placed again")
+		else e.expect(false, "Fire Ward is in the preview") end
+		win:Hide()
+
+		-- Another build, spent point by point: the window waits for the last one.
+		e.wait(4)
+		local arcane = copy()
+		local free = {}
+		for s = 1, 72 do if s <= 12 or s > 60 then if not W.actions[s] then free[s] = true end end end
+		respec(0, 1, 0)
+		e.wait(7)
+		e.expect(not BS:IsShown(), "First point in Fire: no window yet (" .. BS.PointsLeft() .. " points left)")
+		respec(10, 41, 0)
+		e.wait(9)
+		e.expect(ns.spec == "FIRE" and BS:IsShown(), "All points spent: now it opens")
+		BS:Apply(BS:Plan("best"))
+		e.wait(4)
+		win:Hide()
+		-- And back again: the Arcane bars, button for button.
+		respec(35, 16, 0)
+		e.wait(9)
+		e.expect(BS:IsShown() and win.mode == "saved", "Back to Arcane: the saved bars are offered")
+		BS:Apply(win.plan)
+		local diff = {}
+		for s, v in pairs(arcane) do local a = W.actions[s] if not a or a.kind .. a.id ~= v then diff[#diff + 1] = s end end
+		for s in pairs(free) do if W.actions[s] then diff[#diff + 1] = s end end
+		e.expect(#diff == 0, "They are back button for button, second Blink and empty buttons included" .. (#diff > 0 and (" (" .. table.concat(diff, ",") .. ")") or ""))
+		win:Hide()
+
+		-- The same tree, a new talent spell later on: one line in chat.
+		for s, a in pairs(W.actions) do if a.kind == "spell" and a.id == W.highest("Arcane Power") then W.actions[s] = nil end end
+		W.fire("SPELLS_CHANGED")
+		ns:Fire("SPELLS_UPDATED")
+		e.wait(6)
+		e.expect(e.chatHas("Arcane Power is on no button"), "A spell the build needs on no button: said in chat")
+		-- The rank check also looks at Bars 6 to 8.
+		W.actions[145] = { kind = "spell", id = 116 }
+		W.fire("ACTIONBAR_SLOT_CHANGED", 145)
+		local found
+		for _, x in ipairs(ns.LowRank:Scan()) do if x.slot == 145 then found = true end end
+		e.expect(found, "/mage ranks sees a rank 1 Frostbolt on Bar 6")
+		W.actions[145] = nil
+		rawset(_G, "GetMacroSpell", e.SC.macro)
+		tidy(e)
+		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
 	end })

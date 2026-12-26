@@ -5,9 +5,9 @@
 -- ore route, each few seconds of it are filed under the hour of the day
 -- (your computer's clock) and the day of the week, per zone and kind of
 -- route: minutes farmed, stops passed (and skipped while regrowing), picks,
--- herbs and gold. Picks a loop is the measure: picks over loops gone round
--- (stops passed and skipped over the stops in the loop), so it is fair to
--- part loops, any loop size and a loop made bigger or smaller.
+-- herbs and gold. Picks per 10 stops is the measure: the same for part of a
+-- loop, a small loop, a big one, or one made bigger or smaller on the way (a
+-- loop of 60 stops brings three times the picks of one of 20 at any hour).
 --
 -- Shown in the Stats window (Gathering: a bar per hour), in Route stats
 -- (More: best hours here and this hour against your usual), in chat when
@@ -99,7 +99,7 @@ FH.Tick = tick
 ---------------------------------------------------------------------------
 -- Reading the numbers
 ---------------------------------------------------------------------------
-local function rate(s) return (s and (s.l or 0) > 0) and s.f / s.l or nil end
+local function rate(s) return (s and (s.st or 0) > 0) and (s.f or 0) / s.st * 10 or nil end
 FH.Rate = rate
 local function reliable(s) return s ~= nil and (s.sec or 0) >= MIN_SEC and (s.l or 0) >= MIN_LOOPS end
 FH.Reliable = reliable
@@ -222,9 +222,8 @@ local function zoneName(map)
 	return type(n) == "string" and n or ("zone " .. tostring(map))
 end
 FH.ZoneName = zoneName
--- What is counted a loop: picks (herbs or veins gathered, not the items).
-local function per() return "picks" end
-FH.Per = per
+-- What is counted: picks (herbs or veins gathered, not the items).
+FH.PER = "picks per 10 stops"
 
 -- The chat line when a route starts, or nil (not enough known, or an
 -- ordinary hour).
@@ -234,11 +233,11 @@ function FH:StartHint(map, kind)
 	local inBest = (z.hour - z.best.from) % 24 < (z.best.to - z.best.from) % 24
 	local nowRate = reliable(z.now) and rate(z.now) or nil
 	if inBest and z.best.rate >= z.avg * 1.1 then
-		return ("Good time to farm here: %s has been your best (%.1f %s a loop, against %.1f usually)."):format(FH.Span(z.best.from, z.best.to), z.best.rate, per(kind), z.avg)
+		return ("Good time to farm here: %s has been your best (%.1f %s, against %.1f usually)."):format(FH.Span(z.best.from, z.best.to), z.best.rate, FH.PER, z.avg)
 	end
 	if nowRate and nowRate <= z.avg * 0.85 and z.best.rate >= z.avg * 1.1 then
-		return ("%s here has been slow on your runs: %.1f %s a loop, %d%% under your usual %.1f. Your best time here is %s (%.1f a loop)."):format(
-			FH.HourName(z.hour), nowRate, per(kind), (1 - nowRate / z.avg) * 100 + 0.5, z.avg, FH.Span(z.best.from, z.best.to), z.best.rate)
+		return ("%s here has been slow on your runs: %.1f %s, %d%% under your usual %.1f. Your best time here is %s (%.1f)."):format(
+			FH.HourName(z.hour), nowRate, FH.PER, (1 - nowRate / z.avg) * 100 + 0.5, z.avg, FH.Span(z.best.from, z.best.to), z.best.rate)
 	end
 	return nil
 end
@@ -252,7 +251,7 @@ function FH:Report()
 		return
 	end
 	local mins = (z.all.sec or 0) / 60
-	ME:Print(("Best time to farm in %s (%s, %d min on routes, %.1f %s a loop overall):"):format(zoneName(map), kind == "ore" and "ore" or (kind == "both" and "herbs and ore" or "herbs"), mins + 0.5, z.avg or 0, per(kind)))
+	ME:Print(("Best time to farm in %s (%s, %d min on routes, %.1f %s overall):"):format(zoneName(map), kind == "ore" and "ore" or (kind == "both" and "herbs and ore" or "herbs"), mins + 0.5, z.avg or 0, FH.PER))
 	if z.reliable == 0 then
 		ME:Print("  No hour farmed 15 minutes yet. Hours so far:")
 	end
@@ -264,16 +263,16 @@ function FH:Report()
 	table.sort(list, function(a, b) return a.r > b.r end)
 	for i = 1, math.min(8, #list) do
 		local x = list[i]
-		ME:Print(("  %s: %.1f a loop, %s an hour, %d min%s"):format(FH.HourName(x.h), x.r,
+		ME:Print(("  %s: %.1f, %s an hour, %d min%s"):format(FH.HourName(x.h), x.r,
 			ME.Value.Money(math.floor((x.s.g or 0) / math.max(60, x.s.sec) * 3600)), x.s.sec / 60 + 0.5, reliable(x.s) and "" or " (little farmed yet)"))
 	end
-	if z.best then ME:Print(("  Best: %s, %.1f a loop."):format(FH.Span(z.best.from, z.best.to), z.best.rate)) end
+	if z.best then ME:Print(("  Best: %s, %.1f %s."):format(FH.Span(z.best.from, z.best.to), z.best.rate, FH.PER)) end
 	local days = {}
 	for w = 1, 7 do
 		local s = z.days[w]
 		if s and (s.sec or 0) >= 1800 and rate(s) then days[#days + 1] = ("%s %.1f"):format(DAYS[w], rate(s)) end
 	end
-	if #days >= 2 then ME:Print("  By day: " .. table.concat(days, ", ") .. " a loop.") end
+	if #days >= 2 then ME:Print("  By day: " .. table.concat(days, ", ") .. ".") end
 end
 
 function FH:OnLogin()

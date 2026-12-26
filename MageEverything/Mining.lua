@@ -198,24 +198,6 @@ function Mining.ExtraValue(id, price)
 	return v
 end
 
-local function toPattern(fmt)
-	if type(fmt) ~= "string" then return nil end
-	local p = fmt:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1")
-	p = p:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
-	return "^" .. p .. "$"
-end
-local patterns
-local function lootPatterns()
-	if patterns then return patterns end
-	patterns = {}
-	for _, g in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF" }) do
-		local p = toPattern(_G[g])
-		if p then patterns[#patterns + 1] = p end
-	end
-	if #patterns == 0 then patterns = { "^You receive loot: (.+)x(%d+)%.$", "^You receive loot: (.+)%.$" } end
-	return patterns
-end
-
 -- One node's loot comes in one burst: the ore names the vein; the stones
 -- and gems in the same burst are counted against it.
 local burst
@@ -239,31 +221,23 @@ end
 Mining.Counts = counts
 
 local function onLoot(text)
-	if type(text) ~= "string" or ME.issecret(text) then return end
-	for _, p in ipairs(lootPatterns()) do
-		local link, qty = text:match(p)
-		if link then
-			local id = tonumber(link:match("item:(%d+)"))
-			qty = tonumber(qty) or 1
-			if id and (BY_ID[id] or EXTRA[id]) then
-				local c = counts()
-				c[id] = (c[id] or 0) + qty
-				local now = GetTime()
-				if burst and now - burst.at > 1.5 then flush() end
-				if not burst then
-					burst = { at = now, extras = {} }
-					ME.After(1.6, function() if burst and GetTime() - burst.at >= 1.5 then flush() end end)
-				end
-				if BY_ID[id] then
-					burst.ore = burst.ore or id
-					ME:Fire("ORE_LOOTED", id, qty)
-				else
-					burst.extras[id] = (burst.extras[id] or 0) + qty
-					ME:Fire("ORE_EXTRA", id, qty)
-				end
-			end
-			return
-		end
+	local link, qty, pushed = ME.Loot.ParseItem(text)
+	local id = link and tonumber(link:match("item:(%d+)"))
+	if not (id and (BY_ID[id] or EXTRA[id])) or ME.Loot.Handed(pushed) then return end
+	local c = counts()
+	c[id] = (c[id] or 0) + qty
+	local now = GetTime()
+	if burst and now - burst.at > 1.5 then flush() end
+	if not burst then
+		burst = { at = now, extras = {} }
+		ME.After(1.6, function() if burst and GetTime() - burst.at >= 1.5 then flush() end end)
+	end
+	if BY_ID[id] then
+		burst.ore = burst.ore or id
+		ME:Fire("ORE_LOOTED", id, qty)
+	else
+		burst.extras[id] = (burst.extras[id] or 0) + qty
+		ME:Fire("ORE_EXTRA", id, qty)
 	end
 end
 Mining.OnLoot = onLoot

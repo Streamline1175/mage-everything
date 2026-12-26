@@ -129,7 +129,8 @@ A.IsTrialAccount = function() return false end
 ---------------------------------------------------------------------------
 A.UnitExists = function(t) local u = U(t) return u ~= nil and (u == P or not u.removed) end
 A.UnitGUID = function(t) local u = U(t) return u and u.guid end
-A.UnitName = function(t) local u = U(t) if not u then return nil end return u.name, nil end
+-- Your own second part: this game gives a surname there ("El", "Incendio").
+A.UnitName = function(t) local u = U(t) if not u then return nil end return u.name, u == P and P.surname or nil end
 A.GetUnitName = function(t, server) local u = U(t) return u and u.name end
 A.UnitLevel = function(t) local u = U(t) if not u then return 0 end if u.classification == "worldboss" then return -1 end return u.level end
 A.UnitEffectiveLevel = A.UnitLevel
@@ -170,7 +171,7 @@ A.UnitIsPlayer = function(t) local u = U(t) return u ~= nil and (u == P or u.isP
 A.UnitPlayerControlled = A.UnitIsPlayer
 A.UnitIsConnected = function(t) return U(t) ~= nil end
 A.UnitIsVisible = function(t) local u = U(t) return u ~= nil and (u == P or u.dist < 100) end
-A.UnitIsTapDenied = function(t) local u = U(t) return u ~= nil and u.tapDenied or false end
+A.UnitIsTapDenied = function(t) local u = U(t) return u ~= nil and (u.tapDenied or u.others) or false end
 A.UnitIsTrivial = function(t) local u = U(t) return u ~= nil and u ~= P and u.level <= W.greyLevel(P.level) end
 A.UnitReaction = function(a, b) local y = U(b) or U(a) if not y then return nil end if y == P then return 5 end return y.reaction end
 A.UnitClassification = function(t) local u = U(t) return u and (u.classification or "normal") or "normal" end
@@ -179,7 +180,8 @@ A.UnitCreatureFamily = function(t) local u = U(t) return u and u.family end
 A.UnitAffectingCombat = function(t) local u = U(t) if u == P then return P.combat end return u ~= nil and u.aggro or false end
 A.UnitThreatSituation = function(a, b)
 	local x, y = U(a), U(b)
-	if x == P and y then return y.aggro and 3 or 0 end
+	-- nil: you are not on that enemy's threat list (`others`: someone else's).
+	if x == P and y then return y.aggro and not y.others and 3 or nil end
 	if x == P then for _, u in pairs(W.units) do if u.aggro and u.alive then return 3 end end return 0 end
 	return nil
 end
@@ -417,10 +419,12 @@ A["C_Traits.GetGroupCurrencyInfo"] = function()
 	local p = P.talents
 	return { { traitNodeGroupID = 1, currencyInfos = { { spent = p[1] } } }, { traitNodeGroupID = 2, currencyInfos = { { spent = p[2] } } }, { traitNodeGroupID = 3, currencyInfos = { { spent = p[3] } } } }
 end
-A["C_Traits.GetTreeNodes"] = function() return {} end
-A["C_Traits.GetNodeInfo"] = function() return nil end
-A["C_Traits.GetEntryInfo"] = function() return nil end
-A["C_Traits.GetDefinitionInfo"] = function() return nil end
+-- One node per talent a scenario names (player.talentRanks): node, entry
+-- and definition all carry the talent's spell ID.
+A["C_Traits.GetTreeNodes"] = function() local t = {} for id in pairs(P.talentRanks or {}) do t[#t + 1] = id end table.sort(t) return t end
+A["C_Traits.GetNodeInfo"] = function(_, node) local n = (P.talentRanks or {})[node] return n and { ID = node, activeRank = n, currentRank = n, activeEntry = { entryID = node, rank = n }, entryIDs = { node } } end
+A["C_Traits.GetEntryInfo"] = function(_, entry) return (P.talentRanks or {})[entry] and { definitionID = entry } end
+A["C_Traits.GetDefinitionInfo"] = function(def) return (P.talentRanks or {})[def] and { spellID = def } end
 A["C_Traits.GetTreeCurrencyInfo"] = function() local p = P.talents return { { quantity = math.max(0, P.level - 9 - p[1] - p[2] - p[3]), spent = p[1] + p[2] + p[3], maxQuantity = 51 } } end
 A.GetUnspentTalentPoints = function() local p = P.talents return math.max(0, P.level - 9 - p[1] - p[2] - p[3]) end
 
@@ -606,7 +610,7 @@ A["C_Container.GetContainerNumSlots"] = function(b) return P.bagSize[b] or 0 end
 A["C_Container.GetContainerNumFreeSlots"] = function(b)
 	local n = 0
 	for s = 1, P.bagSize[b] or 0 do if not P.bags[b][s] then n = n + 1 end end
-	return n, 0
+	return n, P.bagFamily and P.bagFamily[b] or 0
 end
 A["C_Container.GetContainerItemInfo"] = function(b, s)
 	local x = P.bags[b] and P.bags[b][s]
@@ -1054,11 +1058,20 @@ UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { uiMapID = ma
 A["C_VignetteInfo.GetVignettes"] = function() return W.vignettes and { 1 } or {} end
 A["C_VignetteInfo.GetVignetteInfo"] = function(i) local v = W.vignettes return v and { name = v.name, vignetteGUID = "Vignette-1", objectGUID = v.guid, atlasName = "VignetteKill", isDead = false, onMinimap = true, type = 0 } end
 A["C_VignetteInfo.GetVignettePosition"] = function() return CreateVector2D(0.5, 0.5) end
-A["C_LossOfControl.GetActiveLossOfControlDataCount"] = function() return 0 end
-A["C_LossOfControl.GetActiveLossOfControlData"] = function() return nil end
+-- P.control = { kind = "FEAR", full = false }: what holds you. Everything but
+-- its priority and display type is always hidden (client docs, 1.60.1).
+A["C_LossOfControl.GetActiveLossOfControlDataCount"] = function() return P.control and 1 or 0 end
+A["C_LossOfControl.GetActiveLossOfControlData"] = function(i)
+	local c = i == 1 and P.control
+	if not c then return nil end
+	return { locType = Secret(c.kind), spellID = Secret(c.spell or 5782), displayText = Secret(c.kind), iconTexture = Secret(136183), startTime = Secret(W.now),
+		timeRemaining = Secret(5), duration = Secret(8), lockoutSchool = Secret(0), priority = 1, displayType = 2, auraInstanceID = Secret(1) }
+end
+A.HasFullControl = function() return not (P.control and P.control.full == false) and not P.onTaxi end
+A.IsPlayerMoving = function() return P.moving and true or false end
 
 -- CVars.
-W.cvars = { nameplateShowEnemies = "1", nameplateShowFriends = "0", nameplateMotion = "1", autoLootDefault = "1", SoftTargetInteract = "1",
+W.cvars = { nameplateShowEnemies = "1", nameplateShowFriends = "0", nameplateStackingTypes = "", autoLootDefault = "1", SoftTargetInteract = "1",
 	SoftTargetIconGameObject = "0", SoftTargetInteractRange = "10", SoftTargetEnemy = "1", scriptErrors = "1", nameplateMaxDistance = "41",
 	nameplateShowAll = "1", ActionButtonUseKeyDown = "1", UnitNameEnemyGuardianName = "1", alwaysCompareItems = "0", showTargetOfTarget = "1", lootUnderMouse = "0",
 	SoftTargetIconInteract = "0", SoftTargetLowPriorityIcons = "0", SoftTargetInteractArc = "0" }
@@ -1081,6 +1094,18 @@ A["C_CVar.SetCVar"] = function(n, v)
 	W.cvars[n] = tostring(v == true and "1" or v == false and "0" or v)
 	W.fire("CVAR_UPDATE", n, W.cvars[n])
 	if n:find("^nameplate") then W.updatePlates() end
+	return true
+end
+-- Settings kept as a list of switches (index from 1). Stacking replaced the
+-- old nameplateMotion, which this client does not have.
+W.cvarBits = { nameplateStackingTypes = { [1] = false, [2] = false } }
+A["C_CVar.GetCVarBitfield"] = function(n, i) local t = W.cvarBits[n] if t then return t[i] == true end end
+A["C_CVar.SetCVarBitfield"] = function(n, i, v)
+	if P.combat and n:find("^nameplate") then UI.Violation("protected", "SetCVarBitfield(" .. n .. ") in combat (blocked)") return false end
+	local t = W.cvarBits[n]
+	if not t then return false end
+	t[i] = v and true or false
+	W.fire("CVAR_UPDATE", n, "")
 	return true
 end
 A["C_CVar.RegisterCVar"] = function(n, v) if W.cvars[n] == nil then W.cvars[n] = tostring(v) end end
@@ -1289,7 +1314,23 @@ W.providerDefs = {
 	Pawn = function(on)
 		rawset(_G, "PawnIsReady", on and function() return true end or nil)
 		rawset(_G, "PawnGetItemData", on and function(link) return { Link = link } end or nil)
-		rawset(_G, "PawnIsItemAnUpgrade", on and function(item) local id = W.linkID(item.Link) local it = id and W.item(id) if it and it.inv > 0 and it.q >= 2 then return { { PercentUpgrade = 0.08 } }, false end return nil, false end or nil)
+		-- Its rules (Pawn.lua, PawnIsItemAnUpgrade): nothing at all for trinkets,
+		-- for a staff while a one-hander is worn or the other way round, and for
+		-- wands (its mage weights leave their damage out). Else 8% here, or
+		-- what a test sets in W.pawnSays.
+		rawset(_G, "PawnIsItemAnUpgrade", on and function(item)
+			local id = W.linkID(item.Link)
+			local it = id and W.item(id)
+			if not it or it.inv <= 0 then return nil end
+			local main = W.equipped[16] and W.item(W.equipped[16])
+			local staff = main and main.inv == 17
+			if it.inv == 12 or it.inv == 26 or (it.inv == 17 and main and not staff) then return nil end
+			if staff and (it.inv == 13 or it.inv == 21 or it.inv == 23) then return nil end
+			local says = W.pawnSays and W.pawnSays[id]
+			if says == false then return nil end
+			if says or it.q >= 2 then return { { PercentUpgrade = says or 0.08 } } end
+			return nil
+		end or nil)
 		W.addons.Pawn = on or nil
 	end,
 }

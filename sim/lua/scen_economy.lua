@@ -915,7 +915,7 @@ add({ key = "econcvars", name = "Node icon settings: set once, not fought over",
 		e.expect(tostring(C_CVar.GetCVar("SoftTargetInteractRange")) == "20", "/mage herbicons sets ours again")
 		ME().db.qol.nodeIcons = false
 		Q:ApplyNodeIcons()
-		e.expect(ME().db.qol.savedNodeCVars == nil, "Turning it off puts the old values back")
+		e.expect(ME().root.savedNodeCVars == nil, "Turning it off puts the old values back")
 	end })
 
 add({ key = "econsoftpause", name = "Node icons pause where NPCs would be soft-targeted", group = "Gathering",
@@ -927,14 +927,14 @@ add({ key = "econsoftpause", name = "Node icons pause where NPCs would be soft-t
 		local ME = ME()
 		local Q = ME.QoL
 		C_CVar.SetCVar("softTargetInteract", "1")
-		ME.db.qol.savedNodeCVars = nil
+		ME.root.savedNodeCVars = nil
 		W.zone.resting = false
 		Q:ApplyNodeIcons(true)
 		e.expect(C_CVar.GetCVar("softTargetInteract") == "3" and C_CVar.GetCVar("SoftTargetIconGameObject") == "1", "Out in the world with Herbalism: interact icons on")
 		e.expect(C_CVar.GetCVar("SoftTargetInteractArc") == "0", "...with your own arc while no route is followed (front only)")
 		-- Saved by an older version: no arc kept, and ours (all around) left set.
 		C_CVar.SetCVar("SoftTargetInteractArc", "2")
-		ME.db.qol.savedNodeCVars.SoftTargetInteractArc = nil
+		ME.root.savedNodeCVars.SoftTargetInteractArc = nil
 		Q:ApplyNodeIcons(true)
 		e.expect(C_CVar.GetCVar("SoftTargetInteractArc") == "0", "A left-over all-around arc from an older version is put back to the game's default")
 		-- Landing at a flight master in town.
@@ -965,5 +965,5 @@ add({ key = "econsoftpause", name = "Node icons pause where NPCs would be soft-t
 		W.zone.resting = false
 		ME.db.qol.nodeIcons = false
 		Q:ApplyNodeIcons()
-		e.expect(C_CVar.GetCVar("softTargetInteract") == "1" and ME.db.qol.savedNodeCVars == nil, "Option off: your settings for good")
+		e.expect(C_CVar.GetCVar("softTargetInteract") == "1" and ME.root.savedNodeCVars == nil, "Option off: your settings for good")
 	end })

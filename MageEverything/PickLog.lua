@@ -25,6 +25,7 @@ local BANDS = 8            -- three-hour bands of the day
 local K = 3                -- how many passes the smoothing is worth
 local MIN_BAND = 3         -- passes in a band before it counts
 local MIN_LEGS = 2         -- timings of a leg before it counts
+local LEG_CAP = 4000       -- legs kept (the ones walked longest ago go)
 
 PL.Now = function() return time() end
 
@@ -161,19 +162,19 @@ end
 ---------------------------------------------------------------------------
 local fought = false
 
--- From Routes when a stop is passed: f is the run, stop the stop, had
--- whether you picked there.
-function PL:StopPassed(f, stop, had)
+-- From Routes when a stop is passed: f is the run, stop the stop. (Whether
+-- it had a herb comes later, to NotePass: you have not reached it yet.)
+function PL:StopPassed(f, stop)
 	if not (f and stop) or stop.via then return end
 	local now = GetTime()
-	self:NotePass(f.map, stop.x, stop.y, had)
 	local last = f.plLast
-	f.plLast = { x = stop.x, y = stop.y, t = now }
+	f.plLast = { x = stop.x, y = stop.y, t = now, picks = f.found }
 	local wasFight = fought
 	fought = false
 	if not last or db().legs == false or wasFight then return end
 	if last.x == stop.x and last.y == stop.y then return end
-	local dt = now - last.t - (had and (tonumber(ME.db.routes.pickSeconds) or 4) or 0)
+	local picks = math.max(0, (f.found or 0) - (last.picks or f.found or 0))
+	local dt = now - last.t - picks * (tonumber(ME.db.routes.pickSeconds) or 4)
 	local yards = math.sqrt(((stop.x - last.x) * (f.w or 1)) ^ 2 + ((stop.y - last.y) * (f.h or 1)) ^ 2)
 	local speed = ME.Routes:Speed()
 	local expect = yards / speed
@@ -182,11 +183,29 @@ function PL:StopPassed(f, stop, had)
 	self:NoteLeg(f.map, last, stop, dt, yards)
 end
 
+local legCount -- how many are kept (counted once a session)
+function PL:TrimLegs()
+	local legs = root().legs
+	if not legCount then legCount = 0 for _ in pairs(legs) do legCount = legCount + 1 end end
+	if legCount < LEG_CAP then return end
+	local all = {}
+	for k, e in pairs(legs) do all[#all + 1] = { k, e.t or 0 } end
+	table.sort(all, function(x, y) return x[2] > y[2] end)
+	-- Trimmed in a batch, not one at a time.
+	for i = math.floor(LEG_CAP * 0.9) + 1, #all do legs[all[i][1]] = nil end
+	legCount = math.min(#all, math.floor(LEG_CAP * 0.9))
+end
+
 function PL:NoteLeg(map, a, b, secs, yards)
 	local legs = root().legs
 	local k = pairKey(a, b)
 	local e = legs[k]
-	if not e then e = { n = 0, s = 0, m = map, y = yards } legs[k] = e end
+	if not e then
+		self:TrimLegs()
+		e = { n = 0, s = 0, m = map, y = yards }
+		legs[k] = e
+		legCount = legCount + 1
+	end
 	e.n = e.n + 1
 	-- A running average that leans on the last few walks.
 	local w = 1 / math.min(e.n, 5)
@@ -343,12 +362,205 @@ end
 
 function PL:Forget()
 	ME.root.pickLog = nil
+	legCount = nil
+end
+
+---------------------------------------------------------------------------
+-- Once, for what versions before 1.44 saved wrong
+---------------------------------------------------------------------------
+-- A stop was noted the moment it came near, before its herb was picked:
+-- every one as bare, so routes kept away from the very spots you farm most
+-- at that hour. Herbs taken from the mailbox counted as picks there, and a
+-- Black Lotus found in another herb as a Black Lotus spot. The log knows
+-- better. What is taken out is kept in ME.root.before144 for 30 days.
+local DOUBLED = 1797552000   -- 18 December 2026: a day before, herbs per pick doubled
+local LOTUS = 13468
+local MAIL_QTY = 12          -- more than a pick ever gives: a stack from the mail
+local MAIL_TIME = 120        -- seconds at that very place that are the mailbox too
+local function place(e) return ("%d:%.4f:%.4f"):format(e.map, e.x, e.y) end
+
+-- The log read, with what was not a pick (e.mail) or not its own (e.bonus).
+local function readLog()
+	local all, goes = {}, {}
+	for _, line in ipairs(root().list) do
+		local e = PL.Parse(line)
+		if e then
+			e.line, e.kind = line, ME.Gather.KindOf(e.id)
+			all[#all + 1] = e
+			-- What came at one place within a second came in one go.
+			local g = goes[#goes]
+			local last = g and g[#g]
+			if last and place(last) == place(e) and e.t >= last.t and e.t - last.t <= 1 then g[#g + 1] = e else goes[#goes + 1] = { e } end
+		end
+	end
+	local mail = {}
+	for _, g in ipairs(goes) do
+		local kinds, n, lotus, big = {}, 0, nil, false
+		for _, e in ipairs(g) do
+			if e.kind and e.qty > MAIL_QTY then big = true end
+			if e.id == LOTUS then lotus = e
+			elseif e.kind == "herb" and not kinds[e.id] then kinds[e.id], n = true, n + 1 end
+		end
+		if big or n >= 3 then
+			local k = place(g[1])
+			mail[k] = mail[k] or {}
+			table.insert(mail[k], g[1].t)
+		elseif lotus and n >= 1 then
+			lotus.bonus = true
+		end
+	end
+	for _, e in ipairs(all) do
+		for _, t in ipairs(mail[place(e)] or {}) do
+			if math.abs(t - e.t) <= MAIL_TIME then e.mail = true break end
+		end
+	end
+	return all
+end
+
+-- One pick less at the spot it was saved at.
+local function unpick(e)
+	local lists = e.kind == "ore" and ME.root.oreNodes or ME.root.nodes
+	local list = lists and lists[e.map]
+	if not list then return end
+	local w, h = ME.HerbMap.MapSize(e.map)
+	local best, bd
+	for i, n in ipairs(list) do
+		if n.ids and n.ids[e.id] then
+			local d = ((n.x - e.x) * w) ^ 2 + ((n.y - e.y) * h) ^ 2
+			if d <= 256 and (not bd or d < bd) then best, bd = i, d end
+		end
+	end
+	local n = best and list[best]
+	if not n then return end
+	n.ids[e.id] = n.ids[e.id] > 1 and n.ids[e.id] - 1 or nil
+	n.n = math.max(0, (n.n or 1) - 1)
+	if not next(n.ids) then table.remove(list, best) end
+end
+
+-- Had each stop a herb? A pick on a route counts for the stop nearest to it.
+local function recount(picks)
+	local near, passes, had = ME.Routes.PICK_YARDS, 0, 0
+	for map, spots in pairs(root().spots) do
+		local w, h = ME.HerbMap.MapSize(map)
+		local squares, got = {}, {}
+		for k in pairs(spots) do
+			local x, y = k:match("^([%d%.]+):([%d%.]+)$")
+			if x then
+				local s = { k = k, x = tonumber(x) * w, y = tonumber(y) * h }
+				local q = math.floor(s.x / near) * 100000 + math.floor(s.y / near)
+				squares[q] = squares[q] or {}
+				table.insert(squares[q], s)
+			end
+		end
+		for _, e in ipairs(picks[map] or {}) do
+			local x, y = e.x * w, e.y * h
+			local cx, cy = math.floor(x / near), math.floor(y / near)
+			local best, bd
+			for i = cx - 1, cx + 1 do
+				for j = cy - 1, cy + 1 do
+					for _, s in ipairs(squares[i * 100000 + j] or {}) do
+						local d = (s.x - x) ^ 2 + (s.y - y) ^ 2
+						if d <= near * near and (not bd or d < bd) then best, bd = s.k, d end
+					end
+				end
+			end
+			if best then
+				got[best] = got[best] or {}
+				local b = band(e.t) + 1
+				got[best][b] = (got[best][b] or 0) + 1
+			end
+		end
+		for k, rec in pairs(spots) do
+			for b = 1, BANDS do
+				local p, h0 = bandNums(rec, b)
+				if p > 0 then
+					local n = math.min(p, math.max(h0, got[k] and got[k][b] or 0))
+					rec[b] = p .. "," .. n
+					passes, had = passes + p, had + n
+				end
+			end
+		end
+	end
+	return passes, had
+end
+
+function PL:Repair()
+	local R = ME.root
+	if R.repaired144 then
+		if R.before144 and (tonumber(R.before144.t) or 0) < self.Now() - 30 * 86400 then R.before144 = nil end
+		return
+	end
+	R.repaired144 = true
+	local back = { t = self.Now(), lines = {}, spots = {}, herbStats = R.herbStats, regrow = R.regrow }
+	local keep, picks, stats, bonus = {}, {}, {}, 0
+	for _, e in ipairs(readLog()) do
+		if e.mail then
+			back.lines[#back.lines + 1] = e.line
+			if e.kind then unpick(e) end
+		else
+			keep[#keep + 1] = e.line
+			if e.bonus then
+				bonus = bonus + 1
+				unpick(e)
+			elseif e.kind then
+				if e.route then
+					picks[e.map] = picks[e.map] or {}
+					table.insert(picks[e.map], e)
+				end
+				if e.kind == "herb" and e.t >= DOUBLED then
+					local s = stats[e.id] or { picks = 0, qty = 0 }
+					stats[e.id] = s
+					s.picks, s.qty = s.picks + 1, s.qty + e.qty
+				end
+			end
+		end
+	end
+	root().list = keep
+	-- A place with six kinds of herb is a mailbox from before the log.
+	for map, list in pairs(R.nodes or {}) do
+		for i = #list, 1, -1 do
+			local n = 0
+			for _ in pairs(list[i].ids or {}) do n = n + 1 end
+			if n >= 6 then back.spots[#back.spots + 1] = { map = map, node = table.remove(list, i) } end
+		end
+	end
+	ME.HerbMap.Touched("herb")
+	ME.HerbMap.Touched("ore")
+	local passes, had = recount(picks)
+	-- Herbs per pick: from the picks since they doubled (ore stays as it was).
+	for id, s in pairs(R.herbStats or {}) do if ME.Gather.KindOf(id) ~= "herb" then stats[id] = s end end
+	R.herbStats = stats
+	-- How often a stop has a herb: kept, but soon outweighed by new runs.
+	for _, c in pairs(R.routeCalib or {}) do
+		local p, f = tonumber(c.passed) or 0, tonumber(c.found) or 0
+		local s = p > 60 and 60 / p or 1
+		c.passed, c.found = p * s, math.min(f, p) * s
+	end
+	local rare = R.rareUp and R.rareUp[LOTUS]
+	if rare then rare.picks = math.min(rare.passes or 0, math.max(0, (rare.picks or 0) - bonus)) end
+	-- Your own picks counted as found empty; regrowth came from such marks;
+	-- "no way through" was often only you stopping to pick.
+	for _, list in pairs(R.liveSeen or {}) do
+		for _, v in pairs(list) do
+			if type(v) == "table" then v.empty = math.max(0, (v.empty or 0) - (v.up or 0)) end
+		end
+	end
+	R.regrow = nil
+	for _, g in pairs(R.ground or {}) do g.stuck = {} end
+	if ME.Terrain then ME.Terrain.changed = (ME.Terrain.changed or 0) + 1 end
+	R.before144 = back
+	if passes > 0 or #back.lines > 0 then
+		ME:Print(("Your route data was put right once: %d of the %d stops you passed had a herb (all counted as empty before)%s."):format(had, passes,
+			#back.lines > 0 and (", and %d herbs from the mailbox are no longer picks"):format(#back.lines) or ""))
+	end
 end
 
 function PL:OnLogin()
+	ME.Call("Pick log repair", PL.Repair, PL)
 	ME:Listen("HERB_LOOTED", function(id, qty) ME.Call("Pick log", onLoot, id, qty) end)
 	ME:Listen("ORE_LOOTED", function(id, qty) ME.Call("Pick log", onLoot, id, qty) end)
 	ME:Listen("ORE_EXTRA", function(id, qty) ME.Call("Pick log", onLoot, id, qty) end)
+	ME:Listen("HERB_EXTRA", function(id, qty) ME.Call("Pick log", onLoot, id, qty) end)
 	ME:On("PLAYER_REGEN_DISABLED", function()
 		local R = ME.Routes
 		if R and R.FollowState and R.FollowState() then fought = true end

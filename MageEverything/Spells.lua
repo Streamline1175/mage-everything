@@ -10,10 +10,14 @@ local Spells = ME:NewModule("Spells")
 
 -- key = { English name, candidate IDs (rank 1 / known variants) }
 -- IDs checked against the datamined tables for Forever build 1.60.1.70938,
--- and re-checked unchanged in build 1.60.1.71346 (9 December 2026).
+-- and re-checked unchanged in builds 71346 (9 December 2026) and 71619
+-- (22 December 2026).
 local DEFS = {
 	-- Nukes
 	Fireball        = { "Fireball", 133 },
+	-- Rank 1 on purpose, whatever rank you know: 30 mana. An entry of its
+	-- own, only there with the spell it goes with (see arcane() in Rotation).
+	FireballR1      = { "Fireball", 133, rank = 1, with = "ArcaneBlast" },
 	Frostbolt       = { "Frostbolt", 116 },
 	FrostfireBolt   = { "Frostfire Bolt", 401502 },
 	ArcaneMissiles  = { "Arcane Missiles", 5143 },
@@ -160,18 +164,39 @@ local function resolveDef(def)
 end
 Spells.ResolveDef = resolveDef
 
+-- An entry fixed to one rank: known when you have that rank, a higher one
+-- too, and the spell it goes with.
+local function resolveRank(def)
+	local id = def[2]
+	local n = spellName(id) or def[1]
+	local best, u, m = book[n], nil, nil
+	if not isKnownID(id) then
+		-- A rank the spellbook hides can still be cast: "usable" or "not
+		-- enough mana" is only ever said of a spell you have.
+		u, m = ME.Try(C_Spell.IsSpellUsable, id)
+		if not (ME.Bool(u) or ME.Bool(m)) then id = nil end
+	end
+	if not best or best.id == def[2] or (def.with and not resolved[def.with]) then id = nil end
+	return id, ("%s (Rank %d)"):format(n, def.rank)
+end
+
 function Spells:Rebuild()
 	scanBook()
 	local before = self.built and CopyTable(resolved) or nil
 	wipe(resolved)
 	for key, def in pairs(DEFS) do
-		local id, name, names = resolveDef(def)
-		resolved[key] = id
-		if before and id and not before[key] then
-			ME:Fire("NEW_SPELL", key)
+		if not def.rank then
+			local id, name, names = resolveDef(def)
+			resolved[key] = id
+			if before and id and not before[key] then
+				ME:Fire("NEW_SPELL", key)
+			end
+			localName[key] = name
+			for _, n in ipairs(names) do nameToKey[n] = key end
 		end
-		localName[key] = name
-		for _, n in ipairs(names) do nameToKey[n] = key end
+	end
+	for key, def in pairs(DEFS) do
+		if def.rank then resolved[key], localName[key] = resolveRank(def) end
 	end
 	-- Only start announcing new spells once the spellbook has loaded.
 	if next(book) then self.built = true end
@@ -220,6 +245,20 @@ function ME.KeyForSpell(spellID)
 	if not spellID or ME.issecret(spellID) then return nil end
 	local n = spellName(spellID)
 	return n and nameToKey[n] or nil
+end
+
+-- The low rank the build you play uses on purpose: its own key, or nil.
+-- (Never offered for an update to a higher rank.)
+function ME.CheapKey(spellID)
+	if spellID ~= nil and ME.spec == "ARCANE" and spellID == resolved.FireballR1 then return "FireballR1" end
+	return nil
+end
+
+-- How many of your mage spells the add-on knows.
+function Spells.CountKnown()
+	local n = 0
+	for key, def in pairs(DEFS) do if resolved[key] and not def.rank then n = n + 1 end end
+	return n
 end
 
 function ME.SpellIcon(key)

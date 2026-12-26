@@ -867,10 +867,7 @@ local function buildPages()
 	p.OnShow = function(self)
 		local t = FX.Theme()
 		local pts = ME.specPoints
-		local known = 0
-		for key in pairs(ME.Spells.DEFS) do
-			if ME.Known(key) then known = known + 1 end
-		end
+		local known = ME.Spells.CountKnown()
 		local lines = {
 			("Level |cffffffff%d|r mage, playing |cff%02x%02x%02x%s|r."):format(UnitLevel("player") or 1,
 				t.r * 255, t.g * 255, t.b * 255, t.name),

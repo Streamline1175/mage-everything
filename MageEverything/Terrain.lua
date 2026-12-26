@@ -102,6 +102,24 @@ function Terrain:Engine()
 	return nil, addonLoaded("Polestar") and "unloaded" or "none"
 end
 
+-- Polestar's walking maps are big: loading them freezes the game for a
+-- moment. Who follows routes gets them behind the loading screen instead of
+-- at the first route.
+function Terrain:LoadEarly()
+	local h = ME.root.runHistory
+	local last = h and h[#h]
+	if not (last and (tonumber(last.t) or 0) > time() - 14 * 86400) then return end
+	if ME.Gather.Learned("herb") or ME.Gather.Learned("ore") then self:Engine() end
+end
+function Terrain:OnLogin()
+	local done
+	ME:On("PLAYER_ENTERING_WORLD", function()
+		if done then return end
+		done = true
+		ME.Call("walking maps", Terrain.LoadEarly, Terrain)
+	end)
+end
+
 -- What the paths come from, for the windows: "polestar", "learned" or "off".
 function Terrain:Source()
 	if db().terrain == false then return "off" end

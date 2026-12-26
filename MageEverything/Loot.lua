@@ -337,6 +337,12 @@ end
 -- Windows where "You receive item" means you bought, took from the mail
 -- or traded for it: not loot.
 local NOT_LOOT = { vendor = true, mail = true, auction = true, trade = true }
+-- Such an item (pushed: the message said "receive item")? Herbs and ore use
+-- it too: what comes out of the mail was not picked at the mailbox.
+function Loot.Handed(pushed)
+	local ctx = pushed and ME.Ledger and ME.Ledger.Context and ME.Ledger.Context()
+	return ctx and NOT_LOOT[ctx] or false
+end
 
 local function addCoin(coin)
 	if Loot:Paused() then
@@ -406,8 +412,7 @@ local function onLoot(text)
 	if ME.issecret(text) then onHidden("item") return end
 	local link, qty, pushed = Loot.ParseItem(text)
 	if not link then return end
-	local ctx = pushed and ME.Ledger and ME.Ledger.Context and ME.Ledger.Context()
-	if ctx and NOT_LOOT[ctx] then return end
+	if Loot.Handed(pushed) then return end
 	local id = itemID(link)
 	if not takeMatch(slotsSeen, "item", id) then plainSeen[#plainSeen + 1] = { kind = "item", id = id, at = GetTime() } end
 	price(link, qty)
@@ -728,17 +733,42 @@ local function saveRecent()
 	ME.root.lootRecent[ME.charKey or "?"] = list
 end
 
--- Above the bar, or below it when there is no room above (or as chosen:
--- loot.feedSide 1 auto, 2 above, 3 below). The newest line is next to the bar.
+-- A frame's edges in screen pixels, whatever its scale.
+local function edges(f)
+	local s, l, r, t, b = f:GetEffectiveScale() or 1, f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
+	if not (l and r and t and b) then return nil end
+	return l * s, r * s, t * s, b * s
+end
+-- Parts of ours that stay on screen and would cover the feed's lines (the
+-- herb tracker starts out right above the loot bar).
+local NEIGHBOURS = { "herbmini", "xpfeed", "routebar" }
+local function covered(l, r, t, b)
+	for _, key in ipairs(NEIGHBOURS) do
+		local o = ME.movableByKey[key]
+		if o and o:IsVisible() then
+			local ol, oR, ot, ob = edges(o)
+			if ol and ol < r and oR > l and ob < t and ot > b then return true end
+		end
+	end
+	return false
+end
+
+-- Above the bar, or below it when there is no room above or another part
+-- of ours is there (or as chosen: loot.feedSide 1 auto, 2 above, 3 below).
+-- The newest line is next to the bar.
 local feedBelow
 local function placeFeed(n)
 	local side = db().feedSide or 1
 	local below = side == 3
 	if side == 1 then
-		local top = UIParent:GetTop() or 768
-		local barTop = bar:GetTop()
-		local scale = (bar:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
-		below = barTop ~= nil and (top - barTop * scale) < (n * 16 + 12) * scale
+		local l, _, t, b = edges(bar)
+		if l then
+			local s = bar:GetEffectiveScale() or 1
+			local tall, wide = (n * 16 + 12) * s, 260 * s
+			local top = (UIParent:GetTop() or 768) * (UIParent:GetEffectiveScale() or 1)
+			local roomAbove, roomBelow = top - t >= tall, b >= tall
+			below = not roomAbove or (roomBelow and covered(l, l + wide, t + tall, t) and not covered(l, l + wide, b, b - tall))
+		end
 	end
 	if below == feedBelow then return end
 	feedBelow = below
@@ -750,8 +780,16 @@ local function placeFeed(n)
 	end
 end
 
+-- Switched on, and not left to another add-on.
+local function feedOn() return db().feed and not ME.Providers:Yield("lootFeed") end
+
 local function feedDraw()
 	if not feed then return end
+	if not feedOn() then
+		for i = 1, FEED_LINES do feed.lines[i]:Hide() end
+		feed:Hide()
+		return
+	end
 	pcall(placeFeed, keeping() and KEEP or 6)
 	local now = GetTime()
 	local keep = keeping()
@@ -832,9 +870,14 @@ local function ensureFeed()
 	end
 end
 
+-- After its option changed: shown again with the items kept, or gone.
+local function feedApply()
+	if feedOn() and #feedLines > 0 then ensureFeed() end
+	feedDraw()
+end
+
 function Loot:Feed(icon, text, value, merge)
-	local d = db()
-	if not d.feed or not bar or ME.Providers:Yield("lootFeed") then return end
+	if not bar or not feedOn() then return end
 	ensureFeed()
 	local newest = feedLines[1]
 	if merge and newest and newest.merge and GetTime() - newest.at < 6 then
@@ -871,7 +914,7 @@ function Loot:Menu(anchor)
 		{ "Mobs: what is worth farming", function() ME.LootWindow:Toggle(3) end },
 		{ "Report the dungeon run to the party", function() ME.Dungeon:Report() end },
 		{ "Print the best drops to chat", function() Loot:Print() end },
-		{ function() return "Loot feed: " .. (db().feed and "on" or "off") end, function() db().feed = not db().feed feedDraw() end },
+		{ function() return "Loot feed: " .. (db().feed and "on" or "off") end, function() db().feed = not db().feed feedApply() end },
 		{ function() return "Keep the last 10 items listed: " .. (keeping() and "on" or "off") end, function() db().feedKeep = not keeping() feedDraw() end },
 		{ "Clear the recent loot list", function() Loot:ClearRecent() end },
 		{ function() return "Alerts for valuable drops: " .. (db().alerts and "on" or "off") end, function() db().alerts = not db().alerts end },
@@ -951,7 +994,10 @@ function Loot.Resume(old)
 	return true
 end
 
-function Loot:ApplySettings() self:Refresh() end
+function Loot:ApplySettings()
+	self:Refresh()
+	if bar then feedApply() end
+end
 
 function Loot:OnLogin()
 	-- Carry on the session from before a reload or a short break.
@@ -972,7 +1018,7 @@ function Loot:OnLogin()
 			if i > KEEP then break end
 			feedLines[#feedLines + 1] = { icon = e.icon, text = e.text, value = e.value or 0, at = -1000, keep = true, t = e.t }
 		end
-		if db().feed and not ME.Providers:Yield("lootFeed") then ensureFeed() ME.After(0, feedDraw) end
+		if feedOn() then ensureFeed() ME.After(0, feedDraw) end
 	end
 	ME:On("CHAT_MSG_LOOT", onLoot)
 	ME:On("CHAT_MSG_MONEY", onMoney)

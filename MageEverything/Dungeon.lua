@@ -734,6 +734,16 @@ function Dungeon:OnLogin()
 	else
 		saved().active = nil
 	end
+	-- Saved data comes back as separate copies: find the run's own line in the
+	-- hour's list again, so that leaving marks that one. A line still open
+	-- that is not the run in progress counts from when you went in.
+	local run = Dungeon.run
+	if run then run.entry = nil end
+	for _, e in ipairs(saved().entries) do
+		if run and not run.entry and e.entered == run.start then
+			run.entry, e.left = e, run.leftTime
+		elseif not e.left then e.left = e.entered end
+	end
 	ME:On("PLAYER_ENTERING_WORLD", function() ME.After(1, check) end)
 	ME:On("ZONE_CHANGED_NEW_AREA", function() ME.After(1, check) end)
 	ME.NewTicker(15, function()
@@ -772,7 +782,7 @@ function Dungeon:OnLogin()
 	ME:On("ENCOUNTER_LOOT_RECEIVED", function(_, _, link, qty, who)
 		link, who = ME.Plain(link), ME.Plain(who)
 		if not Dungeon.run or not link or not who then return end
-		if keyOf(who) == keyOf(ME.Plain((UnitName("player"))) or "") then return end
+		if ME.FromMe(who) then return end
 		pickup(who, link, ME.Plain(qty) or 1)
 	end)
 	ME:On("LOOT_HISTORY_UPDATE_DROP", onDrop)

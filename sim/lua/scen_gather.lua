@@ -459,7 +459,8 @@ add({ key = "gatherregrow", name = "Herb routes learn how fast herbs grow back",
 			e.wait(0.2)
 		end
 		local secs, learned, n = L:Regrow(map)
-		e.expect(learned and n == 3 and math.abs(secs - 780) < 2, ("Regrowth learned for the zone: %d s from %d regrowths"):format(secs, n or 0))
+		-- You see a spot again only when you come by, so the quickest says how fast herbs grow.
+		e.expect(learned and n == 3 and math.abs(secs - 720) < 2, ("Regrowth learned for the zone: %d s from %d regrowths"):format(secs, n or 0))
 		e.expect(R.RegrowSecs(map) == secs, "Herb routes use it for their numbers")
 		local k = L.Key(list[5].x, list[5].y)
 		ME.root.picked[map][k] = time() - 400
@@ -635,7 +636,7 @@ add({ key = "gatherlayer", name = "Herb spots are kept per layer", group = "Gath
 
 ---------------------------------------------------------------------------
 add({ key = "gatherhours", name = "Best time of day to farm, from your runs", group = "Gathering",
-	desc = "Each few seconds on a route are filed by the hour of the day: picks a loop per hour, the best two hours, this hour against your usual. A route started at a slow or a good hour says so; Stats (Gathering) and Route stats show a bar per hour; /mage hours lists them.",
+	desc = "Each few seconds on a route are filed by the hour of the day: picks per 10 stops each hour (the same for a small loop and a big one), the best two hours, this hour against your usual. A route started at a slow or a good hour says so; Stats (Gathering) and Route stats show a bar per hour; /mage hours lists them.",
 	zone = { "Hillsbrad Foothills", "Darrow Hill" },
 	player = { level = 40, herbalism = 230 },
 	setup = function(e)
@@ -655,7 +656,7 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 		e.expect(FH:Zone(map, "herb") == nil, "Nothing kept before any run")
 		FH:Report()
 		e.expect(e.chatHas("Best time to farm: nothing yet"), "/mage hours says there is nothing yet")
-		-- Half an hour of runs at most hours: 6 picks a loop; 7-9 pm 9; 8 am 4.
+		-- Half an hour of runs at most hours, on a loop of 20 stops: 6 picks a loop; 7-9 pm 9; 8 am 4.
 		local function farm(h, wday, mins, loops, perLoop)
 			clock.hour, clock.wday = h, wday
 			FH.Add("herb", map, { sec = mins * 60, st = loops * 20, f = loops * perLoop, q = loops * perLoop * 2, g = loops * perLoop * 900, l = loops })
@@ -666,11 +667,14 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 			farm(h, 7, 10, 1, r)
 		end
 		farm(2, 3, 5, 0.5, 2) -- a few minutes after midnight: too little to count
+		-- At 3 pm on a loop of 60 stops: three times the picks a loop, the same luck a stop.
+		clock.hour, clock.wday = 15, 3
+		FH.Add("herb", map, { sec = 3600, st = 240, f = 72, q = 144, g = 64800, l = 4 })
 		local z = FH:Zone(map, "herb")
-		e.expect(z.best and z.best.from == 19 and z.best.to == 21 and math.abs(z.best.rate - 9) < 0.01, ("The best two hours: 7-9 pm (%s, %.1f a loop)"):format(z.best and FH.Span(z.best.from, z.best.to) or "-", z.best and z.best.rate or 0))
+		e.expect(z.best and z.best.from == 19 and z.best.to == 21 and math.abs(z.best.rate - 4.5) < 0.01, ("The best two hours: 7-9 pm (%s, %.1f picks per 10 stops), not the hour with the biggest loop"):format(z.best and FH.Span(z.best.from, z.best.to) or "-", z.best and z.best.rate or 0))
 		e.expect(z.worst and z.worst.from == 8, "The slowest hour: 8 am")
 		e.expect(z.reliable == 18 and not FH.Reliable(z.hours[2]), ("Hours farmed 15 minutes count (%d); 5 minutes at 2 am does not"):format(z.reliable))
-		e.expect(z.avg > 6 and z.avg < 6.5, ("The usual rate: %.2f a loop"):format(z.avg))
+		e.expect(z.avg > 3 and z.avg < 3.25, ("The usual rate: %.2f picks per 10 stops"):format(z.avg))
 		e.expect(FH.Span(19, 21) == "7-9 pm" and FH.Span(23, 1) == "11 pm-1 am" and FH.Span(11, 13) == "11 am-1 pm" and FH.HourName(0) == "12 am", "Hours read as on a clock")
 		-- Old numbers fade.
 		clock.hour, clock.wday = 4, 1
@@ -715,7 +719,7 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 		for _, t in ipairs(rawget(_G, "MageEverythingRouteStats").texts or {}) do
 			if t:IsShown() and (t:GetText() or ""):find("BY HOUR OF DAY") then found = true end
 		end
-		e.expect(found, "Route stats show picks a loop by hour of day")
+		e.expect(found, "Route stats show picks per 10 stops by hour of day")
 		e.key("ESCAPE")
 		e.wait(0.2)
 		e.expect(ME.RouteStats:Shown(), "Escape leaves Route stats open (a live panel)")
@@ -723,7 +727,7 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 		ME.RouteStats:Hide()
 		-- /mage hours
 		SlashCmdList.MAGEEVERYTHING("hours")
-		e.expect(e.chatHas("Best: 7%-9 pm, 9.0 a loop") and e.chatHas("By day: Tue"), "/mage hours: the hours, best first, and the days of the week")
+		e.expect(e.chatHas("Best: 7%-9 pm, 4.5 picks per 10 stops") and e.chatHas("By day: Tue"), "/mage hours: the hours, best first, and the days of the week")
 		-- Stats, Gathering: a bar per hour.
 		ME.Stats:Show("gathering")
 		e.wait(0.5)
@@ -1038,9 +1042,9 @@ add({ key = "gatherstats", name = "Route stats: loops, pick list and stats for n
 		e.expect(l1 and l1.picks == picks and l1.qty == 2 * picks and l1.gold > 0, ("The loop kept its picks, herbs and gold (%d picks)"):format(l1 and l1.picks or -1))
 		e.expect(l1 and l1.dur > 0 and l1.passed >= 1, ("...its time (%.0f s) and stops passed (%d)"):format(l1 and l1.dur or 0, l1 and l1.passed or 0))
 		e.expect((f.walked or 0) > 100, ("Yards walked are counted (%d)"):format(f.walked or 0))
-		e.expect(e.chatHas("Loop 1 done in"), "Chat says the loop is done, with its time")
 		local p1 = picks
 		lap(false)
+		e.expect(e.chatHas("Loop 1 done in %d+:%d%d: " .. 2 * p1 .. " herbs from " .. p1 .. " picks"), "Chat says the loop is done, with its time and every pick of it")
 		f = R.FollowState()
 		e.expect(#f.laps == 2 and f.laps[2].picks == 0 and f.lap.picks == 0, "A second loop with no picks is its own loop")
 		e.expect(f.herbs[3821] == 2 * p1, "The run keeps the herbs by kind")

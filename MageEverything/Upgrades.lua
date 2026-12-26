@@ -127,6 +127,21 @@ end
 ME:Listen("SPEC_CHANGED", Up.Forget)
 ME:Listen("PROVIDERS_CHANGED", Up.Forget)
 
+-- Pawn gives no answer for trinkets, nor for a staff while you hold a
+-- one-hander (or the other way round), and its mage weights count a wand's
+-- damage as nothing. A "no" from it means nothing there.
+local function holdsTwoHander()
+	local link = G("GetInventoryItemLink") and GetInventoryItemLink("player", 16)
+	local i = link and Value:Info(link)
+	return i ~= nil and i.equipLoc == "INVTYPE_2HWEAPON"
+end
+local function pawnCannotSay(loc)
+	if loc == "INVTYPE_TRINKET" or loc == "INVTYPE_RANGEDRIGHT" or loc == "INVTYPE_RANGED" then return true end
+	if loc == "INVTYPE_2HWEAPON" then return not holdsTwoHander() end
+	if loc == "INVTYPE_WEAPON" or loc == "INVTYPE_WEAPONMAINHAND" or loc == "INVTYPE_HOLDABLE" then return holdsTwoHander() end
+	return false
+end
+
 local compareNow
 function Up:Compare(link)
 	if type(link) ~= "string" then return (compareNow(self, link)) end
@@ -158,9 +173,12 @@ compareNow = function(self, link)
 		if worst == nil or s < worst then worst, replaces = s, l end
 	end
 	-- A two-hander replaces main hand and off-hand together; a one-hander
-	-- is compared with the main hand alone.
+	-- is compared with the main hand alone. An off-hand piece cannot be worn
+	-- beside a staff: the staff would have to go.
 	if info.equipLoc == "INVTYPE_2HWEAPON" then
 		worst = worst + (equippedScore(17))
+	elseif info.equipLoc == "INVTYPE_HOLDABLE" and holdsTwoHander() then
+		worst, replaces = equippedScore(16)
 	end
 	if replaces and replaces == link then return nil, true end
 	local gain = score - worst
@@ -172,7 +190,7 @@ compareNow = function(self, link)
 	if db().pawn ~= false and ME.Providers then
 		local pct, scale, existing = ME.Providers:Pawn(link)
 		if pct == false then
-			c.pawn = false
+			if not pawnCannotSay(info.equipLoc) then c.pawn = false end
 		elseif type(pct) == "number" then
 			c.pawn, c.pawnScale = pct, scale
 			c.percent = pct

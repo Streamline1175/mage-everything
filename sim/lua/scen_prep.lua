@@ -176,7 +176,13 @@ add({ key = "prepwater", name = "Water and food: low stock, dungeons, old ranks"
 		W.fire("GROUP_ROSTER_UPDATE")
 		e.wait(1)
 		e.expect(not hasPrefix(reminders(), "Water"), "In a group, nobody asking: still quiet")
-		W.chatEvent("CHAT_MSG_PARTY", "could I get some water please?", "Holyfriend")
+		-- Your own line is no request, not even under your whole name.
+		P.surname = "Incendio"
+		W.chatEvent("CHAT_MSG_PARTY", "anyone need water?", P.name .. " Incendio", P.guid)
+		e.wait(1)
+		e.expect(not hasPrefix(reminders(), "Water"), "You offering water is not someone asking for it")
+		P.surname = nil
+		W.chatEvent("CHAT_MSG_PARTY", "could I get some water please?", "Holyfriend", pr.guid)
 		e.wait(1)
 		local b = reminders()["Water (14)"]
 		e.expect(b ~= nil, "Party asks for water: reminder asks for more (14 of 20)")

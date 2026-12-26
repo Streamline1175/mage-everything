@@ -5,7 +5,8 @@
 -- can still show them: the addon asks for an aura by spell ID and the game
 -- draws its icon, stack count and timer, without the addon reading any
 -- hidden value. This small strip does that, next to the HUD:
---   your buffs:   Fingers of Frost, Heating Up, Missile Barrage, Clearcasting
+--   your buffs:   Fingers of Frost, Heating Up, Missile Barrage, Clearcasting,
+--                 Arcane Blast (stacks and time left)
 --   your target:  Winter's Chill (with its stack count)
 -- Each icon only appears while the aura is up. Off with the option.
 local _, ME = ...
@@ -23,6 +24,8 @@ local PLAYER = {
 	{ "heat", { 400625, 460878 }, "HeatingUp" },
 	{ "mb", { 400589, 1326083, 467409 }, "MissileBarrage" },
 	{ "cc", { 12536 }, "Clearcasting" },
+	-- 1337226 is the buff you see; 400573 holds its effect.
+	{ "ab", { 1337226, 400573 }, "ArcaneBlast" },
 }
 local TARGET = {
 	{ "wc", { 12579 } },     -- Winter's Chill
@@ -102,7 +105,7 @@ function Procs:Describe()
 	for _, e in ipairs(PLAYER) do
 		if type(seen[e[3]]) == "number" then parts[#parts + 1] = ("%s=%d"):format(e[3], seen[e[3]]) end
 	end
-	return "on (Fingers of Frost, Heating Up, Missile Barrage, Clearcasting, Winter's Chill); buff IDs seen: "
+	return "on (Fingers of Frost, Heating Up, Missile Barrage, Clearcasting, Arcane Blast, Winter's Chill); buff IDs seen: "
 		.. (#parts > 0 and table.concat(parts, ", ") or "none yet (get a proc out of combat)")
 end
 

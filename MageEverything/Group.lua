@@ -206,14 +206,14 @@ function Group.Request(text)
 	return nil
 end
 
-local function onChat(text, sender)
+local function onChat(text, sender, _, _, _, _, _, _, _, _, _, guid)
 	local d = db()
 	if not d.enabled or not d.requests then return end
 	local what, key = Group.Request(text)
 	if not what then return end
+	if ME.FromMe(sender, guid) then return end
 	sender = ME.Plain(sender) or "Someone"
 	local short = sender:match("^[^-]+") or sender
-	if short == ME.Plain((UnitName("player"))) then return end
 	local now = GetTime()
 	if asked[short .. what] and now - asked[short .. what] < 60 then return end
 	asked[short .. what] = now

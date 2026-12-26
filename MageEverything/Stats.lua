@@ -396,12 +396,13 @@ pages.gathering = function()
 	return tiles
 end
 
--- Picks a loop by hour of the day (FarmHours.lua), for the zone you farm.
+-- Picks per 10 stops by hour of the day (FarmHours.lua), for the zone you farm.
 function Stats.HoursChart(x, y, w, h)
 	local FH = ME.FarmHours
-	local map, kind = FH and FH:Pick()
+	local map, kind
+	if FH then map, kind = FH:Pick() end
 	local z = map and FH:Zone(map, kind)
-	local per = FH and FH.Per(kind) or "picks"
+	local per = (FH and FH.PER or "picks per 10 stops"):gsub("^%l", string.upper)
 	local data = {}
 	for hr = 0, 23 do
 		local s = z and z.hours[hr]
@@ -411,14 +412,14 @@ function Stats.HoursChart(x, y, w, h)
 		local c = inBest and GOOD or BLUE
 		data[#data + 1] = { label = FH and FH.HourShort(hr) or tostring(hr), value = r or 0, r = c[1], g = c[2], b = c[3], a = ok and 0.9 or 0.3,
 			tip = s and r and { FH.HourName(hr) .. (inBest and " (your best)" or ""),
-				{ per:gsub("^%l", string.upper) .. " a loop", ("%.1f"):format(r) },
+				{ per, ("%.1f"):format(r) },
 				{ "Gold an hour", money(math.floor((s.g or 0) / math.max(60, s.sec or 0) * 3600)) },
 				{ "Picks an hour", ("%.0f"):format((s.f or 0) / math.max(60, s.sec or 0) * 3600) },
 				{ "Farmed", ("%d min, %.1f loops"):format((s.sec or 0) / 60 + 0.5, s.l or 0) },
 				not ok and { "Note", "little farmed at this hour yet" } or nil } or nil }
 	end
-	local title = z and ("%s a loop by hour of day: %s%s"):format(per:gsub("^%l", string.upper), FH.ZoneName(map),
-		z.best and (", best " .. FH.Span(z.best.from, z.best.to)) or "") or "Picks a loop by hour of day"
+	local title = z and ("%s by hour of day: %s%s"):format(per, FH.ZoneName(map),
+		z.best and (", best " .. FH.Span(z.best.from, z.best.to)) or "") or (per .. " by hour of day")
 	if not z then
 		canvas:Text(x, y - 16, title, 11, GOLD[1], GOLD[2], GOLD[3])
 		canvas:Text(x, y + 4, "Follow a herb or ore route and each hour you farm is filed by the hour of the day (your clock).", 10, 0.7, 0.7, 0.7)

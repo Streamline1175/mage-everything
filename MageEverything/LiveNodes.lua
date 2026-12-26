@@ -36,9 +36,11 @@ local function emptyOn(map) return bucket("liveEmpty", map) end   -- key -> time
 local function seenOn(map) return bucket("liveSeen", map) end     -- key -> { up, empty }
 
 ---------------------------------------------------------------------------
--- Regrowth: learned per zone from spots picked or found empty and later
--- seen up again (the median of the last few, kept between 3 and 30
--- minutes), else the routes.respawnMinutes setting.
+-- Regrowth: learned per zone from spots you picked and later saw up again,
+-- else the routes.respawnMinutes setting. A spot is seen again only when you
+-- come by, so most of those times are really how long your loop takes; the
+-- quick ones among the last few say how fast herbs grow (kept between 3 and
+-- 30 minutes).
 ---------------------------------------------------------------------------
 local REGROW_MIN, REGROW_MAX = 180, 1800 -- seconds a learned regrowth is kept between
 local REGROW_SAMPLES = 3                 -- regrowths seen in a zone before it is trusted
@@ -48,21 +50,26 @@ local function regrowList(map)
 	local all = ME.root.regrow
 	return all and map and all[map] or nil
 end
+local REGROW_QUICK = 0.2                 -- the quickest fifth of them counts
+local worked = {}                        -- map -> what its list came to (asked for all the time)
 -- Seconds a spot takes to grow back on this map; and whether it is learned
 -- (with how many regrowths it comes from).
 function Live:Regrow(map)
 	local list = regrowList(map)
 	if type(list) ~= "table" or #list < REGROW_SAMPLES then return setting(), false, list and #list or 0 end
-	local s = {}
-	for i, v in ipairs(list) do s[i] = v end
-	table.sort(s)
-	local n = #s
-	local med = n % 2 == 1 and s[(n + 1) / 2] or (s[n / 2] + s[n / 2 + 1]) / 2
-	return math.max(REGROW_MIN, math.min(REGROW_MAX, med)), true, n
+	local w = worked[map]
+	if not (w and w.list == list and w.n == #list and w.last == list[#list]) then
+		local s = {}
+		for i, v in ipairs(list) do s[i] = v end
+		table.sort(s)
+		w = { list = list, n = #s, last = list[#list], secs = s[math.max(1, math.ceil(#s * REGROW_QUICK))] }
+		worked[map] = w
+	end
+	return math.max(REGROW_MIN, math.min(REGROW_MAX, w.secs)), true, w.n
 end
--- A spot picked or found empty at t0 is up again now: one regrowth seen.
--- Too soon (another herb beside it) or too late (it may have been up long
--- before you came by) says little, and is not kept.
+-- A spot picked `secs` ago is up again: one regrowth seen. Too soon (another
+-- herb beside it) or too late (it may have been up long before you came by)
+-- says little, and is not kept.
 function Live:LearnRegrow(map, secs)
 	if not map or type(secs) ~= "number" or secs < 90 or secs > 2700 then return end
 	ME.root.regrow = ME.root.regrow or {}
@@ -70,6 +77,7 @@ function Live:LearnRegrow(map, secs)
 	ME.root.regrow[map] = list
 	list[#list + 1] = math.floor(secs + 0.5)
 	while #list > REGROW_KEEP do table.remove(list, 1) end
+	worked[map] = nil
 end
 local herePlace
 local function respawn() return (Live:Regrow(herePlace)) end
@@ -106,17 +114,21 @@ local cache = { map = nil, at = 0, list = {} }
 local function spots(map)
 	local now = GetTime()
 	if cache.map ~= map or now - cache.at > 5 then
-		local list = {}
-		for _, n in ipairs(ME.HerbMap:NodesOn(map)) do
-			local best, bc = n.id, 0
-			for id, c in pairs(n.ids or {}) do if c > bc then best, bc = id, c end end
-			list[#list + 1] = { x = n.x, y = n.y, id = best, ids = n.ids, key = key(n.x, n.y) }
+		cache.at = now
+		local nodes, stamp = ME.HerbMap:NodesOn(map)
+		-- Worked out again only when the zone's spots changed.
+		if cache.map ~= map or cache.stamp ~= stamp then
+			local list = {}
+			for _, n in ipairs(nodes) do
+				local best, bc = n.id, 0
+				for id, c in pairs(n.ids or {}) do if c > bc then best, bc = id, c end end
+				list[#list + 1] = { x = n.x, y = n.y, id = best, ids = n.ids, key = key(n.x, n.y) }
+			end
+			cache.map, cache.stamp, cache.list = map, stamp, list
 		end
-		cache.map, cache.at, cache.list = map, now, list
 	end
 	return cache.list
 end
-function Live:Forget() cache.at = 0 end
 
 local function nearest(map, x, y, maxYd, id)
 	local w, h = ME.HerbMap.MapSize(map)
@@ -219,13 +231,14 @@ local function seeHerb(id, name)
 		-- Only known spots keep a tally (that is what routes weigh).
 		if spot then
 			count(map, k, "up")
-			-- Picked or found empty before, up again now: a regrowth seen.
-			local was = math.max(emptyOn(map)[k] or 0, (ME.root.picked and ME.root.picked[map] and ME.root.picked[map][k]) or 0)
+			-- Picked before, up again now: a regrowth seen. (Found empty says
+			-- only that someone took it, not when.)
+			local was = ME.root.picked and ME.root.picked[map] and ME.root.picked[map][k]
 			-- (Not while a layer change is under way: a herb up on the new
 			-- layer says nothing about how fast the old one's grew back.)
-			if was > 0 and not (ME.Layer and ME.Layer:Switching()) then
+			if was and not (ME.Layer and ME.Layer:Switching()) then
 				Live:LearnRegrow(map, time() - was)
-				if ME.root.picked and ME.root.picked[map] then ME.root.picked[map][k] = nil end
+				ME.root.picked[map][k] = nil
 			end
 		end
 		stats.herbs = stats.herbs + 1
@@ -341,7 +354,8 @@ local function tick()
 			if d < 4 or off <= arc then
 				near[s.key] = true
 				local recent = upOn(map)[s.key]
-				if not (recent and time() - recent.t < 20) and Live:EmptyLeft(map, s.key) <= 0 then
+				-- (Nothing there because you just picked it is not news.)
+				if not (recent and time() - recent.t < 20) and (ME.Overlay.RegrowLeft(map, s.key)) <= 0 then
 					watch[s.key] = (watch[s.key] or 0) + dt
 					if watch[s.key] >= 0.6 then
 						watch[s.key] = nil

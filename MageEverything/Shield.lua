@@ -88,6 +88,7 @@ local adopt
 local function render()
 	if not root then return end
 	if adopt then adopt() end
+	if root.off then root:Hide() return end -- switched off: a cast does not bring it back
 	local list, max = active()
 	local demo = ME.demo or not ME.db.locked
 	if #list == 0 and not demo then
