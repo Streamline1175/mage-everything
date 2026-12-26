@@ -785,7 +785,14 @@ function IsControlKeyDown() return SIMHOST_KEYS.ctrl end
 function IsAltKeyDown() return SIMHOST_KEYS.alt end
 function IsModifierKeyDown() return SIMHOST_KEYS.shift or SIMHOST_KEYS.ctrl or SIMHOST_KEYS.alt end
 SIMHOST_KEYS = { shift = false, ctrl = false, alt = false }
-function GetModifiedClick(what) return what == "DRESSUP" and "CTRL" or "SHIFT" end
+-- Defaults as in the game's Bindings file.
+SIM_MODCLICK = { DRESSUP = "CTRL", SELFCAST = "ALT", FOCUSCAST = "NONE", MOUSEOVERCAST = "NONE" }
+function GetModifiedClick(what) return SIM_MODCLICK[what] or "SHIFT" end
+function SetModifiedClick(what, key)
+	if SIMWORLD.player.combat or SIMWORLD.player.lockdown then SIMUI.Violation("protected", "SetModifiedClick in combat (blocked)") return end
+	SIM_MODCLICK[what] = key
+	SIMWORLD.bindSaved = false
+end
 function IsModifiedClick(what)
 	local m = GetModifiedClick(what)
 	return (m == "SHIFT" and SIMHOST_KEYS.shift) or (m == "CTRL" and SIMHOST_KEYS.ctrl) or (m == "ALT" and SIMHOST_KEYS.alt) or false
@@ -864,6 +871,7 @@ Settings = {
 	end,
 	RegisterVerticalLayoutCategory = function(name) local c = setmetatable({ name = name, id = #categories + 1 }, catMT); categories[#categories + 1] = c return c end,
 	RegisterAddOnCategory = function() end,
+	ACTION_BAR_CATEGORY_ID = "ActionBars",
 	OpenToCategory = function(id)
 		for _, c in ipairs(categories) do
 			if c.frame then c.frame:SetShown(c.id == id or c == id) end

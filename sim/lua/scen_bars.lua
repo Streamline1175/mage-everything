@@ -47,7 +47,7 @@ local function respec(a, f, fr)
 end
 
 add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group = "Combat",
-	desc = "After a respec the Bar swap window shows the action bars laid out for the new build: 1-12, then Ctrl, then Shift. Apply sets them, Undo puts them back, and coming back to Frost offers the old bars.",
+	desc = "After a respec the Bar swap window shows the action bars laid out for the new build: every fight on the main bar, big cooldowns on Bar 2, the rest after that. Apply sets them, Undo puts them back, and coming back to Frost offers the old bars.",
 	player = { level = 60, talents = { 10, 0, 41 } },
 	setup = function(e)
 		bars(e)
@@ -66,7 +66,7 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		e.expect(not BS:IsShown() and BS.Record().spec == "FROST", "Login: no window, and the build is noted")
 		e.expect(BS.Record().layouts.FROST ~= nil, "Complete Frost bars are remembered")
 		local frostBars = copy()
-		-- The order the keys are filled in.
+		-- Which key of a bar is the easiest.
 		local E = BS.Ease
 		e.expect(E("1") < E("=") and E("=") < E("CTRL-1") and E("CTRL--") < E("CTRL-=") and E("CTRL-=") < E("SHIFT-1") and E("SHIFT-=") < E("Q") and E("NUMPAD3") < E("4"), "Keys: 1-12, Ctrl + 1-12, Shift + 1-12, then the rest")
 
@@ -82,10 +82,13 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		e.say(row(1)) e.say(row(61)) e.say(row(49))
 		e.expect(at(1) == "Arcane Blast" and at(2) == "Arcane Missiles" and at(3) == "Fire Blast" and at(4) == "Arcane Wrath", "1-4: " .. row(1))
 		e.expect(at(5) == "Frost Nova" and at(7) == "Counterspell" and at(8) == "Polymorph" and at(9) == "Blink", "5-9 keep the job they had in Frost")
-		e.expect(at(10) == "Fireball" and W.actions[10].id == 133 and at(11) == "Pyroblast" and at(12) == "Presence of Mind", "10-12: the rank 1 Fireball, Pyroblast for Heating Up, Presence of Mind")
-		e.expect(at(61) == "Arcane Power" and at(62) == "Arcane Explosion", "Then Ctrl + 1 and 2: " .. at(61) .. ", " .. at(62))
+		e.expect(at(10) == "Fireball" and W.actions[10].id == 133 and at(11) == "Pyroblast" and at(12) == "Arcane Explosion", "10-12: the rank 1 Fireball, Pyroblast for Heating Up, Arcane Explosion")
+		e.expect(at(61) == "Arcane Power" and at(62) == "Presence of Mind", "Bar 2 starts with the big cooldowns: " .. at(61) .. ", " .. at(62))
 		e.expect(#ME().LowRank:Scan() == 0, "The rank check leaves the rank 1 Fireball alone")
-		e.expect(W.actions[64].kind == "item" and W.actions[72].kind == "macro" and at(25) == "Fireball", "The item, the macro and the hidden bar are untouched")
+		local kinds = {}
+		for s, a in pairs(W.actions) do if a.kind ~= "spell" and a.macro == nil then kinds[#kinds + 1] = a.kind .. a.id .. (s >= 49 and s <= 60 and "" or " on " .. s) end end
+		table.sort(kinds)
+		e.expect(table.concat(kinds, ", ") == "item5350, macro3" and at(25) == "Fireball", "The item and the macro are on Bar 3 now, as they were; the hidden bar is untouched (" .. table.concat(kinds, ", ") .. ")")
 		local bad, count = nil, {}
 		for s, a in pairs(W.actions) do if a.kind == "spell" and s ~= 25 then
 			if not W.knows(a.id) then bad = at(s) end
@@ -118,12 +121,12 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		e.expect(ok, "Undo puts the old buttons back")
 		e.expect(BS.Record().layouts.ARCANE == nil, "...and the layout is not remembered")
 
-		-- Keep my keys: known spells do not move.
+		-- Keep my spots: known spells do not move.
 		put(4, "Remove Lesser Curse")
 		local swap = BS:Plan("swap")
 		local moved
 		for _, s in ipairs(swap.changes) do if s.spell and not s.lost and s.kind == "spell" then moved = s.name end end
-		e.expect(not moved, "Keep my keys: nothing you still use moves" .. (moved and (": " .. moved) or ""))
+		e.expect(not moved, "Keep my spots: nothing you still use moves" .. (moved and (": " .. moved) or ""))
 		local has = {}
 		for _, s in ipairs(swap.slots) do if s.to then has[s.to] = s.slot end end
 		e.expect(has.ArcaneBlast and has.ArcaneBlast <= 12 and has.ArcanePower and has.PresenceOfMind, "...and the missing Arcane spells fill the gaps")
@@ -208,7 +211,7 @@ add({ key = "uibarswap", name = "Bar swap window", group = "Windows",
 	end })
 
 add({ key = "barkeep", name = "Bar swap: macros, second buttons, saved bars, Undo", group = "Combat",
-	desc = "The easy button opens on the best layout, also when your own bars hold every spell. A focus macro does not cost a spell its own button. Keep my keys moves nothing, saved bars come back button for button, and Undo survives a second Apply and a reload.",
+	desc = "The easy button opens on the best layout, also when your own bars hold every spell. A focus macro does not cost a spell its own button. Keep my spots moves nothing, saved bars come back button for button, and Undo survives a second Apply and a reload.",
 	player = { level = 60, talents = { 35, 16, 0 } },
 	setup = function(e)
 		bars(e)
@@ -243,10 +246,10 @@ add({ key = "barkeep", name = "Bar swap: macros, second buttons, saved bars, Und
 			for _, k in pairs(t) do if k == "Polymorph" then poly = poly + 1 elseif k == "Counterspell" then counter = counter + 1 end end
 			e.expect(poly == 1 and counter == 1, "Focus macros on the bars: Polymorph and Counterspell keep a button (" .. mode .. ")")
 		end
-		-- Keep my keys: every spell stays, the second Blink too.
+		-- Keep my spots: every spell stays, the second Blink too.
 		local p, moved = BS:Plan("swap"), nil
 		for _, s in ipairs(p.changes) do if s.id then moved = s.name end end
-		e.expect(not moved and #p.dropped == 0, "Keep my keys: only empty buttons change" .. (moved and " (" .. moved .. ")" or ""))
+		e.expect(not moved and #p.dropped == 0 and #p.moved == 0, "Keep my spots: only empty buttons change" .. (moved and " (" .. moved .. ")" or ""))
 
 		-- Apply twice, with a change of your own in between; then Undo.
 		local before = copy()
@@ -257,19 +260,25 @@ add({ key = "barkeep", name = "Bar swap: macros, second buttons, saved bars, Und
 		W.actions[12] = { kind = "item", id = 5350 } -- you put water there
 		W.fire("ACTIONBAR_SLOT_CHANGED", 0)
 		e.expect(BS:Apply(BS:Plan("best")) > 0, "Applied again")
+		local water
+		for s, a in pairs(W.actions) do if a.kind == "item" and a.id == 5350 then water = s end end
+		e.expect(water and water >= 49 and water <= 60 and at(12) ~= "item", "Your water has moved to Bar 3 (" .. tostring(water) .. ")")
+		W.actions[2] = { kind = "item", id = 6948 } -- and the hearthstone here, on a button Apply has set
+		W.fire("ACTIONBAR_SLOT_CHANGED", 2)
 		ns.lastUndo = nil -- as after a /reload
 		e.expect(BS:CanUndo(), "Undo is still there after a reload")
 		BS:Undo()
 		local wrong
 		for s, v in pairs(before) do
 			local a = W.actions[s]
-			if s ~= 12 and (not a or a.kind .. a.id ~= v) then wrong = s end
+			if s ~= 12 and s ~= 2 and (not a or a.kind .. a.id ~= v) then wrong = s end
 		end
 		for s in pairs(W.actions) do if not before[s] and s ~= 12 then wrong = s end end
 		e.expect(not wrong, "Undo: back to the bars from before the first Apply" .. (wrong and (" (slot " .. wrong .. ")") or ""))
-		e.expect(W.actions[12] and W.actions[12].kind == "item" and e.chatHas("you have changed since"), "...but not over the item you put there")
-		W.actions[12] = nil
-		put(12, "Pyroblast")
+		e.expect(W.actions[12] and W.actions[12].kind == "item" and W.actions[12].id == 5350, "...with the water back where you put it")
+		e.expect(W.actions[2] and W.actions[2].id == 6948 and e.chatHas("1 button you have changed since"), "...and not over the hearthstone you put there afterwards")
+		W.actions[12], W.actions[2] = nil, nil
+		put(12, "Pyroblast") put(2, "Fire Blast")
 		W.fire("ACTIONBAR_SLOT_CHANGED", 0)
 
 		-- Leave a spell out for good.

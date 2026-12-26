@@ -465,16 +465,52 @@ local BINDINGS = { ACTIONBUTTON1 = "1", ACTIONBUTTON2 = "2", ACTIONBUTTON3 = "3"
 	ACTIONBUTTON7 = "7", ACTIONBUTTON8 = "8", ACTIONBUTTON9 = "9", ACTIONBUTTON10 = "0", ACTIONBUTTON11 = "-", ACTIONBUTTON12 = "=",
 	MULTIACTIONBAR1BUTTON1 = "SHIFT-1", MULTIACTIONBAR1BUTTON2 = "SHIFT-2", MULTIACTIONBAR1BUTTON3 = "SHIFT-3", INTERACTTARGET = "F",
 	TARGETNEARESTENEMY = "TAB" }
+-- A command has one key (a string) or several in order (a list): the first
+-- is the one its button shows. A key belongs to one command only.
 W.bindings = BINDINGS
-A.GetBindingKey = function(cmd) local k = BINDINGS[cmd] return k end
-A.GetBindingAction = function(key) for c, k in pairs(BINDINGS) do if k == key then return c end end return "" end
+W.bindSaved = true -- false: changed since the last SaveBindings
+local function keysOf(cmd) local v = BINDINGS[cmd] if rawtype(v) == "table" then return v end return { v } end
+A.GetBindingKey = function(cmd) return unpack(keysOf(reveal(cmd))) end
+A.GetBindingAction = function(key)
+	for c in pairs(BINDINGS) do for _, k in ipairs(keysOf(c)) do if k == key then return c end end end
+	return ""
+end
 A.GetBindingText = function(k) return k end
 A.SetBinding = function(key, cmd)
-	if P.combat then UI.Violation("protected", "SetBinding in combat (blocked)") return false end
-	BINDINGS[cmd] = key; W.fire("UPDATE_BINDINGS") return true
+	if P.combat or P.lockdown then
+		UI.Violation("protected", "SetBinding in combat (blocked)")
+		W.fire("ADDON_ACTION_BLOCKED", "MageEverything", "SetBinding()")
+		return false
+	end
+	if W.refuseKeys and W.refuseKeys[key] and cmd then return false end
+	for c in pairs(BINDINGS) do
+		local left = {}
+		for _, k in ipairs(keysOf(c)) do if k ~= key then left[#left + 1] = k end end
+		if #left < #keysOf(c) then BINDINGS[c] = #left > 1 and left or left[1] end
+	end
+	if cmd then
+		local l = {}
+		for _, k in ipairs(keysOf(cmd)) do l[#l + 1] = k end
+		l[#l + 1] = key
+		BINDINGS[cmd] = #l > 1 and l or l[1]
+	end
+	W.bindSaved = false
+	W.fire("UPDATE_BINDINGS")
+	return true
+end
+-- Readable names, as the game's own GetBindingName gives them.
+local BAR_NAMES = { MULTIACTIONBAR1BUTTON = "Action Bar 2 Button ", MULTIACTIONBAR2BUTTON = "Action Bar 3 Button ", MULTIACTIONBAR3BUTTON = "Action Bar 4 Button ",
+	MULTIACTIONBAR4BUTTON = "Action Bar 5 Button ", ACTIONBUTTON = "Action Button ", ACTIONPAGE = "Action Page ", BONUSACTIONBUTTON = "Pet Action Button " }
+A.GetBindingName = function(cmd)
+	local stem, n = tostring(cmd):match("^(.-)(%d+)$")
+	if stem and BAR_NAMES[stem] then return BAR_NAMES[stem] .. n end
+	return ({ MASTERVOLUMEUP = "Master Volume Up", MASTERVOLUMEDOWN = "Master Volume Down" })[cmd] or cmd
 end
 A.SetBindingClick = function(key, button) BINDINGS["CLICK " .. tostring(button) .. ":LeftButton"] = key; W.fire("UPDATE_BINDINGS") return true end
-A.SaveBindings = function() end
+A.SaveBindings = function(set)
+	if set ~= 1 and set ~= 2 then error("Usage: SaveBindings(1 or 2)") end
+	W.bindSaved, W.savedSet = true, set
+end
 -- Override bindings: key -> button name, per owner; they win over BINDINGS.
 W.overrides = {}
 A.SetOverrideBindingClick = function(owner, prio, key, button, mouse)
@@ -487,8 +523,9 @@ A.ClearOverrideBindings = function(owner)
 	for k, o in pairs(W.overrides) do if o.owner == owner then W.overrides[k] = nil end end
 	W.fire("UPDATE_BINDINGS")
 end
-A.GetActionBarPage = function() return 1 end
-A.GetCurrentBindingSet = function() return 1 end
+A.GetActionBarPage = function() return W.page or 1 end
+A["C_ActionBar.GetActionBarPage"] = A.GetActionBarPage
+A.GetCurrentBindingSet = function() return W.bindSet or 1 end
 
 -- Macros: up to 120 of the account (1-120), then 30 of the character
 -- (121-150), each list in order of name. A button keeps hold of its macro
@@ -1160,7 +1197,7 @@ A.IsPlayerMoving = function() return P.moving and true or false end
 W.cvars = { nameplateShowEnemies = "1", nameplateShowFriends = "0", nameplateStackingTypes = "", autoLootDefault = "1", SoftTargetInteract = "1",
 	SoftTargetIconGameObject = "0", SoftTargetInteractRange = "10", SoftTargetEnemy = "1", scriptErrors = "1", nameplateMaxDistance = "41",
 	nameplateShowAll = "1", ActionButtonUseKeyDown = "1", UnitNameEnemyGuardianName = "1", alwaysCompareItems = "0", showTargetOfTarget = "1", lootUnderMouse = "0",
-	SoftTargetIconInteract = "0", SoftTargetLowPriorityIcons = "0", SoftTargetInteractArc = "0" }
+	SoftTargetIconInteract = "0", SoftTargetLowPriorityIcons = "0", SoftTargetInteractArc = "0", autoSelfCast = "1" }
 -- CVar names are not case-sensitive in the game.
 local function cvarKey(n)
 	n = tostring(n)

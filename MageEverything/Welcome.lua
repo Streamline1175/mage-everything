@@ -10,6 +10,15 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.45.0"] = {
+		"New: Bar swap sets your keys as well. Type /mage bars keys (or press 'Set my keys' in the window), look, press Apply: Shift + 1 to 12 for Bar 2, Ctrl + 1 to 12 for Bar 3, Alt + 1 to 12 for Bar 4. Click the green name in front of a bar for another order. Undo gives every old key back.",
+		"'Best layout' has a new order. Main bar: what you press in fight after fight. Bar 2: your big cooldowns first (Arcane Power, then Presence of Mind), then the rest you need in a fight. Bars 3 and 4: optional spells (armor, buffs, conjures, wards), and from Bar 4 on what is not a mage spell: items, macros, mounts, professions.",
+		"So your own macros and items can move now. They move as they are, are never edited or lost, and stay where they are when no other button is free. Click a button in the window to pin it to its place.",
+		"Before you press Apply the window names what the keys did until now (in a new game Shift + 1 to 6 turn the page of the main bar and Ctrl + 1 to 10 are pet buttons). Alt is also the game's self-cast key: that is switched off when a bar gets Alt, or a spell there would go on you and not on your target.",
+		"Is Bar 4 switched off? The window says so and opens the game's page for it. Once you close that page, the window is back with the new bar.",
+		"'Keep my keys' is now called 'Keep my spots': it moves nothing you still use. Saved bars bring back your own macros and items too. The racial cooldowns of Trolls and Orcs (Berserking, Blood Fury) get a place on Bar 2.",
+		"Undo in Bar swap goes back to just before your last Apply (several within ten minutes count as one), no longer to before the very first one.",
+	},
 	["1.44.0"] = {
 		"Do this once: open /mage bars and press Apply. It puts two new keys on your bars that the suggestions use: one for all your mana gems, and a rank 1 Fireball.",
 		"Arcane, checked against the 22 December balance changes (your Arcane and Fire spells do 9 to 19 percent more; the best order stays the same). Gaps in the suggestions are closed: Arcane Wrath to open and on cooldown, Pyroblast at 3 Heating Up, Arcane Blast to 2 stacks (4 on elites and under Arcane Power), then a cheaper spell while the stacks last.",
@@ -1035,7 +1044,7 @@ local function buildPages()
 		"  /mage picklog           the pick log (/mage export picks, spots or legs: as CSV)",
 		"  /mage tsm               how old the TSM prices are (/mage prices: price tables)",
 		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send, /mage mailherbs bags)",
-		"  /mage bars              Bar swap: lay out your action bars for your build",
+		"  /mage bars              Bar swap: lay out your action bars for your build (/mage bars keys: and set Shift, Ctrl, Alt + 1-12)",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

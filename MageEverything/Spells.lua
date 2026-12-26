@@ -72,6 +72,8 @@ local DEFS = {
 	-- Racial
 	Cannibalize     = { "Cannibalize", 20577 },
 	WillOfTheForsaken = { "Will of the Forsaken", 7744 },
+	Berserking      = { "Berserking", 20554 },
+	BloodFury       = { "Blood Fury", 20572 },
 	-- Forever additions
 	Study           = { "Study", 1302508 },
 	ComprehendScroll = { "Comprehend Scroll", 1296017 },

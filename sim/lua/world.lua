@@ -35,6 +35,13 @@ for id, s in pairs(DATA.spells) do
 	byName[s.name] = byName[s.name] or {}
 	table.insert(byName[s.name], id)
 end
+-- Racials of the other Horde mages (three minutes and two).
+for id, s in pairs({ [20554] = { name = "Berserking", icon = 135727, cd = 180000 }, [20572] = { name = "Blood Fury", icon = 135726, cd = 120000 } }) do
+	if not spells[id] then
+		s.id, s.kind = id, "racial"
+		spells[id], byName[s.name] = s, { id }
+	end
+end
 for _, ids in pairs(byName) do table.sort(ids, function(a, b) return (spells[a].rank or 0) < (spells[b].rank or 0) end) end
 function W.spell(id)
 	if rawtype(id) == "string" then
@@ -151,11 +158,12 @@ local TALENT_SPELLS = {
 	{ 11366, 11, 2 }, { 11113, 21, 2 }, { 11129, 31, 2 }, { 400625, 16, 2 }, { 401502, 1, 2 },
 	{ 12472, 11, 3 }, { 11426, 21, 3 }, { 11958, 21, 3 }, { 400669, 16, 3 }, { 1312002, 1, 3 },
 }
+local RACIALS = { [20577] = "Scourge", [7744] = "Scourge", [20554] = "Troll", [20572] = "Orc" }
 function W.knows(id)
 	local s = spells[id]
 	if not s then return false end
 	if P.known and P.known[id] ~= nil then return P.known[id] end
-	if s.kind == "racial" then return (id == 20577 or id == 7744) and P.race == "Scourge" end
+	if s.kind == "racial" then return RACIALS[id] == P.race end
 	if s.kind == "proc" or s.kind == "enemy" or s.kind == "melee" then return false end
 	for _, t in ipairs(TALENT_SPELLS) do
 		if t[1] == id then return (P.talents[t[3]] or 0) >= t[2] end

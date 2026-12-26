@@ -89,7 +89,8 @@ local function define()
 	dropdown(db.lowrank, "mode", "Old spell ranks on action bars", { "Auto (off while another rank checker is on)", "Always", "Off" },
 		"After training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
 	button("Check action bars for old ranks now", "Lists buttons on an old rank (/mage ranks).", function() ME.LowRank:Check() end)
-	button("Bar swap: lay out my bars for this build", "Shows your action bars laid out for your talents; one click applies it, one undoes it (/mage bars).", function() ME.BarSwap:Open() end)
+	button("Bar swap: lay out my bars for this build", "Shows your action bars laid out for your talents: what you press in every fight on the main bar, big cooldowns on Bar 2, optional spells, macros and items after that. One click applies it, one undoes it (/mage bars).", function() ME.BarSwap:Open() end)
+	button("Bar swap: set my keys too", "The same window with 'Set my keys' on: Shift + 1-12 for Bar 2, Ctrl + 1-12 for Bar 3, Alt + 1-12 for Bar 4, or another order you pick there (/mage bars keys).", function() ME.BarSwap:Open(nil, true) end)
 	check(db.barswap, "offer", "Offer Bar swap after a respec",
 		"Opens the Bar swap window when your main talent tree changes. It only shows the plan: your bars stay as they are until you press Apply.")
 	head("Polymorph and wand")
@@ -1848,7 +1849,7 @@ local function help()
 	print("  /mage tsm - how old the loaded TSM prices are")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
-	print("  /mage bars - Bar swap: lay out your action bars for your build (/mage bars list says what it reads)")
+	print("  /mage bars - Bar swap: lay out your action bars for your build (/mage bars keys: and set Shift, Ctrl and Alt + 1-12; /mage bars list says what it reads)")
 	print("  /mage gems - your mana gems: what you carry, what is missing, and when the next one is ready")
 	print("  /mage ranks - action buttons on an old spell rank (/mage ranks reset forgets the ones you kept)")
 	print("  /mage plates - quick nameplate editor with sample plates")
@@ -2023,6 +2024,8 @@ local function slash(msg)
 		ME.Providers:WaypointVendor({ 17020, 17031, 17032 }, "reagents")
 	elseif msg == "bars" or msg == "barswap" or msg == "bar swap" then
 		ME.BarSwap:Toggle()
+	elseif msg == "bars keys" or msg == "bar keys" then
+		ME.BarSwap:Open(nil, true)
 	elseif msg == "bars list" then
 		ME.BarSwap:List()
 	elseif msg == "gems" or msg == "gem" then
