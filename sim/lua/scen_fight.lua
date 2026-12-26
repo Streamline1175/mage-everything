@@ -651,6 +651,50 @@ add({ key = "farcane", name = "Arcane with Fire: Heating Up, stacks, cheap fille
 		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
 	end })
 
+add({ key = "farcanepom", name = "Arcane: big cooldowns wait for a big fight", group = "Fight",
+	desc = "Presence of Mind and Arcane Power are not suggested against a single normal enemy, but are as soon as a second one joins, and on an elite.",
+	zone = TARREN,
+	player = ARCANE,
+	setup = function(e)
+		P.noProcs = true
+		SC.defaultBar()
+		e.SC.a = SC.spawn("farmer", { dist = 18, angle = 0, level = 59, hp = 60000 })
+		e.SC.b = SC.spawn("farmer", { dist = 19, angle = 0.8, level = 58, hp = 60000 })
+	end,
+	script = function(e)
+		local ns, a, b = ME(), e.SC.a, e.SC.b
+		local S = ns.state
+		e.target(a)
+		W.aggro(a) a.rooted = true
+		busy("Fire Blast")
+		e.wait(0.6)
+		e.expect(S.inCombat and not S.targetElite and S.enemies == 1, "One normal enemy (" .. tostring(S.enemies) .. ")")
+		e.expect(ns.Ready("PresenceOfMind") and ns.Ready("ArcanePower"), "Both cooldowns are ready")
+		e.expect(not queueHas("PresenceOfMind") and not queueHas("ArcanePower"), "...and neither is suggested: " .. list())
+		e.expect(key(1) == "ArcaneWrath", "Arcane Wrath comes first, cast as usual: " .. list())
+		-- Pressed anyway: the suggestions still say what to do with it.
+		e.castWait("Presence of Mind")
+		e.wait(0.2)
+		e.expect(key(1) == "ArcaneWrath" and why(1):find("Presence of Mind"), "Pressed by yourself: Arcane Wrath as the instant: " .. list())
+		W.removeAura(P, "Presence of Mind") ns.Forget("PoM")
+		idle("Presence of Mind")
+		-- A second enemy joins.
+		W.aggro(b) b.rooted = true
+		e.wait(0.6)
+		e.expect(S.enemies == 2 and key(1) == "ArcanePower" and key(2) == "PresenceOfMind", "Two enemies: Arcane Power, then Presence of Mind: " .. list())
+		-- An elite on its own.
+		e.killAll()
+		e.wait(1)
+		local boss = SC.spawn("farmer", { dist = 18, angle = 0, level = 60, classification = "elite", hp = 60000 })
+		e.target(boss)
+		W.aggro(boss) boss.rooted = true
+		busy("Fire Blast")
+		e.wait(0.6)
+		e.expect(S.targetElite and S.enemies == 1 and key(1) == "ArcanePower" and key(2) == "PresenceOfMind", "An elite alone: both again: " .. list())
+		e.killAll()
+		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
+	end })
+
 add({ key = "farcanelow", name = "Arcane: low on mana, no Heating Up, packs", group = "Fight",
 	desc = "Too little mana for Arcane Blast: the 30 mana Fireball before the wand, and Evocation as the way back. Without the Heating Up talent there is no Fire Blast or Pyroblast on the list. Clearcasting with a pack goes to an area spell.",
 	zone = TARREN,

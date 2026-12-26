@@ -307,7 +307,7 @@ local function arcane()
 		if not add("ArcaneWrath", "Presence of Mind - instant", true) then
 			add("Pyroblast", "Presence of Mind - instant", true)
 		end
-	elseif S.inCombat and not hot and ((ME.Ready("ArcaneWrath") and S.casting ~= "ArcaneWrath") or ME.Ready("Pyroblast")) then
+	elseif bigFight() and not hot and ((ME.Ready("ArcaneWrath") and S.casting ~= "ArcaneWrath") or ME.Ready("Pyroblast")) then
 		add("PresenceOfMind", "Instant next cast")
 	end
 	if S.inCombat and ME.HasHeatingUp() then buildHeatingUp() end

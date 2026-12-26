@@ -10,6 +10,9 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.45.1"] = {
+		"Arcane: the suggestions keep Presence of Mind for elites, bosses and fights with two or more enemies, as they do with Arcane Power. Against a single normal enemy they no longer ask for it.",
+	},
 	["1.45.0"] = {
 		"New: Bar swap sets your keys as well. Type /mage bars keys (or press 'Set my keys' in the window), look, press Apply: Shift + 1 to 12 for Bar 2, Ctrl + 1 to 12 for Bar 3, Alt + 1 to 12 for Bar 4. Click the green name in front of a bar for another order. Undo gives every old key back.",
 		"'Best layout' has a new order. Main bar: what you press in fight after fight. Bar 2: your big cooldowns first (Arcane Power, then Presence of Mind), then the rest you need in a fight. Bars 3 and 4: optional spells (armor, buffs, conjures, wards), and from Bar 4 on what is not a mage spell: items, macros, mounts, professions.",

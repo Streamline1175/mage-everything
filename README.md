@@ -86,8 +86,8 @@ when you respec or swap dual spec. `/mage spec fire` forces one.
   before it expires; Fire Blast on cooldown; Frostfire Bolt filler (Fireball is an option).
 - **Arcane**: Arcane Wrath opener and on cooldown; Pyroblast at 3 Heating Up stacks (with Fire as
   second tree); Arcane Missiles on Missile Barrage; Clearcasting spent on the most expensive spell;
-  Arcane Power on elites and multi-pulls; Presence of Mind into Arcane Wrath or Pyroblast; Fire
-  Blast on cooldown; Arcane Blast to 2 stacks (4 on elites and under Arcane Power), then a cheaper
+  Arcane Power and Presence of Mind (into Arcane Wrath or Pyroblast) on elites and multi-pulls;
+  Fire Blast on cooldown; Arcane Blast to 2 stacks (4 on elites and under Arcane Power), then a cheaper
   filler while the stacks last: rank 1 Fireball when it is on your bars (30 mana, the same lift
   from the stacks), else Frostbolt. Low on mana: rank 1 Fireball, wand, Arcane Missiles.
   Checked with a damage model after the 22 December 2026 changes (+9% to +19% on these spells):
