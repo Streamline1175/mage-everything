@@ -10,6 +10,11 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.43.0"] = {
+		"New: Bar swap (/mage bars, or the minimap menu). After a respec it lays your mage spells out on the action bars you can see: the spells your build presses most on 1 to 12, then Ctrl + 1 to 12, then Shift + 1 to 12. The window shows the finished bars first; Apply does it in one click, Undo puts everything back. The first nine keys do the same job in every build (main spell, second spell, instant, ... Frost Nova, Counterspell, Polymorph, Blink).",
+		"Three layouts: 'Best layout', 'Keep my keys' (only replaces what the build lost or does not use) and 'My saved bars' (the bars you had the last time you played this build, remembered per character). Macros, items, professions, portals and pinned buttons are never touched, and neither are your key bindings. Click a button in the window to pin it.",
+		"When your main talent tree changes the window opens by itself a few seconds later (Options can turn that off). It never changes a bar before you press Apply, and never in combat.",
+	},
 	["1.42.29"] = {
 		"Fixed: Mail herbs errors ('Attempt to access forbidden object') while waiting for the game's question. Looking wider for the question ran into a window the game protects from add-ons, and every check stopped there. Protected windows are now skipped and counted.",
 		"The game most likely asks the 'someone you don't know' question in such a protected window. Add-ons may not read or press it, so 'Accept for my own bank alt' cannot answer that question. Chat now says so, and Mail herbs waits up to a minute for you to press Accept, then carries on with the next mail.",
@@ -1017,6 +1022,7 @@ local function buildPages()
 		"  /mage picklog           the pick log (/mage export picks, spots or legs: as CSV)",
 		"  /mage tsm               how old the TSM prices are (/mage prices: price tables)",
 		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send, /mage mailherbs bags)",
+		"  /mage bars              Bar swap: lay out your action bars for your build",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

@@ -226,6 +226,8 @@ end
 function LR:Check(quiet)
 	if InCombatLockdown() then return end
 	if quiet and not self:Active() then return end
+	-- Bar swap places newest ranks itself: one window at a time.
+	if quiet and ME.BarSwap and ME.BarSwap:IsShown() then return end
 	local list = self:Scan()
 	if #list > 0 then
 		if quiet and LR.Signature(list) == LR.snoozed then return end

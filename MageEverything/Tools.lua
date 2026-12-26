@@ -56,7 +56,9 @@ function Tools:Undo()
 	local u = ME.lastUndo
 	if not u then ME:Print("Nothing to undo.") return false end
 	ME.lastUndo = nil
-	local ok = ME.Call("undo", u.fn)
+	local ok, did = ME.Call("undo", u.fn)
+	-- An undo that cannot run now (in combat) says so itself and stays.
+	if ok and did == false then ME.lastUndo = u return false end
 	if ok then ME:Print(("Undone: %s."):format(u.what)) end
 	if box and box:IsShown() then box:Hide() end
 	return ok
@@ -104,7 +106,7 @@ end
 -- Windows you open yourself: closed by Hide everything, not kept closed.
 local WINDOWS = {
 	MageEverythingHerbs = true, MageEverythingRoutes = true, MageEverythingRouteDetails = true, MageEverythingFarmZones = true,
-	MageEverythingLootWindow = true, MageEverythingLootMenu = true, MageEverythingHerbPrices = true, MageEverythingLowRank = true,
+	MageEverythingLootWindow = true, MageEverythingLootMenu = true, MageEverythingHerbPrices = true, MageEverythingLowRank = true, MageEverythingBarSwap = true,
 	MageEverythingPlateEditor = true, MageEverythingPlateTest = true, MageEverythingWelcome = true, MageEverythingDemoPanel = true,
 	MageEverythingMenu = true, MageEverythingPortals = true, MageEverythingChanges = true, MageEverythingRouteStats = true, MageEverythingTrainers = true,
 	MageEverythingAuction = true, MageEverythingStats = true,

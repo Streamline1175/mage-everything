@@ -18,6 +18,7 @@ ME.ICON = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Icon"
 local function entries()
 	return {
 		{ ME.ICON, "Options", function() ME.Options:Open() end, "Every setting, in tabs" },
+		{ "Interface\\Icons\\INV_Misc_Book_11", "Bar swap", function() ME.BarSwap:Toggle() end, "Lays your spells out on the action bars for the build you play" },
 		{ "Interface\\Icons\\INV_Misc_Coin_01", "Loot and gold", function() ME.LootWindow:Toggle() end, "Session, last kills, mobs, dungeons, party, history" },
 		{ "Interface\\Icons\\INV_Misc_Spyglass_03", "Stats and graphs", function() ME.Stats:Toggle() end, "Gold, XP, loot, mobs, dungeons and gathering as charts" },
 		{ "Interface\\Icons\\INV_Misc_Coin_17", "Auction pile", function() ME.Auction:Toggle() end, "What to post, what it sells for, deposits and sales a day, with charts" },

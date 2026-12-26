@@ -147,6 +147,8 @@ function W.knows(id)
 	if s.kind == "proc" or s.kind == "enemy" or s.kind == "melee" then return false end
 	for _, t in ipairs(TALENT_SPELLS) do
 		if t[1] == id then return (P.talents[t[3]] or 0) >= t[2] end
+		-- Higher ranks of a talent spell need the talent as well.
+		if spells[t[1]] and spells[t[1]].name == s.name and (P.talents[t[3]] or 0) < t[2] then return false end
 	end
 	if id == 5019 then return P.wand end
 	if s.line and s.level and s.level > 0 then return s.level <= P.level end

@@ -141,7 +141,7 @@ add({ key = "fsheeptab", name = "Sheep, a new plate appears, tab to the other mo
 add({ key = "fshield", name = "Ice Barrier left: number, percent, fill", group = "Fight",
 	desc = "Cast Ice Barrier: an icon beside the HUD shows the shield's full size (read from the spell's description) and 100%. A mob hits you in combat, where the game keeps the amount secret: the number, percent and fill follow it without the add-on reading it. The shield breaks: the icon fades out; out of combat it goes away.",
 	zone = TARREN,
-	player = { level = 50 },
+	player = { level = 50, talents = { 0, 0, 41 } },
 	setup = function(e)
 		W.mode.secrets = "combat"
 		e.SC.a = SC.spawn("footman", { dist = 6, angle = 0 })

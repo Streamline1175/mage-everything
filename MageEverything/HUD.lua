@@ -70,7 +70,7 @@ local function slotName(slot)
 	if kind == "item" and id then name = "item:" .. id end
 	return name, kind
 end
-ME.ActionBars, ME.ActionName = BARS, slotName
+ME.ActionBars, ME.ActionName, ME.ShortKey = BARS, slotName, shortKey
 
 local function rebuildBinds()
 	wipe(binds)

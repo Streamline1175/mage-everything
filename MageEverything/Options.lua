@@ -89,6 +89,9 @@ local function define()
 	dropdown(db.lowrank, "mode", "Old spell ranks on action bars", { "Auto (off while another rank checker is on)", "Always", "Off" },
 		"After training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
 	button("Check action bars for old ranks now", "Lists buttons on an old rank (/mage ranks).", function() ME.LowRank:Check() end)
+	button("Bar swap: lay out my bars for this build", "Shows your action bars laid out for your talents; one click applies it, one undoes it (/mage bars).", function() ME.BarSwap:Open() end)
+	check(db.barswap, "offer", "Offer Bar swap after a respec",
+		"Opens the Bar swap window when your main talent tree changes. It only shows the plan: your bars stay as they are until you press Apply.")
 	head("Polymorph and wand")
 	check(db.hud, "sheepFocus", "Polymorph always sets focus",
 		"The keys that cast Polymorph from your action bars also make the sheep your focus, so the sheep button re-sheeps the right mob. Clicking the action button with the mouse casts it as before.")
@@ -1840,6 +1843,7 @@ local function help()
 	print("  /mage prices - scan herb prices at the open auction house")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
+	print("  /mage bars - Bar swap: lay out your action bars for your build (/mage bars list says what it reads)")
 	print("  /mage ranks - action buttons on an old spell rank (/mage ranks reset forgets the ones you kept)")
 	print("  /mage plates - quick nameplate editor with sample plates")
 	print("  /mage loot - loot window: session, last kills, mobs, dungeon runs, party loot")
@@ -2010,6 +2014,10 @@ local function slash(msg)
 		ME.HerbMap:WaypointNearest()
 	elseif msg == "way vendor" then
 		ME.Providers:WaypointVendor({ 17020, 17031, 17032 }, "reagents")
+	elseif msg == "bars" or msg == "barswap" or msg == "bar swap" then
+		ME.BarSwap:Toggle()
+	elseif msg == "bars list" then
+		ME.BarSwap:List()
 	elseif msg == "ranks" then
 		ME.LowRank:Check()
 	elseif msg == "ranks reset" then

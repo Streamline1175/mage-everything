@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.42.29"
+ME.version = "1.43.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -139,6 +139,7 @@ ME.defaults = {
 		supplies = true, suppliesAt = 2, hearthNote = true },
 	hub = { minimap = true, angle = 215 },
 	lowrank = { mode = 1, keep = {} },
+	barswap = { offer = true }, -- the window after a respec
 	pos = {},
 	-- Which add-on does a job both can do: feature -> "me" / "other" (Providers.lua).
 	providers = { prefer = {} },
