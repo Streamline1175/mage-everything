@@ -14,9 +14,27 @@ local Prices = ME:NewModule("HerbPrices")
 local FX = ME.FX
 
 local function G(name) return rawget(_G, name) end
+-- Scans are kept per realm and side: each has an auction house of its own.
+local realmKey
 local function scans()
-	ME.root.herbScan = ME.root.herbScan or {}
-	return ME.root.herbScan
+	local all = ME.root.herbScan
+	if type(all) ~= "table" then all = {} ME.root.herbScan = all end
+	local key = realmKey
+	if not key then
+		local realm = (G("GetNormalizedRealmName") and ME.Plain((ME.Try(GetNormalizedRealmName)))) or (G("GetRealmName") and ME.Plain((ME.Try(GetRealmName))))
+		local side = ME.Plain((UnitFactionGroup("player")))
+		key = ("%s-%s"):format(realm or "?", side or "?")
+		if realm and side then realmKey = key end
+	end
+	-- Scans from before 1.44 had no realm: they are this one's (and stale by tomorrow).
+	if type(next(all)) == "number" then
+		local old = {}
+		for id, s in pairs(all) do if type(id) == "number" then old[id] = s end end
+		for id in pairs(old) do all[id] = nil end
+		all[key] = all[key] or old
+	end
+	all[key] = all[key] or {}
+	return all[key]
 end
 local function maxAge() return (tonumber(ME.db.routes.scanHours) or 12) * 3600 end
 
@@ -28,6 +46,24 @@ function Prices:Get(id)
 	local age = time() - (s.t or 0)
 	if age > maxAge() then return nil end
 	return s.min, s.qty, age
+end
+
+-- The price to count with: the scan's lowest, unless that looks like one
+-- cheap listing. A scan only shows the cheapest one, not how many are that
+-- cheap, so a price well under TSM's market value stands only if TSM's own
+-- last look was as low (then the price did fall); else the market value
+-- counts. Returns the price, and the scan's when it was passed over.
+Prices.DUMPED = 0.8 -- "well under": this share of the market value (as Auction.UNDERCUT_FLOOR)
+function Prices:Worth(id)
+	local min = self:Get(id)
+	if not min then return nil end
+	local V = ME.Value
+	local market = V.TSM(id, "dbmarket")
+	if market and min < market * Prices.DUMPED then
+		local before = V.TSM(id, "dbminbuyout")
+		if not before or before >= market * Prices.DUMPED then return market, min end
+	end
+	return min
 end
 
 -- When the newest scan was made (seconds ago), or nil.
@@ -84,8 +120,19 @@ function Prices:Scan()
 		return false
 	end
 	self:RefreshPanel("Scanning...")
+	-- No answer (the auction house was busy with another search): say so and
+	-- let the button be pressed again.
+	local mine = pending
+	ME.After(Prices.TIMEOUT, function()
+		if pending ~= mine then return end
+		if mine.got > 0 then return Prices.Finish() end
+		pending = nil
+		Prices:RefreshPanel()
+		ME:Print("The auction house did not answer the herb price scan. Try again in a moment.")
+	end)
 	return true
 end
+Prices.TIMEOUT = 20 -- seconds a scan may take
 
 local function readResults()
 	if not pending then return end
@@ -131,6 +178,7 @@ local function finishScan()
 	if R.plan and R.plan.map and not R:Following() then R:Plan(R.plan.map) end
 	ME:Fire("HERB_PRICES_UPDATED")
 end
+Prices.Finish = finishScan
 
 ---------------------------------------------------------------------------
 -- The panel beside the auction house

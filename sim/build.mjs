@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -31,6 +32,14 @@ const extra = fs.readdirSync(path.join(here, "lua")).filter((f) => /^scen_.+\.lu
 const simFiles = ["ui", "framexml", "world", "api", "blizzui", "scenarios", ...extra, "checks", "sim"]
 	.map((n) => [n + ".lua", read(path.join(here, "lua", n + ".lua"))]);
 const art = JSON.parse(read(path.join(here, "data", "art.json")));
+// The sheets on disk must be the ones the map was made with, or every icon
+// is cut from the wrong place.
+for (let i = 0; i < art.sheets; i++) {
+	const p = path.join(here, "art", `sheet${i}.png`);
+	if (!fs.existsSync(p)) continue;
+	const sum = createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+	if (sum !== art.sha?.[i]) throw new Error(`sim/art/sheet${i}.png does not belong to sim/data/art.json: run python3 sim/tools/art.py <scratch> . (or delete sim/art for placeholders)`);
+}
 const bundle = {
 	version,
 	built: new Date().toISOString(),

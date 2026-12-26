@@ -10,8 +10,10 @@
 --
 -- What it never does:
 --   * change anything before you press Apply, or in combat;
---   * touch macros, items, mounts, other spells (professions, portals), a
---     button you pinned, or a low rank you keep on purpose;
+--   * touch your macros, items, mounts, other spells (professions,
+--     portals), a button you pinned, or a low rank you keep on purpose. The
+--     one macro it makes and places is its own: every mana gem on one key
+--     (Gems.lua);
 --   * change key bindings, or bars that are not shown.
 -- Undo (in the window, or /mage undo) puts the old buttons back.
 --
@@ -47,13 +49,13 @@ local BUILDS = {
 	FROST = {
 		first = { { { "Frostbolt", "Fireball" }, "Main spell" }, { "IceLance", "Shatter and moving" }, { "FireBlast", "Instant" }, { "IceBarrier", "Shield" } },
 		extra = { { "Blizzard", "Area, channelled" }, { "ArcaneExplosion", "Area, close" }, { "IceBlock", "Emergency" }, { "ColdSnap", "Resets Frost cooldowns" },
-			{ "Evocation", "Mana back" }, { "ManaShield", "Shield", "want" }, { "Shoot", "Wand", "want" },
+			{ "Evocation", "Mana back" }, { ME.ALLGEMS, "Mana back in a fight, conjures them out of one", "want" }, { "ManaShield", "Shield", "want" }, { "Shoot", "Wand", "want" },
 			{ "Fireball", "Not used by this build", "old" }, { "ArcaneMissiles", "Missile Barrage", "old" }, { "Flamestrike", "Not used by this build", "old" },
 			{ "Scorch", "Not used by this build", "old" } },
 	},
 	FIRE = {
 		first = { { { "FrostfireBolt", "Fireball", "Frostbolt" }, "Main spell" }, { "Pyroblast", "Opener and Heating Up" }, { "FireBlast", "Instant" }, { "Scorch", "Short cast, Fire Vulnerability" } },
-		extra = { { "Flamestrike", "Area" }, { "BlastWave", "Area, close" }, { "Combustion", "Burst" }, { "ArcaneExplosion", "Area, close" }, { "Evocation", "Mana back" },
+		extra = { { "Flamestrike", "Area" }, { "BlastWave", "Area, close" }, { "Combustion", "Burst" }, { "ArcaneExplosion", "Area, close" }, { "Evocation", "Mana back" }, { ME.ALLGEMS, "Mana back in a fight, conjures them out of one", "want" },
 			{ "IceBlock", "Emergency" }, { "IceBarrier", "Shield" }, { "Fireball", "Second main spell", "want" }, { "Frostbolt", "Slow", "want" },
 			{ "ManaShield", "Shield", "want" }, { "Shoot", "Wand", "want" }, { "IceLance", "Moving", "old" }, { "ArcaneMissiles", "Missile Barrage", "old" },
 			{ "Blizzard", "Not used by this build", "old" } },
@@ -62,7 +64,7 @@ local BUILDS = {
 		first = { { { "ArcaneBlast", "Frostbolt", "Fireball" }, "Main spell" }, { "ArcaneMissiles", "Missile Barrage, Clearcasting" }, { "FireBlast", "Instant" }, { "ArcaneWrath", "On cooldown" } },
 		extra = { { "FireballR1", "Once your Arcane Blast stacks are up: 30 mana", "want" }, { "Pyroblast", "At 3 Heating Up", hot = true },
 			{ "PresenceOfMind", "Instant next cast" }, { "ArcanePower", "Burst" }, { "Pyroblast", "With Presence of Mind" }, { "ArcaneExplosion", "Area, close" },
-			{ "Blizzard", "Area, channelled" }, { "Evocation", "Mana back" }, { "IceBlock", "Emergency" }, { "IceBarrier", "Shield" },
+			{ "Blizzard", "Area, channelled" }, { "Evocation", "Mana back" }, { ME.ALLGEMS, "Mana back in a fight, conjures them out of one", "want" }, { "IceBlock", "Emergency" }, { "IceBarrier", "Shield" },
 			{ { "Frostbolt", "Fireball" }, "Slow, and while your stacks are up" }, { "ManaShield", "Shield", "want" }, { "Shoot", "Wand", "want" },
 			{ "IceLance", "Moving", "old" }, { "Fireball", "Not used by this build", "old" }, { "Scorch", "Not used by this build", "old" },
 			{ "Flamestrike", "Not used by this build", "old" }, { "BlastWave", "Area, close", "old" } },
@@ -73,11 +75,23 @@ BUILDS.NONE = BUILDS.FROST
 local PREP = {
 	{ { "IceArmor", "FrostArmor" }, "Armor", "want" }, { "MageArmor", "Armor", "want" }, { "ArcaneIntellect", "Buff", "want" }, { "ArcaneBrilliance", "Group buff", "want" },
 	{ "ConjureWater", "Conjure", "want" }, { "ConjureFood", "Conjure", "want" },
-	{ { "ConjureManaRuby", "ConjureManaCitrine", "ConjureManaJade", "ConjureManaAgate" }, "Mana gem", "want" },
 	{ "RemoveCurse", "Utility", "want" }, { "SlowFall", "Utility", "want" }, { "WillOfTheForsaken", "Racial", "want" }, { "Cannibalize", "Racial", "want" },
 	{ "FireWard", "Ward", "want" }, { "FrostWard", "Ward", "want" }, { "DampenMagic", "Buff", "want" },
 }
+-- Each gem you can conjure: only when they are not all on one key.
+for i, g in ipairs(ME.GEMS) do table.insert(PREP, 6 + i, { g.key, "Mana gem", gem = true }) end
 BS.BUILDS = BUILDS
+
+-- "Known" and "which spell" for the one key as well.
+local GEMS = ME.ALLGEMS
+local function known(key)
+	if key == GEMS then return ME.Gems:Usable() end
+	return ME.Known(key)
+end
+local function idOf(key)
+	if key == GEMS then return GEMS end
+	return ME.Spell(key)
+end
 
 -- The spells this build wants, best first: { key, label, kind, prep }.
 -- had: keys on your bars now (the "old" ones are only kept, never added).
@@ -86,15 +100,18 @@ local function wantedList(spec, had, skip)
 	local b = BUILDS[spec] or BUILDS.FROST
 	local seen = {}
 	for k in pairs(skip or {}) do seen[k] = true end
+	local oneKey = not seen[GEMS] and known(GEMS)
 	local function pick(e)
 		if e.hot and not ME.HasHeatingUp() then return nil end
 		local keys = type(e[1]) == "table" and e[1] or { e[1] }
 		if spec == "FIRE" and keys[1] == "FrostfireBolt" and ME.db.hud.fireballFiller then keys = { "Fireball", "FrostfireBolt" } end
+		local kind = e[3]
+		if e.gem then kind = oneKey and "old" or "want" end
 		for _, k in ipairs(keys) do
-			if ME.Known(k) then
-				if seen[k] or (e[3] == "old" and not had[k]) then return nil end
+			if known(k) then
+				if seen[k] or (kind == "old" and not had[k]) then return nil end
 				seen[k] = true
-				return { key = k, label = e[2], kind = e[3] }
+				return { key = k, label = e[2], kind = kind }
 			end
 		end
 	end
@@ -117,7 +134,7 @@ local function wantedList(spec, had, skip)
 	for _, e in ipairs(PREP) do prep[#prep + 1] = pick(e) end
 	-- Anything else of yours that was on the bars keeps a button too.
 	local rest = {}
-	for k in pairs(had) do if not seen[k] and ME.Known(k) then rest[#rest + 1] = k end end
+	for k in pairs(had) do if not seen[k] and known(k) then rest[#rest + 1] = k end end
 	table.sort(rest)
 	for _, k in ipairs(rest) do prep[#prep + 1] = { key = k, label = "Was on your bars", kind = "old" } end
 	for _, e in ipairs(prep) do e.prep = true end
@@ -209,6 +226,8 @@ function BS:Read()
 				elseif s.spell == "FireballR1" and not ME.CheapKey(real) then s.lost, s.unused = true, true
 				elseif not ME.Known(s.spell) then s.lost = true
 				else bySpell[s.spell] = bySpell[s.spell] or {} table.insert(bySpell[s.spell], s) end
+			elseif kind == "macro" and ME.Gems.OnSlot(slot) then
+				s.id, s.spell, s.name = GEMS, GEMS, ME.SpellLabel(GEMS)
 			elseif kind then
 				s.locked = kind == "macro" and "Your macro" or kind == "item" and "Item" or "Not a spell"
 				s.name = ME.ActionName(slot)
@@ -252,6 +271,10 @@ BS.MODES = {
 }
 
 local function savedLayout() return record().layouts[ME.spec] end
+local function gemSpell(key)
+	for _, g in ipairs(ME.GEMS) do if g.key == key then return true end end
+	return false
+end
 
 -- Always the best layout. Only coming back to a build you had set up opens
 -- on the bars you had then (see CheckBuild).
@@ -341,7 +364,7 @@ function BS:Plan(mode)
 			local key = saved.slots[s.slot]
 			if key == nil and not s.lost then key = s.spell end
 			local e = key and info[key]
-			if not e and key and ME.Known(key) and not skip[key] then
+			if not e and key and known(key) and not skip[key] then
 				e = { key = key, label = "On your saved bars", kind = "old" }
 				info[e.key] = e
 			end
@@ -378,7 +401,7 @@ function BS:Plan(mode)
 			local e = used[s.slot]
 			if e then
 				s.to, s.label = e.key, e.label
-				if ME.Spell(e.key) ~= s.id then p.changes[#p.changes + 1] = s end
+				if idOf(e.key) ~= s.id then p.changes[#p.changes + 1] = s end
 				if not e.prep and not e.kind and not s.cost then p.nokey = p.nokey + 1 end
 			elseif s.id then
 				s.clear = true
@@ -392,6 +415,8 @@ function BS:Plan(mode)
 	for _, e in ipairs(todo) do
 		if placed[e.key] then
 			if not onNow[e.key] then p.added[#p.added + 1] = e.key end
+		-- The one key does what this button did.
+		elseif placed[GEMS] and gemSpell(e.key) then -- nothing to tell
 		-- Spells you still know that lose their button (told apart from those
 		-- there was never room for).
 		elseif had[e.key] then p.dropped[#p.dropped + 1] = e.key
@@ -416,11 +441,31 @@ end
 -- Changing the bars
 ---------------------------------------------------------------------------
 local function cursorEmpty() return not (G("GetCursorInfo") and ME.Try(GetCursorInfo)) end
+-- What is on a button now, as Undo notes it: a spell ID, the gem key, false
+-- for an empty one, nil for something else of yours.
+local function onSlot(slot)
+	local real, kind = ME.ActionSpellID(slot, true)
+	if kind == nil then return false end
+	if kind == "spell" then return real end
+	if kind == "macro" and ME.Gems.OnSlot(slot) then return GEMS end
+	return nil
+end
+local function pickUp(id)
+	if id == GEMS then
+		local i, made = ME.Gems:Make()
+		return i ~= nil and pcall(G("PickupMacro"), i), made
+	end
+	local pickup = (C_Spell and C_Spell.PickupSpell) or G("PickupSpell")
+	return pickup ~= nil and pcall(pickup, id)
+end
+-- Second result: the gem macro was made for it.
 local function setSlot(slot, id)
 	if G("ClearCursor") then pcall(ClearCursor) end
+	local made
 	if id then
-		local pickup = (C_Spell and C_Spell.PickupSpell) or G("PickupSpell")
-		if not pickup or not pcall(pickup, id) or cursorEmpty() then return false end
+		local ok
+		ok, made = pickUp(id)
+		if not ok or cursorEmpty() then return false, made end
 		pcall(PlaceAction, slot)
 	else
 		pcall(PickupAction, slot)
@@ -428,19 +473,20 @@ local function setSlot(slot, id)
 	-- What was on the button is on the cursor now: put it away.
 	if G("ClearCursor") then pcall(ClearCursor) end
 	ME.ForgetActionSlots(slot)
-	return true
+	return true, made
 end
 
 local busy = false -- our own changes are not "you moved a button"
 
 -- Keeps the bars of the build you play, once they hold all it needs.
 local function snapshot(slots)
-	local out, known = {}, {}
+	local out, can = {}, {}
 	for _, s in ipairs(slots) do
 		if s.spell and not s.lost then out[s.slot] = s.spell elseif not s.kind and not s.locked then out[s.slot] = false end
 	end
-	for key in pairs(ME.Spells.DEFS) do if ME.Known(key) then known[key] = true end end
-	return { slots = out, known = known, at = time() }
+	for key in pairs(ME.Spells.DEFS) do if ME.Known(key) then can[key] = true end end
+	if known(GEMS) then can[GEMS] = true end
+	return { slots = out, known = can, at = time() }
 end
 function BS:SaveIfComplete()
 	if busy or InCombatLockdown() or ME.spec == "NONE" or not (ME.specDetected or ME.db.specOverride ~= "AUTO") then return false end
@@ -454,7 +500,8 @@ end
 
 -- Undo is kept with the character, so a /reload does not lose it:
 --   undo = { spec, layout = the saved bars before, slots = { [slot] = {
---     was = spell ID or false for empty, now = what Apply put there } } }
+--     was = spell ID or false for empty, now = what Apply put there } },
+--     madeGems = it made the gem macro }
 -- Pressing Apply again (say a few buttons did not take) keeps the oldest
 -- "was". A button you have changed yourself since is left alone.
 function BS:CanUndo() return record().undo ~= nil end
@@ -470,10 +517,7 @@ function BS:Undo()
 	busy = true
 	local gone, kept = 0, 0
 	for slot, b in pairs(u.slots) do
-		-- What is on it now: a spell, nothing, or something else of yours.
-		local real, kind = ME.ActionSpellID(slot, true)
-		local now = kind == "spell" and real or (not kind and false) or nil
-		if now == b.now then
+		if onSlot(slot) == b.now then
 			if not setSlot(slot, b.was or nil) then
 				-- A spell you no longer know cannot be put back.
 				setSlot(slot, nil)
@@ -482,6 +526,7 @@ function BS:Undo()
 			r.low[slot] = b.low
 		else kept = kept + 1 end
 	end
+	if u.madeGems then ME.Gems:Remove() end
 	busy = false
 	r.layouts[u.spec] = u.layout
 	r.undo = nil
@@ -507,8 +552,10 @@ function BS:Apply(plan)
 	busy = true
 	local n = 0
 	for _, s in ipairs(p.changes) do
-		local id = s.to and ME.Spell(s.to) or nil
-		if setSlot(s.slot, id) then
+		local id = s.to and idOf(s.to) or nil
+		local ok, made = setSlot(s.slot, id)
+		if made then u.madeGems = true end
+		if ok then
 			local old = u.slots[s.slot]
 			-- Still as the last Apply left it: its "was" is the older one.
 			if old and old.now == (s.id or false) then old.now = id or false
@@ -593,7 +640,8 @@ local function cell(row, i)
 			GameTooltip:AddLine("Stays: " .. s.locked, 0.6, 0.6, 0.6)
 		else
 			GameTooltip:SetText(s.to and ME.SpellLabel(s.to) or "Empty", 1, 1, 1)
-			if s.label then GameTooltip:AddLine(s.label, 0.41, 0.8, 0.94) end
+			if s.label then GameTooltip:AddLine(s.label, 0.41, 0.8, 0.94, true) end
+			if s.to == GEMS then for _, line in ipairs(ME.Gems:Tip()) do GameTooltip:AddLine(line, 0.85, 0.85, 0.9, true) end end
 			if s.changed then GameTooltip:AddLine("Now: " .. now .. (s.unused and " (not used by this build)" or s.lost and " (you no longer know it)" or ""), 0.8, 0.8, 0.8) end
 		end
 		GameTooltip:AddLine(s.key and ("Key: " .. s.key) or "No key bound", 0.6, 0.6, 0.6)
@@ -662,7 +710,7 @@ local function build()
 	win.info:SetJustifyV("TOP")
 	win.info:SetWidth(WIDTH - 24)
 	win.info:SetSpacing(3)
-	win.apply = FX.Button(win, "Apply", 180, 28, { size = 13 })
+	win.apply = FX.Button(win, "Apply", 168, 28, { size = 13 })
 	win.apply:SetPoint("BOTTOMLEFT", 12, 12)
 	win.apply:SetSelected(true)
 	win.apply:SetScript("OnClick", function() ME.Call("Bar swap", function() BS:Apply(win.plan) end) end)
@@ -671,7 +719,7 @@ local function build()
 	win.undo:SetScript("OnClick", function()
 		if BS:CanUndo() then ME.Call("Bar swap undo", BS.Undo, BS) end
 	end)
-	win.back = FX.Button(win, "Bring back", 124, 28, { size = 12 })
+	win.back = FX.Button(win, "Bring back", 116, 28, { size = 12 })
 	win.back:SetPoint("LEFT", win.undo, "RIGHT", 8, 0)
 	win.back:SetScript("OnClick", function() wipe(record().skip) BS:Refresh() end)
 	win.done = FX.Button(win, "Close", 90, 28, { size = 12 })
@@ -734,8 +782,16 @@ function BS:Refresh()
 	if #p.missing > 0 then lines[#lines + 1] = "|cffffd100No room for:|r " .. names(p.missing, 5) .. ". Turn on another bar in the game's options." end
 	if p.nokey > 0 then lines[#lines + 1] = ("|cffffd100%d fight spell%s on a button without a key.|r Bind more keys for a better layout."):format(p.nokey, p.nokey == 1 and " is" or "s are") end
 	if #p.changes == 0 then lines[#lines + 1] = "|cff4dff66Your bars already match this layout.|r" end
+	-- The one macro this makes is announced before Apply makes it.
+	for _, s in ipairs(p.changes) do
+		if s.to == GEMS then
+			lines[#lines + 1] = ("|cff69ccf0Mana gems on one key:|r uses the biggest you carry in a fight, conjures the next missing one out of it (%s). Apply %s; Undo takes it back."):format(
+				ME.Gems.Names(ME.Gems:List().known), ME.Gems.Find() and "places its macro, " .. ME.Gems.MACRO or "makes one macro for it, " .. ME.Gems.MACRO)
+			break
+		end
+	end
 	local out = {}
-	for k in pairs(record().skip) do if ME.Known(k) then out[#out + 1] = k end end
+	for k in pairs(record().skip) do if known(k) then out[#out + 1] = k end end
 	table.sort(out)
 	if #out > 0 then lines[#lines + 1] = "|cff888888Left out by you:|r " .. names(out, 6) end
 	win.back:SetShown(#out > 0)
@@ -744,8 +800,7 @@ function BS:Refresh()
 	win.info:ClearAllPoints()
 	win.info:SetPoint("TOPLEFT", 12, y - 4)
 	win.info:SetText(table.concat(lines, "\n"))
-	local h = win.info:GetStringHeight()
-	win:SetHeight(-y + 4 + math.max(14, tonumber(ME.Plain(h)) or #lines * 15) + 54)
+	win:SetHeight(-y + 4 + math.max(14, FX.TextHeight(win.info)) + 54)
 	win.apply:SetText(#p.changes > 0 and ("Apply (%d change%s)"):format(#p.changes, #p.changes == 1 and "" or "s") or "Apply")
 	win.apply:SetEnabled(#p.changes > 0 and not InCombatLockdown())
 	win.undo:SetEnabled(self:CanUndo() and not InCombatLockdown())

@@ -59,6 +59,15 @@ local function bigFight()
 	return S.inCombat and (S.targetElite or S.enemies - (S.sheeped and 1 or 0) >= 2)
 end
 
+-- A fight in which a mana gem pays as soon as none of it is wasted: long
+-- enough for its 2-minute cooldown to matter, or a hard one. An ordinary
+-- enemy is dead before that, and conjuring the next gem costs more mana than
+-- this one gave (about 8 seconds of your time a gem): there it is for when
+-- you run dry.
+local function gemFight()
+	return S.targetElite or S.enemies - (S.sheeped and 1 or 0) >= 3 or ME.InDungeon()
+end
+
 ---------------------------------------------------------------------------
 -- Shared pieces
 ---------------------------------------------------------------------------
@@ -471,15 +480,6 @@ local function reaction()
 		and (ME.spec == "FROST" or S.enemies >= 2 or S.targetElite) then
 		return { key = "FrostNova", reason = "Root, then step back" }
 	end
-	if r.shields and S.aggro and (S.targetElite or S.enemies >= 3) and not ME.Known("IceBarrier")
-		and not ME.Remembered("ManaShield") and ME.HasBuff("ManaShield") ~= true and ME.Ready("ManaShield") then
-		return { key = "ManaShield", reason = "Shield" }
-	end
-	-- Fighting a caster without Dampen Magic.
-	if r.magicWard then
-		local ward = ME.MagicWardAdvice()
-		if ward and ward.key == "DampenMagic" then return ward end
-	end
 	-- Cold Snap: a hard fight with Frost Nova and a defensive (Ice Barrier or
 	-- Ice Block) both spent. Frost Nova alone is not worth the long cooldown.
 	local defensiveSpent = (ME.Known("IceBarrier") and ME.OnCooldown("IceBarrier"))
@@ -503,13 +503,14 @@ local function reaction()
 			return { key = "Polymorph", reason = "Sheep the add (not your target)" }
 		end
 	end
-	-- Mana gem as soon as the mana it gives is missing, before running dry
-	-- (its cooldown is back long before the fight ends).
-	if r.gem and r.gemEarly ~= false then
-		local gem = ME.ReadyManaGem()
+	-- Hard and long fights: a mana gem as soon as the mana it gives is
+	-- missing, before running dry, so the next one is ready sooner. The
+	-- biggest first: of two orders that use as many it is never the worse.
+	if r.gem and r.gemEarly ~= false and gemFight() then
+		local gem, more = ME.ReadyManaGem()
 		local need = gem and ME.GemMana(gem)
 		if need and ME.ManaMissingAtLeast(need) == true then
-			return { key = gem, reason = "Mana gem - none of it goes to waste now" }
+			return { key = gem, reason = "None of it goes to waste now" .. (more > 0 and (" (%d more gem%s for later)"):format(more, more == 1 and "" or "s") or "") }
 		end
 	end
 	if oom then
@@ -520,6 +521,17 @@ local function reaction()
 		if r.evocation and ME.Ready("Evocation") then
 			return { key = "Evocation", reason = "Out of mana" }
 		end
+		-- (What follows costs mana, and Mana Shield drains it as well.)
+		return nil
+	end
+	if r.shields and S.aggro and (S.targetElite or S.enemies >= 3) and not ME.Known("IceBarrier")
+		and not ME.Remembered("ManaShield") and ME.HasBuff("ManaShield") ~= true and ME.Ready("ManaShield") then
+		return { key = "ManaShield", reason = "Shield" }
+	end
+	-- Fighting a caster without Dampen Magic.
+	if r.magicWard then
+		local ward = ME.MagicWardAdvice()
+		if ward and ward.key == "DampenMagic" then return ward end
 	end
 	return nil
 end

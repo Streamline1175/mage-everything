@@ -54,6 +54,8 @@ local function judge(it)
 	if d.ignore[it.id] then return "Keep", "on your ignore list" end
 	if d.goals[it.id] then return "Keep", "one of your goals" end
 	if it.noValue and not it.auction then return "Keep", "cannot be sold" end
+	-- Runes, powder and feathers: the game files them as plain goods.
+	if ME.Reagents and ME.Reagents.Is(it.id) then return "Keep", "a reagent for your spells" end
 	if info.classID and KEEP_CLASS[info.classID] and info.quality > 0 then
 		-- Things you use. Trade goods are different: they are loot to sell.
 		if not (it.auction and it.auction > it.vendor * AUCTION_MARGIN and info.classID == 9) then

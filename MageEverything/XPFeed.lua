@@ -35,6 +35,7 @@ local KIND_NAME = { kill = "Kills", quest = "Quests", explore = "Exploration", g
 
 local root, rows = nil, {}
 local entries = {}       -- this character's saved log, newest last
+local demoLines          -- sample lines shown instead while demo mode runs
 local offset = 0         -- how many entries scrolled back from the newest
 local pending = {}       -- explained gains waiting to be matched to XP changes
 local lastXP, lastMax
@@ -230,7 +231,7 @@ local function build()
 
 	root:EnableMouseWheel(true)
 	root:SetScript("OnMouseWheel", function(_, delta)
-		local maxOffset = math.max(0, #entries - lines())
+		local maxOffset = math.max(0, #(demoLines or entries) - lines())
 		offset = math.max(0, math.min(maxOffset, offset + (delta > 0 and 3 or -3)))
 		Feed:Render()
 	end)
@@ -278,10 +279,11 @@ end
 function Feed:Render(popNewest)
 	if not root or not root:IsShown() then return end
 	local t = FX.Theme()
-	local n, total = lines(), #entries
+	local list = demoLines or entries
+	local n, total = lines(), #list
 	for i = 1, n do
 		local r = rows[i]
-		local e = entries[total - offset - i + 1]
+		local e = list[total - offset - i + 1]
 		if e then
 			r.time:SetText(date and e.when and date("%H:%M", e.when) or "")
 			r.icon:SetTexture(ICONS[e.kind] or ICONS.other)
@@ -302,7 +304,8 @@ function Feed:Render(popNewest)
 	end
 	-- Session total and scroll position.
 	local sum = 0
-	for _, v in pairs(totals) do sum = sum + v end
+	if demoLines then for _, e in ipairs(demoLines) do sum = sum + e.amount end
+	else for _, v in pairs(totals) do sum = sum + v end end
 	root.total:SetText(sum > 0 and ("session +" .. ME.Comma(sum)) or "")
 	local maxOffset = math.max(0, total - n)
 	if maxOffset > 0 then
@@ -367,7 +370,20 @@ end
 ---------------------------------------------------------------------------
 -- Matching XP changes to their causes
 ---------------------------------------------------------------------------
+-- The game tells a quest's or a discovery's XP twice: by name, and as a
+-- plain "you gain N experience" line. One explanation is enough, the one
+-- with the name; the other would be pinned on your next kill.
+local NAMED = { quest = true, explore = true }
+local PLAIN = { other = true, gather = true }
 local function explain(amount, kind, label, rested)
+	local now = GetTime()
+	for i = #pending, 1, -1 do
+		local p = pending[i]
+		if p.amount == amount and now - p.time < 2 then
+			if NAMED[p.kind] and PLAIN[kind] then return end
+			if PLAIN[p.kind] and NAMED[kind] then p.kind, p.label, p.rested = kind, label, 0 return end
+		end
+	end
 	pending[#pending + 1] = { amount = amount, kind = kind, label = label, rested = rested or 0, time = GetTime() }
 end
 
@@ -507,12 +523,17 @@ function Feed:OnLogin()
 		end
 	end)
 
-	-- Demo mode: a few sample lines.
+	-- Demo mode: a few sample lines, shown in place of the log and never
+	-- saved or counted anywhere.
 	ME:Listen("DEMO", function(on)
-		if not on then return end
-		add(242, "kill", "Defias Pillager", 121)
-		add(1150, "quest", "The Defias Brotherhood")
-		add(180, "explore", "Discovered Moonbrook")
-		add(36, "gather", "Gathering")
+		local now, max = time and time() or nil, lastMax or UnitXPMax("player") or 0
+		local function line(amount, kind, label, rested)
+			return { amount = amount, kind = kind, label = label, rested = rested or 0, when = now,
+				pct = max > 0 and math.floor(amount / max * 1000 + 0.5) / 10 or nil }
+		end
+		demoLines = on and { line(242, "kill", "Defias Pillager", 121), line(1150, "quest", "The Defias Brotherhood"),
+			line(180, "explore", "Discovered Moonbrook"), line(36, "gather", "Gathering") } or nil
+		offset = 0
+		Feed:Render()
 	end)
 end

@@ -284,13 +284,13 @@ add({ key = "fkick", name = "Counterspell button", group = "Fight",
 	end })
 
 add({ key = "fmana", name = "Mana: gem early, Evocation only when the filler is unaffordable", group = "Fight",
-	desc = "Fire mage: Pyroblast too dear but Fireball fine is not 'out of mana'. Low on mana with a gem: the gem is suggested while you can still cast.",
+	desc = "Fire mage against an elite: Pyroblast too dear but Fireball fine is not 'out of mana'. Low on mana with a gem: the gem is suggested while you can still cast.",
 	zone = TARREN,
 	player = { talents = { 0, 20, 0 } },
 	settings = { hud = { fireballFiller = true } },
 	setup = function(e)
 		noGems()
-		e.SC.a = SC.spawn("farmer", { dist = 22, angle = 0 })
+		e.SC.a = SC.spawn("farmer", { dist = 22, angle = 0, classification = "elite" })
 	end,
 	script = function(e)
 		local a = e.SC.a

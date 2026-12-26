@@ -33,7 +33,11 @@ local function sales()
 	return ME.root.ahSales[key]
 end
 
-local lastNoted = {} -- index -> { key, at }: the same payment taken twice in a row
+-- index -> { key, at }: one payment is reported more than once (by this
+-- button and by the hook, and again if the take is repeated). The number
+-- of mails is part of the key: a paid mail disappears, so an equal sale
+-- that moves up to the same place in the list is another one.
+local lastNoted = {}
 local function noteSale(index)
 	local get = G("GetInboxInvoiceInfo")
 	if not get then return end
@@ -42,7 +46,8 @@ local function noteSale(index)
 	local _, _, sender, subject, money = try(G("GetInboxHeaderInfo"), index)
 	money = tonumber(ME.Plain(money)) or 0
 	if money <= 0 then return end
-	local key = tostring(ME.Plain(sender)) .. tostring(ME.Plain(subject)) .. money
+	local shown, total = try(G("GetInboxNumItems"))
+	local key = table.concat({ tostring(ME.Plain(sender)), tostring(ME.Plain(subject)), money, tostring(ME.Plain(shown)), tostring(ME.Plain(total)) }, "|")
 	local prev = lastNoted[index]
 	if prev and prev.key == key and GetTime() - prev.at < 5 then return end
 	lastNoted[index] = { key = key, at = GetTime() }

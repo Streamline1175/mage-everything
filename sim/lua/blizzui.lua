@@ -96,13 +96,18 @@ for i = 1, 12 do
 	b.range:SetAllPoints()
 	b.range:SetColorTexture(0.8, 0.1, 0.1, 0.35)
 	b.range:Hide()
+	-- A macro's name along the bottom.
+	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.text:SetPoint("BOTTOM", 0, 2)
 	b.slot = i
 	b:SetScript("OnClick", function(self) B.UseAction(self.slot) end)
 	b:SetScript("OnEnter", function(self)
 		local a = W.actions[self.slot]
 		if not a then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		if a.kind == "spell" then GameTooltip:SetSpellByID(a.id) else GameTooltip:SetItemByID(a.id) end
+		local kind, id = a.kind, a.id
+		if a.macro then kind, id = W.macroShows(a.macro) end
+		if kind == "spell" then GameTooltip:SetSpellByID(id) elseif kind == "item" then GameTooltip:SetItemByID(id) else GameTooltip:SetText(a.macro and a.macro.name or "Macro") end
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	B.buttons[i] = b
@@ -110,7 +115,9 @@ end
 function B.UseAction(slot)
 	local a = W.actions[slot]
 	if not a then return end
-	if a.kind == "spell" then W.cast(a.id) else W.useItem(a.id) end
+	if a.kind == "spell" then W.cast(a.id)
+	elseif a.kind == "macro" then if a.macro then W.runMacro(a.macro.body) end
+	else W.useItem(a.id) end
 end
 function B.RefreshBar()
 	for i, b in ipairs(B.buttons) do
@@ -118,13 +125,19 @@ function B.RefreshBar()
 		if a then
 			local s = a.kind == "spell" and W.spells[a.id]
 			local it = a.kind == "item" and W.item(a.id)
-			b.icon:SetTexture(s and s.icon or it and it.icon)
+			b.icon:SetTexture(a.macro and W.macroIcon(a.macro) or s and s.icon or it and it.icon)
+			b.text:SetText(a.macro and a.macro.name or "")
 			local usable, nomana = true, false
 			if s then usable, nomana = C_Spell.IsSpellUsable(a.id) end
 			usable, nomana = UI.reveal(usable), UI.reveal(nomana)
 			if nomana then b.icon:SetVertexColor(0.3, 0.3, 0.8) elseif not usable then b.icon:SetVertexColor(0.4, 0.4, 0.4) else b.icon:SetVertexColor(1, 1, 1) end
 			local left, st, dur = 0, 0, 0
 			if s then left, st, dur = W.cdLeft(a.id) end
+			if a.macro then
+				st, dur = GetActionCooldown(i)
+				st, dur = UI.reveal(st), UI.reveal(dur)
+				left = dur > 0 and st + dur - W.now or 0
+			end
 			if left <= 0 and s and (s.gcd or 0) > 0 and W.now < P.gcdEnd then st, dur, left = P.gcdEnd - 1.5, 1.5, 1 end
 			if left > 0 then
 				local cs = ST[b.cd]
@@ -134,6 +147,7 @@ function B.RefreshBar()
 			b.range:SetShown(s and tu and tu ~= P and not W.SELF_SPELLS[s.name] and not W.inRange(s, tu) or false)
 		else
 			b.icon:SetTexture(nil)
+			b.text:SetText("")
 			b.cd:Clear()
 			b.range:Hide()
 		end

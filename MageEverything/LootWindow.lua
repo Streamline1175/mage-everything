@@ -141,7 +141,10 @@ build[1] = function(out)
 	end
 	out[#out + 1] = { "Kills", tostring(s.kills), icon = ICON.mob }
 	if s.kills > 0 then
-		out[#out + 1] = { "Value per kill", money((s.coin + s.items) / s.kills) }
+		-- Without what you picked, mined or fished: that came from no kill.
+		local by = s.bySource or {}
+		local fromKills = next(by) and (by.Mobs or 0) + (by.Skinning or 0) or s.coin + s.items
+		out[#out + 1] = { "Value per kill", money(fromKills / s.kills) }
 		out[#out + 1] = { "Kills since a green or better dropped", tostring(s.sinceGreen) }
 	end
 	if (s.left or 0) > 0 then
@@ -882,8 +885,8 @@ local function create()
 	frame.reportBtn = footer("Report to party", 110, function() ME.Dungeon:Report() end)
 	frame.reportBtn:SetPoint("BOTTOMRIGHT", -10, 7)
 	frame.resetBtn = footer("Forget mob data", 110, function()
-		ME.Farm:Reset()
-		ME:Print("Mob loot data for this character cleared.")
+		ME.Confirm("Forget what every mob dropped for this character? Drop chances and gold per hour start over.", function() return ME.Farm:Reset() end,
+			{ yes = "Forget", what = "forgetting the mob data", done = "Mob data forgotten." })
 	end)
 	frame.resetBtn:SetPoint("BOTTOMRIGHT", -10, 7)
 	frame.zoneBtn = footer("", 130, function()

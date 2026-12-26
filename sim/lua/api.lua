@@ -54,6 +54,9 @@ Enum = {
 	ItemQuality = { Poor = 0, Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5 },
 	ItemClass = { Consumable = 0, Container = 1, Weapon = 2, Gem = 3, Armor = 4, Reagent = 5, Projectile = 6, Tradegoods = 7, Recipe = 9, Quest = 12, Key = 13, Miscellaneous = 15 },
 	QuestFrequency = { Default = 0, Daily = 1, Weekly = 2 },
+	BagIndex = { Accountbanktab = -3, Characterbanktab = -2, Keyring = -1, Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5,
+		CharacterBankTab_1 = 6, CharacterBankTab_2 = 7, CharacterBankTab_3 = 8, CharacterBankTab_4 = 9, CharacterBankTab_5 = 10, CharacterBankTab_6 = 11,
+		CharacterBankTab_7 = 12, CharacterBankTab_8 = 13, CharacterBankTab_9 = 14, AccountBankTab_1 = 15 },
 	UIWidgetVisualizationType = {},
 }
 CurveConstants = { ScaleTo100 = 1, Reverse = 2 }
@@ -297,7 +300,7 @@ A["C_Secrets.HasSecretRestrictions"] = function() return W.restricted("any") end
 -- Spells
 ---------------------------------------------------------------------------
 local function S(x) return W.spell(reveal(x)) end
-A["C_Spell.GetSpellName"] = function(id) local s = S(id) return s and s.name end
+A["C_Spell.GetSpellName"] = function(id) local s = S(id) return s and s.name or W.gatheringName(reveal(id)) end
 A["C_Spell.GetSpellTexture"] = function(id) local s = S(id) return s and (s.icon or 136243), s and (s.icon or 136243) end
 A["C_Spell.GetSpellInfo"] = function(id)
 	local s = S(id)
@@ -435,14 +438,27 @@ A.GetActionInfo = function(slot)
 	if not a then return nil end
 	if a.kind == "spell" then return "spell", a.id, "spell" end
 	if a.kind == "item" then return "item", a.id end
+	if a.kind == "macro" and a.macro then
+		-- Named by the spell or item it shows now, not by its number.
+		local kind, id = W.macroShows(a.macro)
+		if kind then return "macro", id, kind end
+		return "macro", W.macroIndex(a.macro), ""
+	end
 	if a.kind == "macro" then return "macro", a.id end
 end
 A.HasAction = function(slot) return W.actions[reveal(slot)] ~= nil end
-A.GetActionTexture = function(slot) local a = W.actions[slot] if a and a.kind == "spell" then local s = W.spells[a.id] return s and s.icon end if a and a.kind == "item" then local it = W.item(a.id) return it and it.icon end end
-A.GetActionCooldown = function(slot) local a = W.actions[slot] if a and a.kind == "spell" then local _, st, d = W.cdLeft(a.id) return st or 0, d or 0, 1, 1 end return 0, 0, 1, 1 end
+A.GetActionTexture = function(slot) local a = W.actions[slot] if a and a.macro then return W.macroIcon(a.macro) end if a and a.kind == "spell" then local s = W.spells[a.id] return s and s.icon end if a and a.kind == "item" then local it = W.item(a.id) return it and it.icon end end
+A.GetActionCooldown = function(slot) local a = W.actions[slot]
+	if a and a.macro then
+		local kind, id = W.macroShows(a.macro)
+		if kind == "item" then local st, d = W.itemCooldown(id) return st, d, 1, 1 end
+		if kind == "spell" then local _, st, d = W.cdLeft(id) return st or 0, d or 0, 1, 1 end
+	end
+	if a and a.kind == "spell" then local _, st, d = W.cdLeft(a.id) return st or 0, d or 0, 1, 1 end return 0, 0, 1, 1 end
 A.IsUsableAction = function(slot) local a = W.actions[slot] if not a then return false, false end if a.kind == "spell" then return A["C_Spell.IsSpellUsable"](a.id) end return true, false end
 A.IsActionInRange = function(slot, tok) local a = W.actions[slot] if a and a.kind == "spell" then return A["C_Spell.IsSpellInRange"](a.id, tok or "target") end end
-A.GetActionText = function() return nil end
+A.GetActionText = function(slot) local a = W.actions[reveal(slot)] return a and a.macro and a.macro.name or nil end
+A["C_ActionBar.GetActionText"] = A.GetActionText
 A.GetActionCount = function(slot) local a = W.actions[slot] if a and a.kind == "item" then return W.itemCount(a.id) end return 0 end
 A.IsCurrentAction = function(slot) local a = W.actions[slot] return a ~= nil and a.kind == "spell" and P.cast ~= nil and P.cast.id == a.id end
 local BINDINGS = { ACTIONBUTTON1 = "1", ACTIONBUTTON2 = "2", ACTIONBUTTON3 = "3", ACTIONBUTTON4 = "4", ACTIONBUTTON5 = "5", ACTIONBUTTON6 = "6",
@@ -473,9 +489,79 @@ A.ClearOverrideBindings = function(owner)
 end
 A.GetActionBarPage = function() return 1 end
 A.GetCurrentBindingSet = function() return 1 end
-A.GetMacroSpell = function() return nil end
-A.GetMacroInfo = function() return nil end
-A.GetNumMacros = function() return 0, 0 end
+
+-- Macros: up to 120 of the account (1-120), then 30 of the character
+-- (121-150), each list in order of name. A button keeps hold of its macro
+-- whatever number it has.
+W.macros = { shared = {}, mine = {} }
+local function macroAt(x)
+	x = reveal(x)
+	if rawtype(x) == "number" then
+		if x > 120 then return W.macros.mine[x - 120] end
+		return W.macros.shared[x]
+	end
+	for _, l in ipairs({ W.macros.mine, W.macros.shared }) do
+		for _, m in ipairs(l) do if rawtype(x) == "string" and m.name:lower() == x:lower() then return m end end
+	end
+end
+function W.macroIndex(m)
+	for i, x in ipairs(W.macros.shared) do if x == m then return i end end
+	for i, x in ipairs(W.macros.mine) do if x == m then return 120 + i end end
+	return 0
+end
+function W.macroIcon(m)
+	if m.icon and m.icon ~= 134400 then return m.icon end
+	local kind, id = W.macroShows(m)
+	if kind == "spell" then return W.spells[id].icon elseif kind == "item" then return W.item(id).icon end
+	return 134400
+end
+local function macrosChanged(m)
+	W.fire("UPDATE_MACROS")
+	for slot, a in pairs(W.actions) do if a.macro == m then W.fire("ACTIONBAR_SLOT_CHANGED", slot) end end
+end
+local function macroBlocked(what)
+	if not P.lockdown and not P.combat then return false end
+	UI.Violation("protected", what .. " in combat (blocked)")
+	W.fire("ADDON_ACTION_BLOCKED", "MageEverything", what .. "()")
+	return true
+end
+A.GetNumMacros = function() return #W.macros.shared, #W.macros.mine end
+A.GetMacroInfo = function(x) local m = macroAt(x) if m then return m.name, W.macroIcon(m), m.body end end
+A.GetMacroBody = function(x) local m = macroAt(x) return m and m.body end
+A.GetMacroIndexByName = function(x) local m = macroAt(x) return m and W.macroIndex(m) or 0 end
+A.GetMacroSpell = function(x) local m = macroAt(x) if m then local kind, id = W.macroShows(m) if kind == "spell" then return id end end end
+A.CreateMacro = function(name, icon, body, mine)
+	if macroBlocked("CreateMacro") then return end
+	local l = mine and W.macros.mine or W.macros.shared
+	if #l >= (mine and 30 or 120) then error("CreateMacro() failed: no more macros can be made") end
+	local m = { name = name, icon = icon, body = tostring(body or ""):sub(1, 255) }
+	l[#l + 1] = m
+	table.sort(l, function(a, b) return a.name:lower() < b.name:lower() end)
+	macrosChanged(m)
+	return W.macroIndex(m)
+end
+A.EditMacro = function(x, name, icon, body)
+	if macroBlocked("EditMacro") then return end
+	local m = macroAt(x)
+	if not m then error("EditMacro() invalid macro slot") end
+	m.name, m.icon, m.body = name or m.name, icon or m.icon, body and tostring(body):sub(1, 255) or m.body
+	macrosChanged(m)
+	return W.macroIndex(m)
+end
+A.DeleteMacro = function(x)
+	if macroBlocked("DeleteMacro") then return end
+	local m = macroAt(x)
+	for _, l in ipairs({ W.macros.mine, W.macros.shared }) do
+		for i = #l, 1, -1 do if l[i] == m then table.remove(l, i) end end
+	end
+	W.fire("UPDATE_MACROS")
+	for slot, a in pairs(W.actions) do if a.macro == m then W.actions[slot] = nil W.fire("ACTIONBAR_SLOT_CHANGED", slot) end end
+end
+A.PickupMacro = function(x)
+	if macroBlocked("PickupMacro") then return end
+	local m = macroAt(x)
+	if m then W.cursor = { kind = "macro", id = W.macroIndex(m), macro = m } W.fire("CURSOR_CHANGED", false) end
+end
 
 -- Cursor and placing actions (protected in combat).
 W.cursor = nil
@@ -489,8 +575,8 @@ A.PlaceAction = function(slot)
 	local c = W.cursor
 	if c then
 		local old = W.actions[slot]
-		W.actions[slot] = { kind = c.kind, id = c.id }
-		W.cursor = old and { kind = old.kind, id = old.id } or nil
+		W.actions[slot] = { kind = c.kind, id = c.id, macro = c.macro }
+		W.cursor = old and { kind = old.kind, id = old.id, macro = old.macro } or nil
 		W.fire("ACTIONBAR_SLOT_CHANGED", slot)
 	end
 end
@@ -498,7 +584,7 @@ A.PickupAction = function(slot)
 	if P.combat then UI.Violation("protected", "PickupAction in combat (blocked)") return end
 	local a = W.actions[slot]
 	W.actions[slot] = nil
-	W.cursor = a and { kind = a.kind, id = a.id } or nil
+	W.cursor = a and { kind = a.kind, id = a.id, macro = a.macro } or nil
 	W.fire("ACTIONBAR_SLOT_CHANGED", slot)
 end
 
@@ -595,7 +681,7 @@ A["C_Item.GetItemMaxStackSizeByID"] = function(id) local it = itemOf(id) return 
 A["C_Item.GetItemLink"] = function(loc) return nil end
 A["C_Item.GetItemCount"] = function(id) local it = itemOf(id) return it and W.itemCount(it.id) or 0 end
 A.GetItemCount = A["C_Item.GetItemCount"]
-A["C_Item.GetItemCooldown"] = function() return 0, 0, true end
+A["C_Item.GetItemCooldown"] = function(id) local it = itemOf(id) local st, d = W.itemCooldown(it and it.id) return st, d, true end
 A["C_Item.IsItemInRange"] = function(id, t) local u = U(t or "target") if not u then return nil end return u.dist <= 30 end
 A["C_Item.DoesItemExistByID"] = function(id) return itemOf(id) ~= nil end
 A["C_Item.IsItemDataCachedByID"] = function() return true end
@@ -641,7 +727,7 @@ end
 A["C_Container.PickupContainerItem"] = function(b, s) local x = P.bags[b] and P.bags[b][s] if x then W.cursor = { kind = "item", id = x.id, bag = b, slot = s }; W.fire("CURSOR_CHANGED", false) end end
 A["C_Container.SortBags"] = function() end
 A["C_Container.GetSortBagsRightToLeft"] = function() return false end
-A["C_Container.GetItemCooldown"] = function() return 0, 0, 1 end
+A["C_Container.GetItemCooldown"] = function(id) local it = itemOf(id) local st, d = W.itemCooldown(it and it.id) return st, d, 1 end
 A["C_Container.GetContainerItemCooldown"] = function() return 0, 0, 1 end
 A.DeleteCursorItem = function()
 	if not W.hardware then
@@ -700,7 +786,7 @@ A.GetLootSlotInfo = function(i)
 end
 A.GetLootSlotLink = function(i) local s = W.lootSlotInfo(i) if s and s.id and not s.taken then return W.item(s.id).link end end
 A.GetLootSourceInfo = function(i) local s = W.lootSlotInfo(i) if s and not s.taken then return W.loot.unit.guid, s.money or s.count end end
-A.LootSlot = function(i) W.lootSlot(i) end
+A.LootSlot = function(i) if W.lootAsked then table.insert(W.lootAsked, i) else W.lootSlot(i) end end
 A.LootSlotHasItem = function(i) local s = W.lootSlotInfo(i) return s ~= nil and s.id ~= nil and not s.taken end
 A.CloseLoot = function() W.closeLoot() end
 A.CanLootUnit = function(guid) local u = W.units[reveal(guid)] if not u then return false, false end return u.lootable, u.lootable end

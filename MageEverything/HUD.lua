@@ -90,7 +90,7 @@ ME.ActionBars, ME.ActionName, ME.ShortKey = BARS, slotName, shortKey
 
 local function rebuildBinds()
 	wipe(binds) wipe(exact) wipe(onBar)
-	local low = {}
+	local low, gems = {}, nil
 	for _, bar in ipairs(BARS) do
 		local shown = not ME.BarSize or ME.BarSize(bar[1]) > 0
 		for i = 1, 12 do
@@ -98,7 +98,12 @@ local function rebuildBinds()
 			local name = slotName(slot)
 			local key = name and GetBindingKey(bar[2] .. i)
 			local id, kind, raw, sure = ME.ActionSpellID(slot)
-			if kind == "macro" then id, sure = ME.MacroSpellID(slot, raw), true end
+			if kind == "macro" then
+				id, sure = ME.MacroSpellID(slot, raw), true
+				-- One key for every mana gem.
+				local k = not gems and ME.Gems and ME.Gems.OnSlot(slot) and GetBindingKey(bar[2] .. i)
+				if k then gems = shortKey(k) end
+			end
 			if id and sure and (key or shown) then onBar[id] = true end
 			if key then
 				key = shortKey(key)
@@ -112,6 +117,12 @@ local function rebuildBinds()
 		end
 	end
 	for name, key in pairs(low) do binds[name] = binds[name] or key end
+	if gems then
+		for _, g in ipairs(ME.GEMS) do
+			local item = "item:" .. g.item
+			binds[item] = binds[item] or gems
+		end
+	end
 end
 
 function ME.Keybind(key)

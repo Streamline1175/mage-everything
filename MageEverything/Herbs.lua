@@ -47,6 +47,8 @@ local NODES = {
 	{ 13466, "Plaguebloom",         285, 310, 350, 385, "Plaguelands, Felwood", 134219 },
 	{ 13467, "Icecap",              290, 315, 355, 390, "Winterspring", 134212 },
 	{ 13468, "Black Lotus",         300, 325, 365, 400, "Burning Steppes, Plaguelands, Silithus, Winterspring", 134202 },
+	{ 248823, "Marefoil",           300, 325, 365, 400, "Mount Hyjal (level 60)", 348547 },
+	{ 248821, "Demonsage",          300, 325, 365, 400, "Mount Hyjal (level 60)", 458175 },
 }
 
 -- Extra herbs that come from nodes rather than having their own.
@@ -56,8 +58,6 @@ local EXTRAS = {
 	{ 249399, "Frilled Lichen", "Scarce: Earthroot to Kingsblood (not Grave Moss)" },
 	{ 249424, "Rosecap",        "Scarce: Liferoot to Purple Lotus" },
 	{ 249274, "Stranglevine",   "Scarce: Sungrass to Icecap" },
-	{ 248823, "Marefoil",       "Endgame herb" },
-	{ 248821, "Demonsage",      "Endgame herb" },
 	{ 248822, "Death Lotus",    "Mount Hyjal, with Enchant Gloves - Lotus Claw" },
 	{ 19726,  "Bloodvine",      "Zul'Gurub, with a Blood Scythe" },
 	{ 268415, "Commonplace Herb Seeds", "Herb nodes (for camping)" },
@@ -226,6 +226,58 @@ local LOTUS = 13468
 local TOGETHER = 1.5     -- seconds: one node's herbs come in one go (the next is a 2 s cast away)
 local nodeAt = -1e9      -- when a herb with a node of its own was last picked
 local loose              -- a lotus whose herb, if it has one, is still to come
+
+-- What came along with each herb, from your own loot:
+-- { [herb] = { picks, got = { [item] = how many } } }.
+local function extraStats()
+	ME.root.herbExtras = ME.root.herbExtras or {}
+	return ME.root.herbExtras
+end
+-- Herbs that now and then hold a Black Lotus (Blizzard: 1-3% of them): 2%,
+-- until your own picks say otherwise.
+local BONUS = { [8846] = true, [13464] = true, [13463] = true, [13465] = true, [13466] = true, [13467] = true, [248821] = true, [248823] = true }
+local BONUS_RATE, BONUS_WEIGHT = 0.02, 100
+
+-- Copper a pick of this herb brings in besides the herb: Swiftthistle,
+-- Wildvine, scarce finds (from your own loot, held back while there are few
+-- picks to go by) and the odd Black Lotus. price(id): copper for one.
+function Herbs.ExtraValue(id, price)
+	local s = extraStats()[id]
+	local picks, got = s and s.picks or 0, s and s.got or {}
+	local v = 0
+	for eid, qty in pairs(got) do
+		if eid ~= LOTUS then v = v + (price(eid) or 0) * qty / (picks + 10) end
+	end
+	if BONUS[id] then
+		v = v + (price(LOTUS) or 0) * ((got[LOTUS] or 0) + BONUS_RATE * BONUS_WEIGHT) / (picks + BONUS_WEIGHT)
+	end
+	return v
+end
+
+local burst -- one node's loot: { at, herb, got }
+local function flush()
+	local b = burst
+	burst = nil
+	if not b then return end
+	local herb = b.herb
+	if not herb and b.got[LOTUS] then herb, b.got[LOTUS] = LOTUS, nil end -- a lotus by itself grew there
+	if not herb then return end
+	local st = extraStats()
+	local s = st[herb] or { picks = 0, got = {} }
+	st[herb] = s
+	s.picks = s.picks + 1
+	for eid, q in pairs(b.got) do s.got[eid] = (s.got[eid] or 0) + q end
+end
+local function note(id, qty, own)
+	local now = GetTime()
+	if burst and now - burst.at >= TOGETHER then flush() end
+	if not burst then
+		burst = { at = now, got = {} }
+		ME.After(TOGETHER + 0.1, function() if burst and GetTime() - burst.at >= TOGETHER then flush() end end)
+	end
+	if own then burst.herb = burst.herb or id else burst.got[id] = (burst.got[id] or 0) + qty end
+end
+
 local function onLoot(text)
 	local link, qty, pushed = ME.Loot.ParseItem(text)
 	local id = link and tonumber(link:match("item:(%d+)"))
@@ -233,6 +285,7 @@ local function onLoot(text)
 	local c = counts()
 	c[id] = (c[id] or 0) + qty
 	Herbs:Refresh()
+	note(id, qty, id ~= LOTUS and Herbs.NodeInfo(id) ~= nil)
 	if id ~= LOTUS then
 		local own = Herbs.NodeInfo(id) ~= nil
 		if own then nodeAt = GetTime() end

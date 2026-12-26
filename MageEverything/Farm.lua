@@ -393,11 +393,15 @@ local pending = {}     -- slot -> { coin, link, qty, guids = { guid = qty } }
 local corpses = {}     -- guid -> corpse record (this session)
 local snapAt = 0
 
+-- What a loot window with a hidden owner can still come from a mob by.
+local FROM_MOBS = { Mobs = true, Skinning = true, Other = true }
 local function newCorpse(guid)
 	local c = corpses[guid]
 	if c then return c end
 	local k = kills[guid]
 	local name = seenName(guid) or (k and k.name)
+	-- Hidden, but you were just picking, mining, fishing or opening it.
+	if guid == "?" and ME.Insights and not FROM_MOBS[ME.Insights:SourceNow()] then name = OBJECTS end
 	-- Not seen by name: the mob you last got XP for, if that was just now.
 	if not name and (isCreature(guid) or guid == "?") then
 		for i = #recent, 1, -1 do
@@ -413,7 +417,8 @@ local function newCorpse(guid)
 		Farm.recent[i] = nil
 	end
 	local m = mob(name)
-	if name == OBJECTS then m.obj = true end
+	-- A herb, a vein or a chest is not a mob, whatever it is called.
+	if isCreature(guid) then m.obj = nil elseif guid ~= "?" or name == OBJECTS then m.obj = true end
 	m.l = m.l + 1
 	if k then
 		k.opened = true
@@ -462,13 +467,17 @@ local function credit(slot)
 	pending[slot] = nil
 	-- For the loot totals when the game hides the loot message's text.
 	ME:Fire("LOOT_SLOT_TAKEN", p.link, p.qty, p.coin)
+	-- (The game gives a pile of coin the quantity 0.)
 	local guids = p.guids
-	if next(guids) == nil then guids = { ["?"] = p.qty or 1 } end
+	if next(guids) == nil then guids = { ["?"] = math.max(1, p.qty or 1) } end
 	local info = p.link and Value:Info(p.link)
 	local each = p.link and (Value:Best(p.link, info)) or 0
 	local id = p.link and tonumber(p.link:match("item:(%d+)"))
 	local totalQty = 0
 	for _, q in pairs(guids) do totalQty = totalQty + q end
+	if totalQty <= 0 then
+		for guid in pairs(guids) do guids[guid], totalQty = 1, totalQty + 1 end
+	end
 	for guid, q in pairs(guids) do
 		local c = newCorpse(guid)
 		local m = mob(c.name)
@@ -533,7 +542,7 @@ function Farm:LastLine()
 	local c = self.last
 	if not c then return nil end
 	local s = self:Stats(c.name)
-	local text = ("%s  |cffffffff%s|r"):format(c.name, Value.Money(c.coin + c.value))
+	local text = ("%s  |cffffffff%s|r"):format(c.name == OBJECTS and "Gathered" or c.name, Value.Money(c.coin + c.value))
 	if s and s.kills >= 2 then
 		text = text .. ("  |cff999999avg %s over %d|r"):format(Value.Money(s.perKill), s.kills)
 	end
@@ -564,13 +573,20 @@ function Farm:Describe()
 			G("GetLootSourceInfo") and "available" or "missing")
 end
 
+-- Forgets this character's mob data; returns an undo.
 function Farm:Reset()
-	data().mobs = {}
+	local d = data()
+	local mobs, last, corpseList, pulls = d.mobs, Farm.last, Farm.recent, Farm.pulls
+	d.mobs = {}
 	Farm.last, Farm.recent, Farm.pulls = nil, {}, {}
 	wipe(corpses)
 	wipe(kills)
 	wipe(recent)
 	ME:Fire("FARM_UPDATED")
+	return function()
+		d.mobs, Farm.last, Farm.recent, Farm.pulls = mobs, last, corpseList, pulls
+		ME:Fire("FARM_UPDATED")
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -615,12 +631,21 @@ local function itemTip(tip, tipData)
 end
 
 function Farm:OnLogin()
+	-- Herbs and veins that versions before 1.44 filed as mobs: looted, but
+	-- never killed, fought or worth XP.
+	for name, m in pairs(data().mobs) do
+		if not m.obj and name ~= "Unknown" and (m.l or 0) > 0 and (m.k or 0) == 0 and (m.xk or 0) == 0 and (m.tk or 0) == 0 then m.obj = true end
+	end
 	-- Snapshot first (this module loads before Chores, whose faster
 	-- auto-loot empties the window on the same event).
 	ME:On("LOOT_READY", snapshot)
 	ME:On("LOOT_OPENED", snapshot)
 	ME:On("LOOT_SLOT_CLEARED", credit)
-	ME:On("LOOT_CLOSED", function() wipe(pending) end)
+	ME:On("LOOT_CLOSED", function()
+		wipe(pending)
+		-- A corpse whose identity the game hides: the next one is another.
+		corpses["?"] = nil
+	end)
 	ME:On("PLAYER_TARGET_CHANGED", function() remember("target") end)
 	ME:On("UPDATE_MOUSEOVER_UNIT", function() remember("mouseover") end)
 	ME:On("NAME_PLATE_UNIT_ADDED", remember)

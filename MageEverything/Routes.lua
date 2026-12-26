@@ -99,11 +99,13 @@ local function calib()
 	return ME.root.routeCalib
 end
 
--- What a pick gives before it is known from your own: a Black Lotus is one
--- (scarce herbs were not doubled), a vein about two ore.
+-- What a pick gives before it is known from your own: a Black Lotus is one,
+-- Mount Hyjal's own herbs about two (herbs that are scarce or belong to one
+-- zone were not doubled), a vein about two ore.
+Routes.ZONE_HERB = { [248821] = true, [248823] = true }
 function Routes.FirstYield(id)
 	if Routes.RARE[id] then return 1 end
-	return ME.Gather.KindOf(id) == "ore" and 2 or DEFAULT_YIELD
+	return (ME.Gather.KindOf(id) == "ore" or Routes.ZONE_HERB[id]) and 2 or DEFAULT_YIELD
 end
 -- Herbs per pick of this herb (yours after 5 picks), and whether it is yours.
 function Routes:Yield(id)
@@ -202,8 +204,9 @@ function Routes:Analyze(map)
 		row.yield, row.ownYield = self:Yield(row.id)
 		local ks = skills[row.kind]
 		row.points, row.colour = ME.Gather.PointsPerPick(row.id, ks)
-		-- A vein also gives stones and gems (what yours have given).
-		row.extra = row.kind == "ore" and ME.Mining.ExtraValue(row.id, function(i) return (self:Price(i)) end) or 0
+		-- What comes along: a vein's stones and gems, a herb's finds and, now
+		-- and then, a Black Lotus.
+		row.extra = (row.kind == "ore" and ME.Mining or ME.Herbs).ExtraValue(row.id, function(i) return (self:Price(i)) end)
 		row.goldPick = row.cash * row.yield + row.extra
 		row.perPick = z.skillUp and row.points or row.goldPick
 		row.canPick = ks ~= nil and ks >= row.req
@@ -478,7 +481,7 @@ local run -- the background jobs (below)
 local building, abandonBuilding -- the loop whose walks are being worked out (below)
 
 local function buildIndex()
-	local npc = G("NpcDB")
+	local npc = ME.Providers.QuestieDB("Npc")
 	local out = false
 	if type(npc) == "table" and type(npc.GetAllIds) == "function" and type(npc.spawns) == "function" then
 		out = {}
@@ -1112,13 +1115,14 @@ function Routes:Pick(i)
 end
 
 -- Whether a herb is cheap here: under routes.cheapPercent of what the best
--- herb you can pick brings a pick.
+-- common herb you can pick brings a pick. Rare ones (Black Lotus) are not the
+-- measure: a spot or two of theirs says nothing about the other stops.
 function Routes:Cheap(z, row)
 	local top = 0
 	for _, r in ipairs(z.herbs) do
-		if r.canPick and r.perPick > top then top = r.perPick end
+		if r.canPick and not Routes.RARE[r.id] then top = math.max(top, r.perPick) end
 	end
-	return row.perPick < top * (db().cheapPercent or 25) / 100
+	return row.perPick * (row.share or 1) < top * (db().cheapPercent or 25) / 100
 end
 
 -- Whether a herb goes in the mixed loop: one you can pick that sells, not
@@ -2864,6 +2868,9 @@ local function buildRow(i)
 		local note = ME.Value.TrustText(row.trust)
 		if note then GameTooltip:AddLine(note, 0.7, 0.7, 0.7) end
 		GameTooltip:AddDoubleLine(row.kind == "ore" and "Ore per vein" or "Herbs per pick", ("%.1f%s"):format(row.yield, row.ownYield and "" or " (assumed)"), 1, 1, 1, 1, 1, 1)
+		if (row.extra or 0) >= 1 then
+			GameTooltip:AddDoubleLine(row.kind == "ore" and "Stones and gems, a vein" or "Finds and the odd lotus, a pick", money(row.extra), 1, 1, 1, 1, 1, 1)
+		end
 		GameTooltip:AddDoubleLine("Spots known here", ("%d"):format(row.spots + 0.5), 1, 1, 1, 1, 1, 1)
 		GameTooltip:AddDoubleLine("Skill needed", ("%d"):format(row.req), 1, 1, 1, 1, 1, 1)
 		local p = Routes.plan
@@ -3639,7 +3646,7 @@ function Routes:RefreshDetails()
 			if h.row.r then l.cols[1]:SetTextColor(h.row.r, h.row.g, h.row.b) end
 			local t = h.row.trust
 			if t and t.perDay and t.perDay > 0 then
-				slow[#slow + 1] = ("%s sells %s a day (TSM region); an hour here gathers %s.%s"):format(h.row.name, num(t.perDay), num(h.herbsH),
+				slow[#slow + 1] = ("%s: an average auction house sells %s a day (TSM); an hour here gathers %s.%s"):format(h.row.name, num(t.perDay), num(h.herbsH),
 					h.herbsH > t.perDay and " That is more than the market takes in a day: list a little at a time, or the price will drop." or "")
 			end
 		end
@@ -3774,12 +3781,16 @@ local ZONES = {
 	{ 1447, "Azshara", 45, 55 }, { 1448, "Felwood", 48, 55 }, { 1449, "Un'Goro Crater", 48, 55 },
 	{ 1428, "Burning Steppes", 50, 58 }, { 1422, "Western Plaguelands", 51, 58 }, { 1423, "Eastern Plaguelands", 53, 60 },
 	{ 1430, "Deadwind Pass", 55, 60 }, { 1451, "Silithus", 55, 60 }, { 1452, "Winterspring", 55, 60 },
+	-- Forever's own.
+	{ 2548, "Riverglades", 35, 45 }, { 2652, "Shen'dralas", 35, 45 }, { 2482, "Mount Hyjal", 60, 60 },
 }
 Routes.ZONES = ZONES
-local KALIMDOR = { [1411] = true, [1412] = true, [1413] = true, [1438] = true, [1439] = true, [1440] = true, [1441] = true,
-	[1442] = true, [1443] = true, [1444] = true, [1445] = true, [1446] = true, [1447] = true, [1448] = true, [1449] = true,
-	[1450] = true, [1451] = true, [1452] = true }
-local function continent(map) if not map then return nil end return KALIMDOR[map] and "Kalimdor" or "Eastern Kingdoms" end
+-- The continent a zone or city is on; nil for a dungeon or an island.
+Routes.CONTINENT = { [1453] = "Eastern Kingdoms", [1455] = "Eastern Kingdoms", [1458] = "Eastern Kingdoms" }
+for _, m in ipairs({ 1411, 1412, 1413, 1438, 1439, 1440, 1441, 1442, 1443, 1444, 1445, 1446, 1447, 1448, 1449, 1450, 1451, 1452,
+	1454, 1456, 1457, 2482, 2652 }) do Routes.CONTINENT[m] = "Kalimdor" end
+for _, z in ipairs(ZONES) do Routes.CONTINENT[z[1]] = Routes.CONTINENT[z[1]] or "Eastern Kingdoms" end
+local function continent(map) return map and Routes.CONTINENT[map] or nil end
 
 -- How a zone suits your level: "safe" (its mobs top out at most 2 levels
 -- above you), "careful" (it starts at or below your level, but parts go up

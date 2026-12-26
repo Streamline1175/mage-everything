@@ -34,13 +34,31 @@ local function loaded(name)
 end
 P.Loaded = loaded
 
+-- QuestieDB's data: kind is "Npc", "Item" or "Support". Asked for through
+-- its library function (contract 7); older versions only have the globals,
+-- which it means to drop.
+local questieLib
+function P.QuestieDB(kind)
+	local get = G("GetLibQuestieDB")
+	if questieLib == nil and type(get) == "function" then
+		local lib = try(get, 7, "MageEverything")
+		questieLib = type(lib) == "table" and lib or false
+	end
+	local part = questieLib and questieLib[kind]
+	if type(part) == "table" then return part end
+	if kind == "Npc" then return G("NpcDB") end
+	if kind == "Item" then return G("ItemDB") end
+	local old = G("LibQuestieDB")
+	return type(old) == "table" and old[kind] or nil
+end
+local function questieHere() return type(G("GetLibQuestieDB")) == "function" or type(G("LibQuestieDB")) == "table" end
+
 ---------------------------------------------------------------------------
 -- What is installed (for /mage diag and the options page)
 ---------------------------------------------------------------------------
 function P:Status()
-	local q = G("LibQuestieDB")
 	local list = {
-		{ "QuestieDB", type(q) == "table", "item drop sources and vendors" },
+		{ "QuestieDB", questieHere(), "item drop sources and vendors" },
 		{ "Questie", type(G("Questie")) == "table", "quest marks data" },
 		{ "Dungeon Quest Atlas", type(G("DungeonQuestAtlasAPI")) == "table", "dungeon quests and boss loot" },
 		{ "Pawn", type(G("PawnIsItemAnUpgrade")) == "function", "upgrade percentages" },
@@ -86,7 +104,7 @@ P.RECOMMENDED = {
 		why = "Where an item drops and who sells it, vendor arrows, quest-mark data, and the elite camps and high-level mobs herb routes steer around.",
 		list = {
 			{ "Questie", names = { "Questie" }, active = function() return type(G("Questie")) == "table" end, powers = "quest marks, drop sources, vendors and route danger" },
-			{ "QuestieDB", names = { "QuestieDB", "LibQuestieDB" }, active = function() return type(G("LibQuestieDB")) == "table" end, powers = "the item, NPC and spawn data Questie reads" },
+			{ "QuestieDB", names = { "QuestieDB", "LibQuestieDB" }, active = questieHere, powers = "the item, NPC and spawn data Questie reads" },
 		} },
 	{ "Herbs and getting there", top = true,
 		why = "Herb spots you have never visited, walking paths around cliffs and water, and an arrow to the next stop.",
@@ -336,8 +354,8 @@ local function areaName(areaID)
 	local name = M and M.GetAreaInfo and try(M.GetAreaInfo, areaID)
 	if not name then
 		-- QuestieDB's own zone table knows AreaIDs too.
-		local q = G("LibQuestieDB")
-		local z = q and q.Support and try(q.Support.Get, "ZoneDB")
+		local q = P.QuestieDB("Support")
+		local z = type(q) == "table" and try(q.Get, "ZoneDB")
 		local db = type(z) == "table" and (z.db or z)
 		local entry = type(db) == "table" and db[areaID]
 		name = type(entry) == "table" and (entry.name or entry[1]) or (type(entry) == "string" and entry) or nil
@@ -347,12 +365,12 @@ local function areaName(areaID)
 end
 
 local function npcName(id)
-	local npc = G("NpcDB")
+	local npc = P.QuestieDB("Npc")
 	return npc and try(npc.name, id)
 end
 
 local function npcZone(id)
-	local npc = G("NpcDB")
+	local npc = P.QuestieDB("Npc")
 	local z = npc and try(npc.zoneID, id)
 	if (not z or z == 0) and npc then
 		local spawns = try(npc.spawns, id)
@@ -372,7 +390,7 @@ function P:Drops(itemID, limit)
 			out[#out + 1] = { name = s.who, where = s.where, chance = tonumber(s.chance), source = "Dungeon Quest Atlas" }
 		end
 	end
-	local item = G("ItemDB")
+	local item = P.QuestieDB("Item")
 	local npcs = item and try(item.npcDrops, itemID)
 	if type(npcs) == "table" then
 		for _, id in ipairs(npcs) do
@@ -389,7 +407,7 @@ end
 -- Vendors that sell an item: { { name, where, npcID, map, x, y } }.
 function P:Vendors(itemID, limit)
 	local out = {}
-	local item = G("ItemDB")
+	local item = P.QuestieDB("Item")
 	local ids = item and itemID and try(item.vendors, itemID)
 	if type(ids) ~= "table" then return out end
 	for _, id in ipairs(ids) do
@@ -405,8 +423,8 @@ local areaToMap
 local function uiMapOf(areaID)
 	if areaToMap == nil then
 		areaToMap = false
-		local q = G("LibQuestieDB")
-		local z = q and q.Support and try(q.Support.Get, "ZoneDB")
+		local q = P.QuestieDB("Support")
+		local z = type(q) == "table" and try(q.Get, "ZoneDB")
 		local raw = type(z) == "table" and type(z.private) == "table" and z.private.areaIdToUiMapId
 		local load = G("loadstring")
 		if type(raw) == "string" and load then
@@ -424,7 +442,7 @@ P.UiMapOf = uiMapOf
 
 -- Where an NPC stands, as a map point for a waypoint: uiMapID, x, y (0-1).
 function P:NpcPlace(npcID)
-	local npc = G("NpcDB")
+	local npc = P.QuestieDB("Npc")
 	local spawns = npc and try(npc.spawns, npcID)
 	if type(spawns) ~= "table" then return nil end
 	for areaID, list in pairs(spawns) do
@@ -614,7 +632,7 @@ function P:WaypointVendor(itemIDs, label)
 		if pick and pick.where == zone then break end
 	end
 	if not pick then
-		ME:Print(type(G("ItemDB")) == "table" and ("No vendor found for " .. label .. ".") or "Install Questie (with QuestieDB) to find vendors.")
+		ME:Print(P.QuestieDB("Item") and ("No vendor found for " .. label .. ".") or "Install Questie (with QuestieDB) to find vendors.")
 		return false
 	end
 	local ok, how = self:Waypoint(pick.map, pick.x, pick.y, pick.name)

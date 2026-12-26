@@ -707,13 +707,18 @@ function ME.CannibalizeCorpse()
 	return true
 end
 
-local GEMS = { 8008, 8007, 5513, 5514 } -- Mana Ruby, Citrine, Jade, Agate
--- Most mana each gem gives back (classic values), so it is used only once
--- that much is missing and none of it is wasted.
-local GEM_MANA = { [8008] = 1200, [8007] = 925, [5513] = 650, [5514] = 425 }
+-- The most mana a gem gives back, so it is used only once that much is
+-- missing and none of it is wasted.
 function ME.GemMana(key)
 	local id = ME.ItemID(key)
-	return id and GEM_MANA[id] or nil
+	for _, g in ipairs(ME.GEMS) do if g.item == id then return g.most end end
+end
+
+-- In a dungeon or a raid.
+function ME.InDungeon()
+	local inside, kind = Try(rawget(_G, "IsInInstance"))
+	kind = Plain(kind)
+	return Bool(inside) and (kind == "party" or kind == "raid")
 end
 
 -- Is at least `amount` mana missing? Reads mana directly where the game
@@ -728,7 +733,6 @@ function ME.ManaMissingAtLeast(amount)
 	local below = ME.ManaBelow((max - amount) / max)
 	return below
 end
--- Best mana gem in the bags that is off cooldown, as an "item:<id>" key.
 -- Loss of control that Will of the Forsaken breaks (fear, charm, sleep).
 -- Returns true when one of those is on you, "unknown" when you have lost
 -- control but the game hides the kind, false when in control, nil when the
@@ -757,20 +761,24 @@ function ME.Controlled()
 	return unknown and "unknown" or false
 end
 
+-- The biggest mana gem in the bags that is off cooldown, as an "item:<id>"
+-- key, and how many more you carry.
 function ME.ReadyManaGem()
 	if not (C_Item and C_Item.GetItemCount) then return nil end
-	for _, id in ipairs(GEMS) do
-		local n = Plain(Try(C_Item.GetItemCount, id), 0) or 0
-		if n > 0 then
-			local start, dur = Try(C_Item.GetItemCooldown, id)
+	local best, more = nil, 0
+	for _, g in ipairs(ME.GEMS) do
+		local n = Plain(Try(C_Item.GetItemCount, g.item), 0) or 0
+		if n > 0 and best then more = more + 1
+		elseif n > 0 then
+			local start, dur = Try(C_Item.GetItemCooldown, g.item)
 			start, dur = Plain(start), Plain(dur)
 			-- Unreadable cooldown: assume ready rather than hide the option.
-			if not (start and dur and dur > 1.6 and start + dur > now()) then
-				return "item:" .. id
-			end
+			-- (Shared: with this one not ready, none is.)
+			if start and dur and dur > 1.6 and start + dur > now() then return nil end
+			best = "item:" .. g.item
 		end
 	end
-	return nil
+	return best, more
 end
 
 ---------------------------------------------------------------------------

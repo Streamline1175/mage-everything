@@ -212,7 +212,7 @@ function SC.gather(u)
 	W.setToken("softinteract", u.guid)
 	W.fire("PLAYER_SOFT_INTERACT_CHANGED", nil, u.guid)
 	SIMHOST_LOG("world", "gathering " .. u.name)
-	P.cast = { id = 2366, s = { name = "Herb Gathering", icon = 136246 }, guid = "Cast-gather", start = W.now, endAt = W.now + 1.5, target = u }
+	P.cast = { id = 2366, s = { name = "Herbalism", icon = 136246 }, guid = "Cast-gather", start = W.now, endAt = W.now + 1.5, target = u }
 	P.cast.onDone = function()
 		W.fire("UNIT_SPELLCAST_STOP", "player", "Cast-gather", 2366)
 		W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-gather", 2366)

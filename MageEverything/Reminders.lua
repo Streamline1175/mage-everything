@@ -10,9 +10,6 @@ local root
 local buttons = {}
 local SIZE = 38
 local GAP = 8 -- between reminder slots
-local GEMS = { 8008, 8007, 5513, 5514 } -- Mana Ruby, Citrine, Jade, Agate
-local GEM_SPELLS = { "ConjureManaRuby", "ConjureManaCitrine", "ConjureManaJade", "ConjureManaAgate" }
-local GEM_NAMES = { "Ruby", "Citrine", "Jade", "Agate" }
 
 local function itemCount(id)
 	local n = C_Item and C_Item.GetItemCount and ME.Try(C_Item.GetItemCount, id)
@@ -88,11 +85,7 @@ local lastHurtAt = 0
 local wantedUntil, wantedWhy = 0, nil
 local WANTED_FOR = 120
 
-local function inDungeon()
-	local inside, kind = IsInInstance()
-	kind = ME.Plain(kind)
-	return ME.Bool(inside) and (kind == "party" or kind == "raid")
-end
+local inDungeon = ME.InDungeon
 
 -- A party member who uses mana and is low on it (out of combat only; the
 -- values can be hidden, and then nobody counts as low).
@@ -214,6 +207,7 @@ local function evaluate()
 	t0 = lap("reminders: group", t0)
 
 	local water, food = bestItem(WATER), bestItem(FOOD)
+	local gemsMissing = 0
 	if db.conjure then
 		-- Low stock, not only none: more in a dungeon or when the group needs it.
 		local more, why = groupNeed(db)
@@ -226,22 +220,17 @@ local function evaluate()
 	if db.gem then
 		if db.gemAll ~= false then
 			-- One of each gem can be carried: remind for every known one missing.
-			local missing = {}
-			for i, id in ipairs(GEMS) do
-				if ME.Known(GEM_SPELLS[i]) and itemCount(id) == 0 then missing[#missing + 1] = i end
-			end
-			for _, i in ipairs(missing) do
-				list[#list + 1] = { key = GEM_SPELLS[i], label = #missing == 1 and "Mana gem" or GEM_NAMES[i],
-					tip = { ("You have no Mana %s. You can carry one of each gem you know."):format(GEM_NAMES[i]),
+			local missing = ME.Gems:List().missing
+			for _, g in ipairs(missing) do
+				list[#list + 1] = { key = g.key, label = #missing == 1 and "Mana gem" or g.name,
+					tip = { ("You have no Mana %s. You can carry one of each gem you know."):format(g.name),
+						("It gives %d-%d mana in a fight and costs %d to conjure: do it before you drink."):format(g.least, g.most, g.cost),
 						"Click to conjure." } }
 			end
+			gemsMissing = #missing
 		else
-			local have = false
-			for _, id in ipairs(GEMS) do
-				if itemCount(id) > 0 then have = true break end
-			end
-			local key = ME.FirstKnown(unpack(GEM_SPELLS))
-			if key and not have then list[#list + 1] = { key = key, label = "Mana gem" } end
+			local l = ME.Gems:List()
+			if l.known[1] and #l.carried == 0 then list[#list + 1] = { key = l.known[1].key, label = "Mana gem" } end
 		end
 	end
 
@@ -304,11 +293,12 @@ local function evaluate()
 		local low = ME.ManaBelow(db.drinkAt)
 		if low == true then
 			-- Proven low from spell costs: a normal, fully visible button.
-			list[#list + 1] = { key = "ConjureWater", label = "Drink", item = water, tip = { "Click to drink." } }
+			list[#list + 1] = { key = "ConjureWater", label = "Drink", item = water, tip = { "Click to drink.",
+				gemsMissing > 0 and "Conjure your missing mana gems first: this drink pays for them." or nil } }
 		elseif low == nil then
 			-- Cannot be worked out: fall back to the fade-in button.
 			list[#list + 1] = { key = "ConjureWater", label = "Drink", item = water, need = "mana",
-				tip = { "Click to drink." } }
+				tip = { "Click to drink.", gemsMissing > 0 and "Conjure your missing mana gems first: this drink pays for them." or nil } }
 		end
 	end
 	t0 = lap("reminders: drink", t0)

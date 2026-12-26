@@ -38,10 +38,11 @@ local function maxLevel()
 	return 60
 end
 
-local function atCap()
+function XP.AtCap()
 	if IsXPUserDisabled and ME.Bool(ME.Try(IsXPUserDisabled)) then return true end
 	return (UnitLevel("player") or 1) >= maxLevel()
 end
+local atCap = XP.AtCap
 
 -- XP from the quest log: ready (finished quests waiting to be handed in),
 -- all (every quest in the log), and how many quests gave a number. The
@@ -100,7 +101,9 @@ end
 
 -- Kills left at the pace of the last few kills. Uses each kill's base XP
 -- (without the rested bonus) and then applies the rested pool properly:
--- while rested lasts a kill is worth double, afterwards single.
+-- while rested lasts a kill is worth double, afterwards single. The pool is
+-- the stretch of the bar you fill at that double rate (the game marks its
+-- end on its own bar), so a rested kill uses up twice its base XP.
 local function killsToLevel(remaining, rested)
 	local n = #session.recent
 	if n == 0 then return nil end
@@ -108,7 +111,7 @@ local function killsToLevel(remaining, rested)
 	for i = 1, n do sum = sum + session.recent[i] end
 	local base = sum / n
 	if base <= 0 then return nil end
-	local restedKills = math.floor((rested or 0) / base)
+	local restedKills = math.floor((rested or 0) / (2 * base))
 	if remaining <= restedKills * 2 * base then
 		return math.ceil(remaining / (2 * base)), base
 	end
@@ -125,7 +128,7 @@ local function longDuration(sec)
 end
 XP.LongDuration = longDuration
 -- rested XP now, the cap, seconds to full while resting, kills it covers
--- (each rested kill uses up its base XP from the pool and gives double).
+-- (each rested kill gives double and uses that much of the pool).
 function XP.RestedPlan()
 	local max = ME.Plain(UnitXPMax("player")) or 0
 	local rested = ME.Plain(GetXPExhaustion()) or 0
@@ -137,7 +140,7 @@ function XP.RestedPlan()
 	if n > 0 then
 		local sum = 0
 		for i = 1, n do sum = sum + session.recent[i] end
-		if sum > 0 then kills = math.floor(rested / (sum / n)) end
+		if sum > 0 then kills = math.floor(rested / (2 * sum / n)) end
 	end
 	return rested, cap, toFull, kills
 end

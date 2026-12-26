@@ -31,6 +31,12 @@ local function refreshNeeded()
 	if ME.Known("SlowFall") or ME.Known("Study") then needed.feather = true end
 end
 
+-- One of these: never sold or thrown away for you.
+function Reagents.Is(id)
+	for _, r in ipairs(LIST) do if r.id == id then return true end end
+	return false
+end
+
 local function count(id)
 	local n = C_Item and C_Item.GetItemCount and ME.Try(C_Item.GetItemCount, id)
 	return ME.Plain(n, 0) or 0

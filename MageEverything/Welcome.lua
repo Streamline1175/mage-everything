@@ -10,6 +10,22 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.44.0"] = {
+		"Do this once: open /mage bars and press Apply. It puts two new keys on your bars that the suggestions use: one for all your mana gems, and a rank 1 Fireball.",
+		"Arcane, checked against the 22 December balance changes (your Arcane and Fire spells do 9 to 19 percent more; the best order stays the same). Gaps in the suggestions are closed: Arcane Wrath to open and on cooldown, Pyroblast at 3 Heating Up, Arcane Blast to 2 stacks (4 on elites and under Arcane Power), then a cheaper spell while the stacks last.",
+		"Mana gems, all of them: Agate, Jade and Citrine now, Ruby by itself once you learn it at 58. The one key uses the biggest gem you carry in a fight and conjures the next missing one out of it. /mage gems lists them.",
+		"Herb routes, a big fix: every stop was noted as bare as you came near, before you had picked it, so routes kept away from the very spots you farm most. A stop is now judged once you ride on, and your saved route data is put right once at your next login.",
+		"The rank 1 Fireball costs 30 mana and gets the same lift from your Arcane Blast stacks as a dear spell. In a damage model that is about 6% more damage over a 90-second fight at level 52 and 14% at 60, more in longer fights. (Not measured in game, and Blizzard has closed a trick like it before. Without it on your bars, Frostbolt is suggested.)",
+		"When to use a gem: against elites, three or more enemies and in dungeons as soon as none of it is wasted; on ordinary enemies only when you run dry, because conjuring the next one costs more mana than it gives. The cooldown row shows how many you carry and their shared 2-minute cooldown. Fixed: out of mana, the Mana Shield prompt hid the gem and Evocation prompts.",
+		"More on routes: loops of one or two spots no longer top the list, because herbs have to grow back; time away is left out; a run is kept when you log out; herbs from the mailbox no longer count as picks. The best hour to farm is measured in picks per 10 stops, and herb runs with GatherMate2 stutter less. New zones: Riverglades, Shen'dralas and Mount Hyjal, with Marefoil and Demonsage.",
+		"Herb prices: one cheap listing no longer sets a herb's price. When your scan's lowest is far under TSM's market value, the market value counts, and the table says so. Your own price (/mage price) counts in routes too, and so does what comes along with a herb: finds and, since December, the odd Black Lotus.",
+		"Loot and gold: no more 'Pace dropping' after a break. Picked herbs are listed as Herbs (they were under 'Chests and objects') and no longer show up among your mobs. Net worth reads all eight bank bags and keeps up while you move things at the bank. Equal auction sales each count. A best session is one of 20 minutes or longer. Cooked food and tea count as eating. At 60, 'What to farm' goes by gold.",
+		"XP: rested XP covers half as many kills as was shown (a rested kill uses twice its XP), a quest's or a discovery's XP is no longer logged twice, and demo mode leaves nothing behind in your data.",
+		"The trainer reminder goes away once you know all the trainer sells: Teleport: Dalaran, Arcane Brilliance and rank 7 of Conjure Water and Food are listed apart, with where they come from.",
+		"Bar swap: right-click a spell in the window to leave it out, and Undo still works after a /reload. No area spells are suggested while your sheep is up.",
+		"Also fixed: friendly nameplates that stayed invisible after an enemy had used the same plate; the 'Stack plates' switch; distance numbers that kept counting in fights; instances per hour after a /reload; a Pawn 'no' that hid upgrades it cannot judge (trinkets, wands, staff against one-hander); requests from players who share your first name; the loot feed hidden behind the herb tracker.",
+		"Safer: runes, powder and feathers are never offered for selling or destroying. 'Forget mob data', /mage nodes clear and /mage xplog clear ask first and can be undone.",
+	},
 	["1.43.0"] = {
 		"New: Bar swap (/mage bars, or the minimap menu). After a respec it lays your mage spells out on the action bars you can see: the spells your build presses most on 1 to 12, then Ctrl + 1 to 12, then Shift + 1 to 12. The window shows the finished bars first; Apply does it in one click, Undo puts everything back. The first nine keys do the same job in every build (main spell, second spell, instant, ... Frost Nova, Counterspell, Polymorph, Blink).",
 		"Three layouts: 'Best layout', 'Keep my keys' (only replaces what the build lost or does not use) and 'My saved bars' (the bars you had the last time you played this build, remembered per character). Macros, items, professions, portals and pinned buttons are never touched, and neither are your key bindings. Click a button in the window to pin it.",
@@ -775,7 +791,7 @@ local function scrolled(p, on)
 		body:ClearAllPoints()
 		body:SetPoint("TOPLEFT", sc.child, "TOPLEFT", 0, 0)
 		body:SetWidth(W - 56 - 26)
-		sc.child:SetHeight(math.max(10, body:GetStringHeight() + 6))
+		sc.child:SetHeight(math.max(10, FX.TextHeight(body) + 6))
 		sc.scroll:SetVerticalScroll(0)
 		sc.scroll:Show()
 	else
@@ -1211,8 +1227,9 @@ function Welcome:ShowChanges()
 		scroll:SetScrollChild(child)
 		changes.scroll, changes.child, changes.blocks = scroll, child, {}
 	end
-	-- One heading and one paragraph per version, placed by measured height.
-	local y = 0
+	-- One heading and one paragraph per version, each hanging from the one
+	-- above: whatever height the client gives a long text, nothing overlaps.
+	local y, above = 0, nil -- y: the length of it all, for the scroll bar
 	local width = 560
 	for i, v in ipairs(Welcome.Versions()) do
 		local b = changes.blocks[i]
@@ -1228,12 +1245,12 @@ function Welcome:ShowChanges()
 		for _, line in ipairs(CHANGES[v]) do lines[#lines + 1] = "- " .. line end
 		b.body:SetText(table.concat(lines, "\n"))
 		b.head:ClearAllPoints()
-		b.head:SetPoint("TOPLEFT", changes.child, "TOPLEFT", 0, -y)
-		y = y + (b.head:GetStringHeight() or 14) + 4
+		if above then b.head:SetPoint("TOPLEFT", above, "BOTTOMLEFT", -10, -14)
+		else b.head:SetPoint("TOPLEFT", changes.child, "TOPLEFT", 0, 0) end
 		b.body:ClearAllPoints()
-		b.body:SetPoint("TOPLEFT", changes.child, "TOPLEFT", 10, -y)
-		local _, n = b.body:GetText():gsub("\n", "")
-		y = y + (b.body:GetStringHeight() or 14) + n * 2 + 14
+		b.body:SetPoint("TOPLEFT", b.head, "BOTTOMLEFT", 10, -4)
+		above = b.body
+		y = y + FX.TextHeight(b.head) + 4 + FX.TextHeight(b.body) + 14
 		b.head:Show()
 		b.body:Show()
 	end

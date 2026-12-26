@@ -192,10 +192,17 @@ Ledger.BandKey = bandKey
 ---------------------------------------------------------------------------
 local bagsAt = 0
 
--- The bank's containers: the main bank (-1) and the bank bags after your
--- own bags. Read from the game's numbers, as classic (bank bags 5-10) and
--- later clients (a reagent bag at 5, bank bags from 6) count differently.
+-- The bank's containers. In Forever: the 48 slots everyone has and up to
+-- eight bank bags, nine containers with numbers of their own (6-14). Other
+-- clients: the main bank (-1) and the bank bags after your own bags (from
+-- 5 in classic, from 6 where a reagent bag comes first).
 function Ledger.BankContainers()
+	local tabs = G("Enum") and Enum.BagIndex
+	if tabs and tonumber(tabs.CharacterBankTab_1) then
+		local list = {}
+		for i = 1, 9 do list[#list + 1] = tonumber(tabs["CharacterBankTab_" .. i]) end
+		return list
+	end
 	local main = tonumber(G("BANK_CONTAINER")) or -1
 	local bags = tonumber(G("NUM_BAG_SLOTS")) or 4
 	local reagent = tonumber(G("NUM_REAGENTBAG_SLOTS")) or 0
@@ -355,13 +362,38 @@ function Ledger:OnLogin()
 		if delta > 0 and delta < 60 then addZone("s", delta) end
 	end)
 
-	-- Net worth: bags now and then, the bank when it is open.
-	ME:Listen("BAGS_CHANGED", function()
-		if GetTime() - bagsAt < 10 then return end
+	-- Net worth: the bags now and then; bags and bank together while the
+	-- bank is open, so what you move is not counted twice or not at all.
+	local bankOpen, waiting = false, false
+	local function count()
+		waiting = false
 		bagsAt = GetTime()
-		ME.After(1, function() Ledger:Snapshot(true) end)
+		Ledger:Snapshot(true, bankOpen)
+	end
+	ME:Listen("BAGS_CHANGED", function()
+		if waiting and not bankOpen then return end
+		local gap = (bankOpen and 0.25 or 10) - (GetTime() - bagsAt)
+		if bankOpen and gap <= 0 then count() return end
+		if waiting then return end
+		waiting = true
+		ME.After(math.max(bankOpen and 0.05 or 1, gap), function() if waiting then count() end end)
 	end)
-	ME:On("BANKFRAME_OPENED", function() ME.After(0.5, function() Ledger:Snapshot(true, true) end) end)
-	ME:On("BANKFRAME_CLOSED", function() Ledger:Snapshot(true) end)
+	ME:On("BANKFRAME_OPENED", function()
+		bankOpen = true
+		-- The bank's contents arrive with a short delay.
+		ME.After(0.5, function() if bankOpen then count() end end)
+	end)
+	ME:On("BANKFRAME_CLOSED", function()
+		if not bankOpen then return end
+		-- Something moved a moment ago and was not counted yet: the bank can
+		-- still be read here. (If not, it reads as empty: keep what we had.)
+		if waiting then
+			local w = Ledger:Snapshot(true)
+			local bank = ME.Bags and ME.Bags:Worth(Ledger.BankContainers()) or 0
+			if bank > 0 then w.bank = bank end
+		end
+		bankOpen = false
+		count()
+	end)
 	ME.After(5, function() Ledger:Snapshot(true) end)
 end

@@ -9,6 +9,7 @@ local TRACKED = {
 	"FrostNova", "FireBlast", "IceLance", "ConeOfCold", "BlastWave", "ArcaneWrath",
 	"Counterspell", "Blink", "IceBarrier", "IceBlock", "ColdSnap",
 	"Combustion", "ArcanePower", "PresenceOfMind", "Evocation",
+	ME.ALLGEMS, -- the mana gems: their shared cooldown and how many you carry
 }
 
 local root
@@ -39,7 +40,8 @@ function CDs:Layout()
 	local n = 0
 	local seenShared = false
 	for _, key in ipairs(TRACKED) do
-		local show = ME.Known(key) or ME.demo
+		local gems = key == ME.ALLGEMS
+		local show = ME.Known(key) or ME.demo or (gems and #ME.Gems:List().known > 0)
 		-- Fire Blast and Ice Lance share one cooldown: show a single icon.
 		if show and (key == "FireBlast" or key == "IceLance") then
 			if seenShared then show = false end
@@ -51,6 +53,12 @@ function CDs:Layout()
 			icon.key = key
 			icon.wasActive = nil
 			icon.tex:SetTexture(ME.SpellIcon(key))
+			if gems and not icon.num then
+				icon.num = icon.top:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+				icon.num:SetPoint("BOTTOMRIGHT", -1, 1)
+			end
+			if icon.num then icon.num:SetText(gems and ME.demo and "3" or "") end
+			if gems then pcall(icon.cd.Clear, icon.cd) icon.cdSpell = nil end
 			icon:ClearAllPoints()
 			icon:SetPoint("LEFT", root, "LEFT", (n - 1) * (SIZE + GAP), 0)
 			icon:Show()
@@ -62,27 +70,50 @@ function CDs:Layout()
 	self:Update()
 end
 
+-- The mana gems: the next one to use, how many you carry, and the cooldown
+-- they share (the game shows an item's cooldown in a fight too). Returns
+-- whether they are of no use now, and whether that is for want of a gem.
+local function gemIcon(icon)
+	local start, dur = ME.Gems:Cooldown()
+	local n, best = 0, nil
+	for _, g in ipairs(ME.GEMS) do
+		if ME.Gems.Count(g.item) > 0 then n, best = n + 1, best or g.item end
+	end
+	icon.tex:SetTexture(ME.SpellIcon(best and "item:" .. best or ME.ALLGEMS))
+	icon.num:SetText(n)
+	icon.num:SetTextColor(1, n > 0 and 1 or 0.4, n > 0 and 1 or 0.35)
+	if start ~= icon.gemStart then
+		icon.gemStart = start
+		if start then pcall(icon.cd.SetCooldown, icon.cd, start, dur) else pcall(icon.cd.Clear, icon.cd) end
+	end
+	return start ~= nil or n == 0, n == 0
+end
+
 function CDs:Update()
 	if not root or not root:IsShown() or ME.demo then return end
 	local theme = FX.Theme()
 	for i = 1, root.count or 0 do
 		local icon = icons[i]
-		local id = ME.Spell(icon.key)
-		if id then
-			FX.SetSpellCooldown(icon, id, true)
-			local cd = ME.SpellCooldown(id)
-			local active = false
-			if cd then
-				local a = cd.isActive
-				if a ~= nil and not ME.issecret(a) then
-					active = a and not ME.Bool(cd.isOnGCD)
-				else
-					local d = ME.Plain(cd.duration)
-					active = d ~= nil and d > 1.6
+		local gems = icon.key == ME.ALLGEMS
+		local id = not gems and ME.Spell(icon.key)
+		if id or gems then
+			local active, none = false, false
+			if gems then active, none = gemIcon(icon)
+			else
+				FX.SetSpellCooldown(icon, id, true)
+				local cd = ME.SpellCooldown(id)
+				if cd then
+					local a = cd.isActive
+					if a ~= nil and not ME.issecret(a) then
+						active = a and not ME.Bool(cd.isOnGCD)
+					else
+						local d = ME.Plain(cd.duration)
+						active = d ~= nil and d > 1.6
+					end
 				end
 			end
 			icon.tex:SetDesaturated(active)
-			icon:SetAlpha(active and 0.75 or 1)
+			icon:SetAlpha(none and 0.5 or active and 0.75 or 1)
 			if icon.wasActive and not active then
 				-- Came off cooldown: flash and pop.
 				icon.border:SetColor(theme.r, theme.g, theme.b, 1)

@@ -189,13 +189,14 @@ local function niceMax(v, n)
 end
 Charts.NiceMax = niceMax
 
--- "12g", "450s", "3.4k" style short labels.
+-- "12g", "450s", "1.2k g" style short labels.
 function Charts.ShortMoney(c)
 	c = c or 0
 	local neg = c < 0
 	c = math.abs(c)
 	local s
-	if c >= 1e7 then s = ("%dk g"):format(c / 1e7 + 0.5)
+	if c >= 1e8 then s = ("%dk g"):format(c / 1e7 + 0.5)
+	elseif c >= 1e7 then s = ("%.1fk g"):format(c / 1e7):gsub("%.0k", "k")
 	elseif c >= 1e6 then s = ("%.0fg"):format(c / 1e4)
 	elseif c >= 1e4 then s = ("%.1fg"):format(c / 1e4):gsub("%.0g", "g")
 	elseif c >= 100 then s = ("%ds"):format(c / 100 + 0.5)

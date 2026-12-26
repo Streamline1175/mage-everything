@@ -279,6 +279,14 @@ function FX.Font(fs, size, flags)
 	return false
 end
 
+-- How tall a text is, its line spacing counted once more, in case the
+-- client leaves it out.
+function FX.TextHeight(fs)
+	local spacing = fs.GetSpacing and fs:GetSpacing() or 0
+	local lines = spacing > 0 and fs.GetNumLines and fs:GetNumLines() or 1
+	return (fs:GetStringHeight() or 0) + math.max(0, lines - 1) * spacing
+end
+
 -- Shrinks a font string's text until it fits maxHeight: from normalSize
 -- down 1 px at a time to minSize (never below; about 10 px stays readable),
 -- same face and flags. Set its width first. Returns the size used and
@@ -290,11 +298,7 @@ function FX.FitText(fs, maxHeight, normalSize, minSize)
 	if not face then return normalSize, true end
 	for s = normalSize, minSize, -1 do
 		fs:SetFont(face, s, flags or "")
-		-- Line spacing counted once more, in case the client leaves it out.
-		local extra = 0
-		local sp = fs.GetSpacing and fs:GetSpacing() or 0
-		if sp > 0 and fs.GetNumLines then extra = math.max(0, (fs:GetNumLines() or 1) - 1) * sp end
-		if (fs:GetStringHeight() or 0) + extra <= maxHeight then return s, true end
+		if FX.TextHeight(fs) <= maxHeight then return s, true end
 	end
 	return minSize, false
 end

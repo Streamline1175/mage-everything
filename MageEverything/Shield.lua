@@ -17,10 +17,11 @@ local Plain, Bool, Try = ME.Plain, ME.Bool, ME.Try
 
 local SIZE = 38
 local DURATION = 60
--- Base absorb per rank (used when the description gives no number).
+-- Base absorb per rank at level 60, as of the December 2026 hotfixes (used
+-- when the description gives no number).
 local BASE = {
-	[11426] = 438, [13031] = 549, [13032] = 678, [13033] = 818,               -- Ice Barrier
-	[1463] = 120, [8494] = 210, [8495] = 300, [10191] = 390, [10192] = 480, [10193] = 570, -- Mana Shield
+	[11426] = 537, [13031] = 673, [13032] = 762, [13033] = 819,               -- Ice Barrier
+	[1463] = 144, [8494] = 252, [8495] = 360, [10191] = 468, [10192] = 518, [10193] = 570, -- Mana Shield
 }
 local COLOR = { IceBarrier = { 0.45, 0.8, 1 }, ManaShield = { 0.75, 0.55, 1 } }
 

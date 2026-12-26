@@ -60,6 +60,7 @@ function Loot:Paused() return self.session.pausedAt ~= nil end
 function Loot:SetPaused(on)
 	local s = self.session
 	if on and not s.pausedAt then
+		self:Activity() -- books the time you stood idle before the clock stops
 		s.pausedAt = time()
 		ME:Print("Loot session paused: the clock is stopped and pickups are left out until you resume.")
 	elseif not on and s.pausedAt then
@@ -72,9 +73,11 @@ function Loot:SetPaused(on)
 	self:Refresh()
 end
 
--- Something happened (a kill, loot, coin): the clock runs.
+-- Something happened (a kill, loot, coin): the clock runs. Not while it is
+-- paused: that time is left out as the pause already.
 function Loot:Activity()
 	local s = self.session
+	if s.pausedAt then return end
 	local now = time()
 	if s.lastAct and now - s.lastAct > IDLE then s.idle = (s.idle or 0) + (now - s.lastAct - IDLE) end
 	s.lastAct = now
@@ -132,21 +135,30 @@ local function addEvent(value)
 	local day = today()
 	day.v = day.v + value
 	ME:Fire("LOOT_VALUE", value)
-	local ev = s.events
-	ev[#ev + 1] = { time(), value }
-	local cutoff = time() - 3600
-	while ev[1] and (ev[1][1] < cutoff or #ev > 600) do table.remove(ev, 1) end
+	-- { when, value, the session clock then }; what comes within ten seconds
+	-- goes in one entry (a pile of corpses is dozens of lines).
+	local ev, now, clock = s.events, time(), Loot:Elapsed()
+	local newest = ev[#ev]
+	if newest and newest[3] and now - newest[1] < 10 then
+		newest[2] = newest[2] + value
+	else
+		ev[#ev + 1] = { now, value, clock }
+	end
+	-- The last hour of play. A break does not push loot out of it.
+	while ev[1] and ((ev[1][3] and clock - ev[1][3] or now - ev[1][1]) > 3600 or #ev > 600) do table.remove(ev, 1) end
 end
 
--- Value per hour over the last `window` seconds (900 = the last 15
--- minutes). nil until there is a minute of data.
+-- Value per hour over the last `window` seconds of play (900 = the last
+-- 15 minutes), on the session's clock: after a break it carries on where
+-- it was. nil until there is a minute of data.
 function Loot:Pace(window)
 	local s = self.session
-	local span = math.min(window, self:Elapsed())
+	local clock, now = self:Elapsed(), time()
+	local span = math.min(window, clock)
 	if span < 60 then return nil end
-	local cutoff, sum = time() - window, 0
+	local sum = 0
 	for _, e in ipairs(s.events or {}) do
-		if e[1] >= cutoff then sum = sum + e[2] end
+		if (e[3] and clock - e[3] or now - e[1]) <= window then sum = sum + e[2] end
 	end
 	return sum / span * 3600
 end

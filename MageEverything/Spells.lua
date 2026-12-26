@@ -84,6 +84,18 @@ local DEFS = {
 }
 Spells.DEFS = DEFS
 
+-- Mana gems, biggest first: one of each can be carried, and they share one
+-- 2-minute cooldown. least/most: the mana it gives; cost: to conjure it
+-- (1.60.1 client data, build 71619).
+ME.GEMS = {
+	{ item = 8008, key = "ConjureManaRuby", name = "Ruby", level = 58, least = 1000, most = 1200, cost = 1470 },
+	{ item = 8007, key = "ConjureManaCitrine", name = "Citrine", level = 48, least = 775, most = 925, cost = 1130 },
+	{ item = 5513, key = "ConjureManaJade", name = "Jade", level = 38, least = 550, most = 650, cost = 800 },
+	{ item = 5514, key = "ConjureManaAgate", name = "Agate", level = 28, least = 375, most = 425, cost = 530 },
+}
+-- All of them on one key (Gems.lua).
+ME.ALLGEMS = "ManaGems"
+
 -- Teleports / portals (resolved by name like everything else).
 Spells.PORTALS = {
 	{ city = "Stormwind",     faction = "Alliance", tp = { "Teleport: Stormwind", 3561 },     portal = { "Portal: Stormwind", 10059 } },
@@ -237,6 +249,7 @@ function ME.SpellLabel(key)
 		local n = C_Item and C_Item.GetItemNameByID and ME.Try(C_Item.GetItemNameByID, item)
 		return type(n) == "string" and n or "Item"
 	end
+	if key == ME.ALLGEMS then return "Mana gems" end
 	return localName[key] or (DEFS[key] and DEFS[key][1]) or key
 end
 
@@ -266,6 +279,11 @@ function ME.SpellIcon(key)
 	if item then
 		local tex = C_Item and C_Item.GetItemIconByID and ME.Try(C_Item.GetItemIconByID, item)
 		return tex or "Interface\\Icons\\INV_Misc_Gem_Ruby_01"
+	end
+	if key == ME.ALLGEMS then
+		-- The biggest gem you can conjure.
+		for _, g in ipairs(ME.GEMS) do if resolved[g.key] then return ME.SpellIcon("item:" .. g.item) end end
+		return ME.SpellIcon("item:" .. ME.GEMS[1].item)
 	end
 	local id = resolved[key]
 	if not id then

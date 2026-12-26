@@ -135,13 +135,16 @@ local function prices(link, id)
 	end
 	if ME.Providers and ME.Providers.AuxPrice then p.aux, p.auxAge = ME.Providers:AuxPrice(link) end
 	p.mine = db().prices and db().prices[id]
-	p.scan = ME.HerbPrices and ME.HerbPrices:Get(id)
+	if ME.HerbPrices then p.scan, p.scanLow = ME.HerbPrices:Worth(id) end
 	return p
 end
 
 -- The price to post at, and why.
 local function postPrice(p)
 	if p.mine then return p.mine, "your price" end
+	if p.scan and p.scanLow then
+		return p.scan, ("your scan's cheapest listing is %d%% under market: post at market"):format((1 - p.scanLow / p.scan) * 100 + 0.5)
+	end
 	if p.scan then return p.scan, "a fresh auction house scan" end
 	if p.market and p.minb then
 		if p.minb >= p.market * Auction.UNDERCUT_FLOOR then
@@ -350,7 +353,7 @@ local function drawPile(pile)
 	end
 	y = Charts.Scatter(canvas, x0, y + 26, w, 170, pts, { title = "Demand and profit: each item in the pile",
 		logX = true, xmin = 0.1, xmax = math.max(100, maxDay), fmt = Charts.ShortMoney, xfmt = function(v) return v >= 1 and ("%d/day"):format(v) or ("%.1f"):format(v) end,
-		xlabel = "sold a day across the region (TSM)", ylabel = "profit over vendor",
+		xlabel = "sold a day on an average auction house (TSM)", ylabel = "profit over vendor",
 		quadrants = { "slow, worth it", "fast and worth it", "not worth the deposit", "fast, little in it" }, xsplit = 5, ysplit = 0 })
 	-- Sell-through.
 	local groups = { { "Fast (30%+ sell)", 0, 0, Auction.RateColor(0.5) }, { "Steady (10-30%)", 0, 0, Auction.RateColor(0.2) },
@@ -445,7 +448,7 @@ local function drawItem(e)
 		{ "Region average sale", p.regSale and money(p.regSale), tip = { "dbregionsaleavg", "What it actually sold for, on average, across the region." } },
 		{ "Auctionator", p.auc and (money(p.auc) .. age(p.aucAge)) },
 		{ "auxForever", p.aux and (money(p.aux) .. age(p.auxAge)) },
-		{ "Your price / fresh scan", (p.mine and money(p.mine)) or (p.scan and money(p.scan)) },
+		{ "Your price / fresh scan", (p.mine and money(p.mine)) or (p.scan and money(p.scanLow or p.scan)) },
 		{ "Cheapest vs market", vs(p.minb, p.market), tip = { "Undercut gap", "How far the cheapest listing sits from market value. Far below: someone is dumping; hold or post at market." } },
 		{ "Market vs historical", vs(p.market, p.hist), tip = { "Trend", "Above historical: the price is up on the last 60 days." } },
 		{ "Realm vs region", vs(p.market, p.regMarket), tip = { "Your realm against the region", "Well above: your realm pays more than most." } },
@@ -453,7 +456,7 @@ local function drawItem(e)
 	local good = e.profit >= 0
 	nerdRows(x0 + half + 20, y + 18, half, {
 		{ "Sale rate (region)", pct(e.rate), rr, rg, rb, tip = { "dbregionsalerate", "The share of listings that sell, across the region." } },
-		{ "Sold a day (region)", perDayText(e.perDay), tip = { "dbregionsoldperday", "How many sell each day across the whole region, not on your realm alone." } },
+		{ "Sold a day (average AH)", perDayText(e.perDay), tip = { "dbregionsoldperday", "How many an average auction house in your region sells a day. Yours may sell more or fewer." } },
 		{ "Deposit 2 h / 8 h / 24 h", ("%s / %s / %s"):format(Charts.ShortMoney(e.deps[2]), Charts.ShortMoney(e.deps[8]), Charts.ShortMoney(e.deps[24])),
 			tip = { "Deposit", "5% of the vendor price per 2 hours, at least 1s an auction (measured on Forever). It comes back when the auction sells." } },
 		{ ("Deposit now (%d h)"):format(Auction.Hours()), money(e.dep) .. (e.depExact and " |cff888888exact|r" or "") },

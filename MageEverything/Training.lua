@@ -1,18 +1,21 @@
 -- MageEverything: trainer data and reminders.
--- Generated from the Forever 1.60.1.70938 game tables: for each spell, the
--- level and spell ID of every rank sold by the mage trainer.
+-- From the Forever 1.60.1.70938 game tables: for each spell, the level and
+-- spell ID of every rank the mage trainer sells. The tables do not say who
+-- teaches a spell: the ranks below marked `from` are not on the trainer's
+-- list (checked against What's Training?, 22 December 2026).
 local _, ME = ...
 local Training = ME:NewModule("Training")
 
 -- { name, { level, spellID, level, spellID, ... }, talent = true (ranks need the talent), faction = "Alliance"/"Horde",
---   book = item name, where = text (learned from a book, not sold by the trainer) }
+--   from = text: where it is learned instead, not at the trainer (rank = its rank) }
 local SPELLS = {
 	{ "Arcane Intellect", { 1, 1459, 14, 1460, 28, 1461, 42, 10156, 56, 10157 } },
 	{ "Fireball", { 1, 133, 6, 143, 12, 145, 18, 3140, 24, 8400, 30, 8401, 36, 8402, 42, 10148, 48, 10149, 54, 10150, 60, 10151 } },
 	{ "Frost Armor", { 1, 168, 10, 7300, 20, 7301 } },
-	{ "Conjure Water", { 4, 5504, 10, 5505, 20, 5506, 30, 6127, 40, 10138, 50, 10139, 60, 10140 } },
+	{ "Conjure Water", { 4, 5504, 10, 5505, 20, 5506, 30, 6127, 40, 10138, 50, 10139 } },
 	{ "Frostbolt", { 4, 116, 8, 205, 14, 837, 20, 7322, 26, 8406, 32, 8407, 38, 8408, 44, 10179, 50, 10180, 56, 10181 } },
-	{ "Conjure Food", { 6, 587, 12, 597, 22, 990, 32, 6129, 42, 10144, 52, 10145, 60, 28612 } },
+	{ "Conjure Food", { 6, 587, 12, 597, 22, 990, 32, 6129, 42, 10144, 52, 10145 } },
+	{ "Comprehend Scroll", { 6, 1296017 } },
 	{ "Fire Blast", { 6, 2136, 14, 2137, 22, 2138, 30, 8412, 38, 8413, 46, 10197, 54, 10199 } },
 	{ "Arcane Missiles", { 8, 5143, 16, 5144, 24, 5145, 32, 8416, 40, 8417, 48, 10211, 56, 10212 } },
 	{ "Polymorph", { 8, 118, 20, 12824, 40, 12825, 60, 12826 } },
@@ -35,7 +38,7 @@ local SPELLS = {
 	{ "Teleport: Orgrimmar", { 20, 3567 }, faction = "Horde" },
 	{ "Teleport: Stormwind", { 20, 3561 }, faction = "Alliance" },
 	{ "Teleport: Undercity", { 20, 3563 }, faction = "Horde" },
-	{ "Frost Ward", { 22, 6143, 32, 8461, 42, 8462, 52, 10177, 60, 28609 } },
+	{ "Frost Ward", { 22, 6143, 32, 8461, 42, 8462, 52, 10177 } },
 	{ "Scorch", { 22, 2948, 28, 8444, 34, 8445, 40, 8446, 46, 10205, 52, 10206, 58, 10207 } },
 	{ "Counterspell", { 24, 2139 } },
 	{ "Arcane Wrath", { 25, 1326079, 36, 1326080, 48, 1326081, 60, 1326082 }, talent = true },
@@ -56,10 +59,13 @@ local SPELLS = {
 	{ "Conjure Mana Citrine", { 48, 10053 } },
 	{ "Portal: Darnassus", { 50, 11419 }, faction = "Alliance" },
 	{ "Portal: Thunder Bluff", { 50, 11420 }, faction = "Horde" },
-	{ "Teleport: Dalaran", { 50, 1297659 } },
-	-- Not sold by the trainer: the Tome of Arcane Brilliance drops in Dire Maul.
-	{ "Arcane Brilliance", { 56, 23028 }, book = "Tome of Arcane Brilliance", where = "drops in Dire Maul" },
 	{ "Conjure Mana Ruby", { 58, 10054 } },
+	-- Not sold by the trainer.
+	{ "Teleport: Dalaran", { 50, 1297659 }, from = "where it is learned is not confirmed yet" },
+	{ "Arcane Brilliance", { 56, 23028 }, from = "from the Tome of Arcane Brilliance, a drop in level 50+ dungeons and raids" },
+	{ "Conjure Water", { 60, 10140 }, rank = 7, from = "from the quest Arcane Refreshment (Lorekeeper Lydros, Dire Maul)" },
+	{ "Conjure Food", { 60, 28612 }, rank = 7, from = "from the Tome of Conjure Food VII, a drop (Stratholme in Classic)" },
+	{ "Frost Ward", { 60, 28609 }, rank = 5, from = "from the Tome of Frost Ward V, a drop" },
 }
 
 local function spellName(id)
@@ -85,6 +91,13 @@ local function knownRank(entry)
 		end
 	end
 	return best
+end
+
+-- Whether you know the spell of a `from` entry (its one rank).
+local function knowsIt(entry)
+	local id = entry[2][2]
+	if ME.Spells.BookID(spellName(id) or entry[1]) == id then return true end
+	return C_SpellBook ~= nil and C_SpellBook.IsSpellKnown ~= nil and ME.Bool(ME.Try(C_SpellBook.IsSpellKnown, id)) or false
 end
 
 -- Spells or ranks the trainer would sell at the player's level that are not
@@ -113,7 +126,7 @@ function Training.BuildMissing(level)
 	local faction = UnitFactionGroup and ME.Plain((UnitFactionGroup("player"))) or nil
 	local list = {}
 	for _, entry in ipairs(SPELLS) do
-		if not entry.book and (not entry.faction or entry.faction == faction) then
+		if not entry.from and (not entry.faction or entry.faction == faction) then
 			local ranks = entry[2]
 			local available = 0
 			for i = 1, #ranks, 2 do
@@ -132,8 +145,8 @@ function Training.BuildMissing(level)
 	return list
 end
 
--- Spells learned from a book (not the trainer) that the player could use at
--- this level but does not know: { name, book, where, level }.
+-- Spells and ranks the trainer does not sell that you could use at this
+-- level but do not know: { name, from, level }.
 function Training:Books(level)
 	level = level or UnitLevel("player") or 1
 	return memoized(level, level, Training.BuildBooks)
@@ -141,26 +154,26 @@ end
 function Training.BuildBooks(level)
 	local list = {}
 	for _, entry in ipairs(SPELLS) do
-		if entry.book and entry[2][1] <= level and knownRank(entry) == 0 then
-			list[#list + 1] = { name = spellName(entry[2][2]) or entry[1], book = entry.book, where = entry.where,
-				level = entry[2][1] }
+		if entry.from and entry[2][1] <= level and not knowsIt(entry) then
+			list[#list + 1] = { name = (spellName(entry[2][2]) or entry[1]) .. (entry.rank and (" (Rank %d)"):format(entry.rank) or ""),
+				from = entry.from, level = entry[2][1] }
 		end
 	end
 	return list
 end
 
 function Training:DescribeBook(b)
-	return ("%s: from the %s, which %s"):format(b.name, b.book, b.where)
+	return ("%s: %s"):format(b.name, b.from)
 end
 
 -- What becomes trainable exactly at `level` (for the level-up banner).
--- Book spells are left out (see Training:Books).
+-- What the trainer does not sell is left out (see Training:Books).
 function Training:AtLevel(level)
 	-- Only the first return (the English token): the second is the localised name.
 	local faction = UnitFactionGroup and ME.Plain((UnitFactionGroup("player"))) or nil
 	local names = {}
 	for _, entry in ipairs(SPELLS) do
-		if not entry.book and (not entry.faction or entry.faction == faction) then
+		if not entry.from and (not entry.faction or entry.faction == faction) then
 			local ranks = entry[2]
 			for i = 1, #ranks, 2 do
 				if ranks[i] == level then

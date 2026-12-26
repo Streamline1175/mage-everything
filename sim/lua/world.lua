@@ -50,6 +50,10 @@ function W.spell(id)
 	return spells[tonumber(id) or -1]
 end
 W.spells, W.spellsByName = spells, byName
+-- What the game calls the gathering casts (its SpellName table, 1.60.1).
+local GATHERING = { [2366] = "Herbalism", [2368] = "Herbalism", [3570] = "Herbalism", [11993] = "Herbalism", [2575] = "Mining", [2576] = "Mining",
+	[8613] = "Skinning", [7620] = "Fishing", [3365] = "Opening", [1804] = "Pick Lock", [13262] = "Disenchant" }
+function W.gatheringName(id) return GATHERING[id] end
 
 local items = {}
 for id, it in pairs(DATA.items) do
@@ -447,13 +451,17 @@ end
 
 function W.gainXP(n, reason)
 	if P.level >= 60 or n <= 0 then return end
-	local bonus = math.min(P.rested, n)
-	P.rested = P.rested - bonus
+	-- Only kills use rested XP. The pool is the stretch of the bar filled at
+	-- the double rate, so the bonus takes twice its size out of it.
+	local bonus = reason and math.min(math.floor(P.rested / 2), n) or 0
+	P.rested = P.rested - 2 * bonus
 	P.xp = P.xp + n + bonus
 	if reason then
 		local msg = bonus > 0 and ("%s dies, you gain %d experience. (+%d exp Rested bonus)"):format(reason, n + bonus, bonus)
 			or ("%s dies, you gain %d experience."):format(reason, n)
 		W.chatEvent("CHAT_MSG_COMBAT_XP_GAIN", msg)
+	else
+		W.chatEvent("CHAT_MSG_COMBAT_XP_GAIN", ("You gain %d experience."):format(n))
 	end
 	while P.level < 60 and P.xp >= W.xpMax() do
 		P.xp = P.xp - W.xpMax()
@@ -869,8 +877,14 @@ function W.openLoot(u)
 	for _, l in ipairs(u.loot or {}) do slots[#slots + 1] = { id = l[1], count = l[2] or 1 } end
 	W.loot = { unit = u, slots = slots }
 	local auto = (C_CVar.GetCVar("autoLootDefault") == "1") ~= SIMHOST_KEYS.shift
+	-- What an add-on takes on these events goes to the server first: the
+	-- slots empty after both of them, as in the game.
+	W.lootAsked = {}
 	W.fire("LOOT_READY", auto)
 	W.fire("LOOT_OPENED", auto, false)
+	local asked = W.lootAsked
+	W.lootAsked = nil
+	for _, i in ipairs(asked) do W.lootSlot(i) end
 	if auto then
 		for i = 1, #slots do if W.loot and W.loot.slots[i] then W.lootSlot(i) end end
 	end
@@ -1204,8 +1218,9 @@ function W.secureClick(f, button)
 		log("click", "secure button type " .. tostring(kind))
 	end
 end
--- Macro conditions: [@unit,harm,nodead,exists,dead]. Returns whether the
--- clause holds and the unit it names (nil: the command's default).
+-- Macro conditions: [@unit,harm,nodead,exists,dead,combat,nocombat].
+-- Returns whether the clause holds and the unit it names (nil: the
+-- command's default).
 local function macroCond(rest)
 	local cond = rest:match("^%s*%[([^%]]*)%]")
 	if not cond then return true, nil end
@@ -1224,9 +1239,32 @@ local function macroCond(rest)
 		elseif part == "nodead" then ok = ok and u ~= nil and u.alive ~= false
 		elseif part == "dead" then ok = ok and u ~= nil and u.alive == false
 		elseif part == "exists" then ok = ok and u ~= nil
+		elseif part == "combat" then ok = ok and P.combat == true
+		elseif part == "nocombat" then ok = ok and not P.combat
 		end
 	end
 	return ok, unit
+end
+-- What a macro shows on its button: what stands after #showtooltip, else the
+-- spell or item of its first line that holds now.
+function W.macroShows(m)
+	local function what(x)
+		local id = W.linkID(x)
+		if id then return items[id] and "item", id end
+		id = W.highest(x)
+		if id then return "spell", id end
+		for iid, it in pairs(items) do if it.name == x then return "item", iid end end
+	end
+	local named = m.body:match("^#showtooltip[ \t]+([^\n]+)")
+	if named then return what(named) end
+	if not m.body:find("^#show") then return nil end
+	for line in (m.body .. "\n"):gmatch("([^\n]*)\n") do
+		local cmd, rest = line:match("^/(%a+)%s*(.*)$")
+		if (cmd == "cast" or cmd == "use") and macroCond(rest) then
+			local kind, id = what((rest:gsub("%b[]", ""):gsub("^%s+", ""):gsub("%s+$", "")))
+			if kind then return kind, id end
+		end
+	end
 end
 function W.runMacro(text)
 	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
@@ -1274,6 +1312,13 @@ function W.pressOverride(key)
 	end)
 	return true
 end
+-- Mana gems: what each gives, and the cooldown they share.
+local GEM = { [5514] = { 375, 425 }, [5513] = { 550, 650 }, [8007] = { 775, 925 }, [8008] = { 1000, 1200 } }
+function W.itemCooldown(id)
+	local c = GEM[id or 0] and W.gemCD
+	if not c or c.start + c.dur <= W.now then return 0, 0 end
+	return c.start, c.dur
+end
 function W.useItem(it)
 	local id = tonumber(it) or W.linkID(it)
 	if not id then for iid, x in pairs(items) do if x.name == it then id = iid end end end
@@ -1283,6 +1328,18 @@ function W.useItem(it)
 		if P.combat then return false end
 		W.removeItem(id, 1)
 		W.addAura(P, 430, { name = "Drink", icon = x.icon, duration = 24 })
+	elseif GEM[id] then
+		if select(2, W.itemCooldown(id)) > 0 then
+			W.fire("UI_ERROR_MESSAGE", 0, "Item is not ready yet.")
+			if UIErrorsFrame then UIErrorsFrame:AddMessage("Item is not ready yet.", 1, 0.1, 0.1) end
+			return false
+		end
+		W.gemCD = { start = W.now, dur = 120 }
+		P.mana = math.min(P.manaMax, P.mana + (GEM[id][1] + GEM[id][2]) / 2)
+		log("cast", "used " .. x.name)
+		W.removeItem(id, 1)
+		W.fire("BAG_UPDATE_COOLDOWN")
+		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
 	elseif x.name:find("Mana ") then
 		W.removeItem(id, 1)
 		P.mana = math.min(P.manaMax, P.mana + 300 + P.level * 10)

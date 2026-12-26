@@ -9,7 +9,8 @@
 --                the vendor price
 --   vs usual     that price against TSM's historical price (up: a good
 --                day to sell; down: maybe hold)
---   Sold/day     how many sell a day across the region (TSM)
+--   Sold/day     how many an average auction house in your region sells a
+--                day (TSM)
 --   On AH        how many were up at your last scan
 --   Stack        a full stack at that price
 --   Bags         how many you carry
@@ -119,26 +120,31 @@ function Market.Entry(id)
 	icon = (info and info.icon) or icon or ME.Gather.ItemIcon(id)
 	local e = { id = id, name = name, req = req, icon = icon, r = r, g = g, b = b, kind = ME.Gather.KindOf(id) }
 	local scanMin, scanQty, scanAge = ME.HerbPrices:Get(id)
-	local _, auction = V:BestByID(id)
+	local market, source, regionOnly = V:MarketByID(id)
+	local auction = scanMin or market -- the live price; what routes count with is below
 	e.vendor = info and info.vendor or 0
 	e.stackSize = info and info.stack or 20
 	e.scan, e.up, e.scanAge = scanMin, scanMin and scanQty or nil, scanAge
 	e.tsmMin, e.tsmMarket = V.TSM(id, "dbminbuyout"), V.TSM(id, "dbmarket")
 	e.usual = V.TSM(id, "dbhistorical") or V.TSM(id, "dbregionmarketavg")
 	e.region = V.TSM(id, "dbregionmarketavg")
+	-- Only the region's average is known: its usual is the region's too.
+	if regionOnly then e.usual, e.regionOnly = V.TSM(id, "dbregionhistorical"), true end
 	e.auction = auction
-	if scanMin then e.source = "scan"
-	elseif auction then e.source = (e.tsmMin or e.tsmMarket) and "TSM" or "Auctionator"
-	elseif e.vendor > 0 then e.source = "vendor" end
+	e.source = source or (e.vendor > 0 and "vendor") or nil
+	e.mine = V.Mine(id)
+	e.counted = e.mine or market -- your own price, or the market's when the cheapest listing is far under it
+	e.dumped = scanMin ~= nil and market ~= nil and market > scanMin
 	e.price = auction or (e.vendor > 0 and e.vendor) or nil
 	if auction and e.usual and e.usual > 0 then e.change = (auction - e.usual) / e.usual end
 	local trust = auction and V:Trust("item:" .. id) or nil
 	e.perDay, e.rate, e.days = trust and trust.perDay, trust and trust.rate, trust and trust.age
 	e.cash = ME.Routes and (ME.Routes:Price(id)) or e.price
+	e.net = e.counted and math.max(e.vendor, e.counted * (1 - V.AH_CUT)) or e.price
 	e.stack = e.price and e.price * e.stackSize or nil
 	e.have = bagCount(id)
 	-- Sorting "as of": a scan's age in seconds, then TSM, then older sources.
-	e.age = e.source == "scan" and (scanAge or 0) or (e.source == "TSM" and 1e6 or (e.source == "Auctionator" and 2e6 + (e.days or 0) or (e.source and 3e6 or nil)))
+	e.age = e.source == "scan" and (scanAge or 0) or (e.source == "TSM" and 1e6 or ((e.source == "Auctionator" or e.source == "auxForever") and 2e6 + (e.days or 0) or (e.source and 3e6 or nil)))
 	local skill = e.kind and ME.Gather.Skill(e.kind)
 	e.canGather = e.kind == nil or (skill ~= nil and (req or 0) <= skill)
 	return e
@@ -146,7 +152,8 @@ end
 
 local function asOf(e)
 	if e.source == "scan" then return shortAge(e.scanAge), 0.45, 1, 0.55 end
-	if e.source == "TSM" then return "TSM", 0.55, 0.75, 1 end
+	if e.source == "TSM" then return e.regionOnly and "region" or "TSM", 0.55, 0.75, 1 end
+	if e.source == "auxForever" then return e.days and e.days >= 1 and ("aux %dd"):format(e.days) or "aux", 0.55, 0.75, 1 end
 	if e.source == "Auctionator" then return e.days and e.days >= 1 and ("Auct %dd"):format(e.days) or "Auct", 0.55, 0.75, 1 end
 	if e.source == "vendor" then return "vendor", 0.6, 0.6, 0.6 end
 	return "-", 0.6, 0.6, 0.6
@@ -186,6 +193,8 @@ end
 -- The panel
 ---------------------------------------------------------------------------
 local function ahOpen()
+	-- TSM's window stands in for the game's own, which it hides.
+	if ME.Auction and ME.Auction.atAH then return true end
 	local f = G("AuctionHouseFrame") or G("AuctionFrame")
 	return type(f) == "table" and f.IsShown and f:IsShown() or false
 end
@@ -201,19 +210,28 @@ local function rowTip(row)
 	if e.scan then line(("Your scan, %s"):format(ME.HerbPrices.AgeText(e.scanAge)), ("%s  (%d on the AH)"):format(coins(e.scan), e.up or 0), 0.45, 1, 0.55) end
 	if e.tsmMin then line("TSM lowest buyout", coins(e.tsmMin)) end
 	if e.tsmMarket then line("TSM market price", coins(e.tsmMarket)) end
-	if e.usual then line("TSM usual (historical)", coins(e.usual)) end
+	if e.usual then line(e.regionOnly and "TSM usual (region)" or "TSM usual (historical)", coins(e.usual)) end
 	if e.region and e.region ~= e.usual then line("TSM region average", coins(e.region)) end
-	if e.source == "Auctionator" and e.auction then line("Auctionator", coins(e.auction)) end
+	if (e.source == "Auctionator" or e.source == "auxForever") and e.auction then line(e.source, coins(e.auction)) end
 	if e.vendor > 0 then line("Vendor", coins(e.vendor), 0.7, 0.7, 0.7) end
-	if e.perDay then line("Sold a day (region)", e.perDay >= 10 and ("%d"):format(e.perDay + 0.5) or ("%.1f"):format(e.perDay)) end
+	if e.perDay then line("Sold a day (average AH)", e.perDay >= 10 and ("%d"):format(e.perDay + 0.5) or ("%.1f"):format(e.perDay)) end
 	if e.rate then line("Listings that sell", ("%d%%"):format(e.rate * 100 + 0.5), e.rate < ME.Value.SLOW and 1 or 1, e.rate < ME.Value.SLOW and 0.6 or 1, e.rate < ME.Value.SLOW and 0.3 or 1) end
-	if e.cash and e.auction then line("You get, after the cut", coins(e.cash), 1, 0.82, 0.25) end
+	if e.mine then line("Your own price (routes and values use it)", coins(e.mine), 0.45, 1, 0.55)
+	elseif e.dumped then line("Counted at the market price", coins(e.counted), 1, 0.7, 0.3) end
+	if e.auction then line("You get, after the cut", coins(e.net), 1, 0.82, 0.25) end
+	if e.auction and e.rate and e.cash and e.cash < e.net * 0.995 then line("Likely, as not every listing sells", coins(e.cash), 1, 0.82, 0.25) end
 	if e.kind and ME.Routes and ME.Routes.Yield then
 		local y = ME.Routes:Yield(e.id)
-		if y and e.cash then line(("A pick (about %.1f)"):format(y), coins(e.cash * y), 1, 0.82, 0.25) end
+		if y and e.cash then
+			local extra = (e.kind == "ore" and ME.Mining or ME.Herbs).ExtraValue(e.id, function(i) return (ME.Routes:Price(i)) end)
+			line((extra >= 1 and "A pick (about %.1f, and finds)" or "A pick (about %.1f)"):format(y), coins(e.cash * y + extra), 1, 0.82, 0.25)
+		end
+	end
+	if e.dumped then
+		GameTooltip:AddLine("The cheapest listing is far under TSM's market price and was not at TSM's last look: likely a few sold off cheap. Routes and values count the market price.", 1, 0.7, 0.3, true)
 	end
 	if e.req then line("Skill needed", tostring(e.req), e.r or 1, e.g or 1, e.b or 1) end
-	if e.have > 0 then line(("In your bags: %d"):format(e.have), coins((e.cash or 0) * e.have), 1, 0.82, 0.25) end
+	if e.have > 0 then line(("In your bags: %d"):format(e.have), coins((e.net or 0) * e.have), 1, 0.82, 0.25) end
 	GameTooltip:Show()
 end
 
@@ -304,6 +322,7 @@ local function fillRow(p, r, item, odd)
 	c.name:SetTextColor(e.canGather and 1 or 0.6, e.canGather and 1 or 0.6, e.canGather and 1 or 0.6)
 	c.price:SetText(e.price and coins(e.price) or "-")
 	c.price:SetAlpha(e.source == "vendor" and 0.6 or 1)
+	c.price:SetTextColor(1, e.dumped and 0.7 or 1, e.dumped and 0.3 or 1)
 	if e.change then
 		local up = e.change >= 0
 		c.change:SetText(("%s%d%%"):format(up and "+" or "-", math.abs(e.change) * 100 + 0.5))
@@ -446,7 +465,7 @@ local function asOfLine(all)
 			scanned = scanned + 1
 			if not newest or e.scanAge < newest then newest = e.scanAge end
 		elseif e.source == "TSM" then tsm = tsm + 1
-		elseif e.source == "Auctionator" then auc = auc + 1 end
+		elseif e.source == "Auctionator" or e.source == "auxForever" then auc = auc + 1 end
 	end
 	local parts = {}
 	if scanned > 0 then parts[#parts + 1] = ("|cff73ff8cyour auction scan %s|r (%d item%s)"):format(ME.HerbPrices.AgeText(newest), scanned, scanned == 1 and "" or "s") end
@@ -458,7 +477,7 @@ local function asOfLine(all)
 		elseif age then parts[#parts + 1] = ("TSM first seen %s ago, as of your last login or reload (%d)"):format(A.Hours(age), tsm)
 		else parts[#parts + 1] = ("TSM as of your last login or reload (%d)"):format(tsm) end
 	end
-	if auc > 0 then parts[#parts + 1] = ("Auctionator's last scan (%d)"):format(auc) end
+	if auc > 0 then parts[#parts + 1] = ("Auctionator's or aux's last scan (%d)"):format(auc) end
 	if #parts == 0 then return "No auction prices yet: scan at the auction house, or install TSM or Auctionator. Vendor prices shown." end
 	return "Prices as of: " .. table.concat(parts, "; ")
 end
@@ -504,7 +523,7 @@ function Market:Refresh(kind)
 	for _, e in ipairs(all) do
 		if e.auction and (not top or e.auction > top.auction) then top = e end
 		if e.change and (not riser or e.change > riser.change) then riser = e end
-		if e.have > 0 then have, worth = have + e.have, worth + (e.cash or 0) * e.have end
+		if e.have > 0 then have, worth = have + e.have, worth + (e.net or 0) * e.have end
 	end
 	local a = KINDS[kind].accent
 	p.tiles[1]:Set(top and coins(top.auction) or "-", top and top.name or "no auction prices", 1, 0.82, 0.25)

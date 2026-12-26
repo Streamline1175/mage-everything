@@ -1653,14 +1653,16 @@ local function textureCmd(out, st, r, a, clip)
 		local ms = ST[m]
 		if ms and ms.file and ms.file:lower():find("portrait") or (ms and ms.file and ms.file:lower():find("circle")) then circle = 1 end
 	end
-	if st.color then
+	if st.grad then
+		-- A gradient colours a plain colour texture as well as a file.
+		local g, c = st.grad, st.color or { 1, 1, 1, 1 }
+		vr, vg, vb, va = vr * c[1], vg * c[2], vb * c[3], va * c[4]
+		fields[#fields + 1] = "g"
+		fields[#fields + 1] = table.concat({ g[1] == "H" and "HORIZONTAL" or "VERTICAL", col(g[2] * vr), col(g[3] * vg), col(g[4] * vb), col(g[5] * va), col(g[6] * vr), col(g[7] * vg), col(g[8] * vb), col(g[9] * va) }, ",")
+	elseif st.color then
 		fields[#fields + 1] = "c"
 		local c = st.color
 		fields[#fields + 1] = table.concat({ col(c[1] * vr), col(c[2] * vg), col(c[3] * vb), col(c[4] * va) }, ",")
-	elseif st.grad then
-		local g = st.grad
-		fields[#fields + 1] = "g"
-		fields[#fields + 1] = table.concat({ g[1], col(g[2] * vr), col(g[3] * vg), col(g[4] * vb), col(g[5] * va), col(g[6] * vr), col(g[7] * vg), col(g[8] * vb), col(g[9] * va) }, ",")
 	elseif st.file or st.atlas then
 		fields[#fields + 1] = "f"
 		local c = st.coords or { 0, 1, 0, 1 }

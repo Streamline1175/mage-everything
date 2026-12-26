@@ -46,7 +46,7 @@ add({ key = "prepfaction", name = "Trainer list: faction read correctly", group 
 	end })
 
 add({ key = "preptome", name = "Arcane Brilliance comes from a tome", group = "Prep",
-	desc = "Level 56 without Arcane Brilliance: it is not a trainer spell (the Tome of Arcane Brilliance drops in Dire Maul), so the trainer reminder must not wait for it.",
+	desc = "Level 56 without Arcane Brilliance: it is not a trainer spell (the Tome of Arcane Brilliance drops in level 50+ dungeons), so the trainer reminder must not wait for it.",
 	zone = TARREN,
 	player = { level = 56 },
 	setup = function(e)
@@ -59,8 +59,9 @@ add({ key = "preptome", name = "Arcane Brilliance comes from a tome", group = "P
 		e.wait(1)
 		local missing = names(ME.Training:Missing())
 		e.expect(not missing:find("Arcane Brilliance"), "Not listed as a trainer spell (" .. missing .. ")")
-		local books = ME.Training:Books()
-		e.expect(#books == 1 and books[1].book == "Tome of Arcane Brilliance", "Listed as a book instead")
+		local book
+		for _, b in ipairs(ME.Training:Books()) do if b.name:find("Arcane Brilliance") then book = b end end
+		e.expect(book and book.from:find("Tome of Arcane Brilliance"), "Listed as a book instead")
 		e.expect(not table.concat(ME.Training:AtLevel(56), ", "):find("Brilliance"), "Not in the level 56 trainer list")
 		W.fire("PLAYER_LEVEL_UP", 56)
 		e.wait(2)

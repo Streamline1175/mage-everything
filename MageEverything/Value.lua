@@ -1,10 +1,11 @@
 -- MageEverything: what an item is worth.
 --
--- Prices come from whichever auction addon is installed; this addon keeps
--- no price data of its own:
+-- Prices come from your own (set on an item), a fresh auction house scan
+-- (herbs and ore, HerbPrices.lua), then whichever auction addon is there:
 --   1. TradeSkillMaster (TSM_API.GetCustomPriceValue),
 --   2. Auctionator (Auctionator.API.v1.GetAuctionPriceByItemLink),
---   3. otherwise only the vendor price, which the game itself knows.
+--   3. auxForever,
+--   4. otherwise only the vendor price, which the game itself knows.
 -- All amounts are in copper.
 local _, ME = ...
 local Value = ME:NewModule("Value")
@@ -143,8 +144,10 @@ function Value:Auction(link, info)
 	local mine = id and ME.db and ME.db.loot and ME.db.loot.prices and ME.db.loot.prices[id]
 	if mine then return mine, "your price" end
 	-- A fresh auction house scan (herbs, HerbPrices.lua) is the latest price there is.
-	local scanned = id and ME.HerbPrices and ME.HerbPrices:Get(id)
-	if scanned then Value.lastSource = "scan" return scanned, "auction scan" end
+	if id and ME.HerbPrices then
+		local scanned, low = ME.HerbPrices:Worth(id)
+		if scanned then Value.lastSource = "scan" return scanned, low and "TSM market; the cheapest listing is far under it" or "auction scan" end
+	end
 	local e = priceEntry(link)
 	if e and e.auctionDone then
 		if e.who then Value.lastSource = e.who end
@@ -201,7 +204,7 @@ end
 -- How far to trust a price, and what you would really get for it
 ---------------------------------------------------------------------------
 -- { rate = share of listings that sell (0-1, TSM region sale rate),
---   perDay = sold per day across the region (TSM), age = days since the
+--   perDay = sold a day on an average auction house of the region (TSM), age = days since the
 --   price was seen (Auctionator or aux) }. Any field may be missing.
 function Value:Trust(link)
 	local t = {}
@@ -255,24 +258,40 @@ function Value.TrustText(t)
 	return #parts > 0 and table.concat(parts, ", ") or nil
 end
 
--- Best price of one item by its ID (auction if any and higher, or vendor).
-function Value:BestByID(id)
-	local auction = ME.HerbPrices and ME.HerbPrices:Get(id)
+-- What an item goes for on the auction house, by its ID: a fresh scan, TSM,
+-- Auctionator, aux. Returns the price, who says so ("scan", "TSM",
+-- "Auctionator", "auxForever") and whether it is TSM's region average only.
+function Value:MarketByID(id)
+	local scan = ME.HerbPrices and ME.HerbPrices:Worth(id)
+	if scan then return scan, "scan" end
 	local api = G("TSM_API")
-	if not auction and type(api) == "table" and api.GetCustomPriceValue then
+	if type(api) == "table" and api.GetCustomPriceValue then
 		for _, source in ipairs(TSM_SOURCES) do
 			local ok, v = pcall(api.GetCustomPriceValue, source, "i:" .. id)
-			if ok and type(v) == "number" and v > 0 then auction = v break end
+			if ok and type(v) == "number" and v > 0 then return v, "TSM", source == "dbregionmarketavg" end
 		end
 	end
-	if not auction then
-		local a = G("Auctionator")
-		local v1 = type(a) == "table" and type(a.API) == "table" and a.API.v1
-		if type(v1) == "table" and v1.GetAuctionPriceByItemID then
-			local ok, v = pcall(v1.GetAuctionPriceByItemID, "MageEverything", id)
-			if ok and type(v) == "number" and v > 0 then auction = v end
-		end
+	local a = G("Auctionator")
+	local v1 = type(a) == "table" and type(a.API) == "table" and a.API.v1
+	if type(v1) == "table" and v1.GetAuctionPriceByItemID then
+		local ok, v = pcall(v1.GetAuctionPriceByItemID, "MageEverything", id)
+		if ok and type(v) == "number" and v > 0 then return v, "Auctionator" end
 	end
+	local v = ME.Providers and ME.Providers:AuxPrice("item:" .. id)
+	if v then return v, "auxForever" end
+	return nil
+end
+
+-- The price you set for an item yourself, or nil.
+function Value.Mine(id)
+	local prices = ME.db and ME.db.loot and ME.db.loot.prices
+	return prices and prices[id] or nil
+end
+
+-- Best price of one item by its ID (auction if any and higher, or vendor),
+-- and its auction price: your own if you set one.
+function Value:BestByID(id)
+	local auction = Value.Mine(id) or (self:MarketByID(id)) or nil
 	local info = self:Info(id)
 	return math.max(auction or 0, info and info.vendor or 0), auction
 end

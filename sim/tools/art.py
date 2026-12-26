@@ -5,23 +5,39 @@ the add-on and the simulator use, downloads the real files of this client
 build from wago.tools (cached), converts them to PNG and packs them into a
 few large sheets, so the page needs only a handful of image files.
 
-usage: python3 art.py <scratch dir with ui_atlas/ and a cache> <repo root>
+usage: python3 art.py <scratch dir for the downloads> <repo root>
+Run it again after adding icons or for a new client build (set BUILD).
 writes: sim/art/sheet*.png (not committed), sim/data/art.json,
         sim/data/atlas.json (sizes and coords of the atlases used),
         sim/data/atlasnames.txt (every atlas in the client, for existence checks)
 """
-import csv, glob, io, json, os, pickle, re, struct, subprocess, sys
+import csv, glob, hashlib, io, json, os, re, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
-BUILD = '1.60.1.70938'
+BUILD = '1.60.1.71619'
 S, ROOT = sys.argv[1], sys.argv[2]
 SIM = os.path.join(ROOT, 'sim')
 CACHE = os.path.join(S, 'blpcache')
 os.makedirs(CACHE, exist_ok=True)
 os.makedirs(os.path.join(SIM, 'art'), exist_ok=True)
 
-_, LF = pickle.load(open(os.path.join(S, 'ui_atlas', 'idx.pkl'), 'rb'))
+# The client's own lists, fetched once: the two atlas tables and the file
+# list (file ID <-> path).
+os.makedirs(os.path.join(S, 'ui_atlas'), exist_ok=True)
+for name, url in (('UiTextureAtlas.csv', 'https://wago.tools/db2/UiTextureAtlas/csv?build=' + BUILD),
+                  ('UiTextureAtlasMember.csv', 'https://wago.tools/db2/UiTextureAtlasMember/csv?build=' + BUILD),
+                  ('files.json', 'https://wago.tools/api/files?version=' + BUILD)):
+    p = os.path.join(S, 'ui_atlas', name)
+    if not os.path.exists(p):
+        subprocess.run(['curl', '-sSf', '-m', '600', '-o', p + '.part', url], check=True)
+        os.replace(p + '.part', p)
+LF = {}
+for fid, p in json.load(open(os.path.join(S, 'ui_atlas', 'files.json'))).items():
+    p = p.lower().replace('\\', '/')
+    if p.startswith('interface/'):
+        LF[fid] = p
+        LF.setdefault(p, fid)
 
 def rows(name):
     with open(os.path.join(S, 'ui_atlas', name), newline='', encoding='utf-8') as f:
@@ -230,13 +246,18 @@ for k in order:
     art[k] = [len(sheets_out) - 1, x, y, w, h]
     x += w + PAD
     row = max(row, h)
+sums = []
 for i, sh in enumerate(sheets_out):
     # Trim unused space at the bottom of the last sheet.
     bbox = sh.getbbox()
     if bbox and i == len(sheets_out) - 1:
         sh = sh.crop((0, 0, SIZE, min(SIZE, bbox[3] + 1)))
-    sh.save(os.path.join(SIM, 'art', 'sheet%d.png' % i), optimize=True)
-json.dump({'sheets': len(sheets_out), 'map': art}, open(os.path.join(SIM, 'data', 'art.json'), 'w'), separators=(',', ':'))
+    p = os.path.join(SIM, 'art', 'sheet%d.png' % i)
+    sh.save(p, optimize=True)
+    sums.append(hashlib.sha256(open(p, 'rb').read()).hexdigest())
+# The sheets are not committed, the map is: 'sha' lets build.mjs tell whether
+# the two belong together.
+json.dump({'sheets': len(sheets_out), 'sha': sums, 'map': art}, open(os.path.join(SIM, 'data', 'art.json'), 'w'), separators=(',', ':'))
 
 # Atlas info for the API (used ones in full; every name for existence checks).
 used = {}

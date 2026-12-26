@@ -26,6 +26,7 @@ local function tidy(e)
 	for k, v in pairs(e.SC.out.old) do W.bindings[k] = v end
 	for n in pairs(e.SC.out.frames) do rawset(_G, n, nil) end
 end
+SC.bars, SC.tidyBars = bars, tidy
 local function put(slot, name) W.actions[slot] = { kind = "spell", id = W.highest(name) } end
 local function at(slot)
 	local a = W.actions[slot]

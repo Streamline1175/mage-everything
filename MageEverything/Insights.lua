@@ -33,6 +33,8 @@ local function G(name) return rawget(_G, name) end
 local function S() return ME.Loot.session end
 local function money(v) return Value.Money(v, ME.db.loot.coinIcons ~= false) end
 local function zone() return (G("GetZoneText") and GetZoneText()) or "?" end
+-- Level 60: no XP to look after, only gold.
+local function atCap() return ME.XPBar and ME.XPBar.AtCap and ME.XPBar.AtCap() or false end
 
 ---------------------------------------------------------------------------
 -- Costs while farming
@@ -59,11 +61,25 @@ end
 ---------------------------------------------------------------------------
 -- Where the loot came from
 ---------------------------------------------------------------------------
--- Spells that open loot of their own kind.
+-- Spells that open loot of their own kind. Picking a herb is a cast of
+-- "Herbalism" in this game (other clients call it "Herb Gathering").
 local GATHER = {
-	["Herb Gathering"] = "Herbs", ["Mining"] = "Mining", ["Skinning"] = "Skinning", ["Fishing"] = "Fishing",
+	["Herbalism"] = "Herbs", ["Herb Gathering"] = "Herbs", ["Mining"] = "Mining", ["Skinning"] = "Skinning", ["Fishing"] = "Fishing",
 	["Opening"] = "Chests and objects", ["Pick Lock"] = "Chests and objects", ["Disenchant"] = "Disenchanting",
 }
+-- The same by the game's own names, whatever its language.
+local MEALS
+local function localNames()
+	for _, id in ipairs({ 430, 433, 1249906, 1248377 }) do
+		local name = ME.Spells.SpellName(id)
+		if name and not tContains(MEALS, name) then MEALS[#MEALS + 1] = name end
+	end
+	for id, kind in pairs({ [2366] = "Herbs", [2575] = "Mining", [8613] = "Skinning", [7620] = "Fishing", [3365] = "Chests and objects",
+		[1804] = "Chests and objects", [13262] = "Disenchanting" }) do
+		local name = ME.Spells.SpellName(id)
+		if name then GATHER[name] = kind end
+	end
+end
 local lastGather, lastGatherAt = nil, 0
 local lootOpen, lootSource, lootClosedAt = false, nil, 0
 
@@ -75,12 +91,13 @@ end
 
 local function onLootOpened()
 	lootOpen = true
-	if lastGather and GetTime() - lastGatherAt < 5 then
+	local src = G("GetLootSourceInfo")
+	local guid = src and ME.Plain(ME.Try(src, 1))
+	local corpse = type(guid) == "string" and (guid:find("^Creature") or guid:find("^Vehicle"))
+	if lastGather and GetTime() - lastGatherAt < 5 and (not corpse or lastGather == "Skinning") then
 		lootSource = lastGather
 		return
 	end
-	local src = G("GetLootSourceInfo")
-	local guid = src and ME.Plain(ME.Try(src, 1))
 	if type(guid) ~= "string" then lootSource = "Mobs"
 	elseif guid:find("^GameObject") then lootSource = "Chests and objects"
 	elseif guid:find("^Item") then lootSource = "Containers"
@@ -90,6 +107,8 @@ end
 -- Source of a pickup happening now.
 function I:SourceNow()
 	if lootOpen or GetTime() - lootClosedAt < 2 then return lootSource or "Mobs" end
+	-- Looted faster than the window reported itself.
+	if lastGather and GetTime() - lastGatherAt < 3 then return lastGather end
 	local ctx = ME.Ledger and ME.Ledger.Context and ME.Ledger.Context()
 	if ctx == "quest" then return "Quests" end
 	return "Other"
@@ -100,13 +119,16 @@ end
 ---------------------------------------------------------------------------
 I.ACTIVITIES = {
 	{ "fight", "Fighting" }, { "drink", "Drinking, eating, Evocation" }, { "loot", "Looting" },
-	{ "search", "Looking for the next mob" }, { "travel", "Flying" }, { "dead", "Dead" },
+	{ "search", "On the way to the next one" }, { "travel", "Flying" }, { "dead", "Dead" },
 }
 I.ACTIVITY_COLOR = {
 	fight = { 1, 0.45, 0.35 }, drink = { 0.4, 0.7, 1 }, loot = { 0.95, 0.78, 0.36 },
 	search = { 0.65, 0.65, 0.72 }, travel = { 0.55, 0.9, 0.6 }, dead = { 0.6, 0.4, 0.8 },
 }
-local MEALS = { "Drink", "Food", "Refreshment", "Food & Drink" }
+-- The buffs of eating and drinking. Most cooked food here is "Nutritious"
+-- (well fed and 5% more XP from kills); localNames() adds the client's own
+-- names for them.
+MEALS = { "Drink", "Food", "Nutritious Drink", "Nutritious Food", "Refreshment", "Food & Drink" }
 
 local function drinking()
 	if ME.state and ME.state.channeling == "Evocation" then return true end
@@ -153,6 +175,7 @@ end
 
 -- One piece of advice from the time split (nil when nothing stands out).
 function I:TimeAdvice(s)
+	s = s or S()
 	local split, total = self:TimeSplit(s)
 	if total < 600 then return nil end
 	local share = {}
@@ -160,7 +183,10 @@ function I:TimeAdvice(s)
 	if (share.drink or 0) >= 0.2 then
 		return ("Drinking takes %d%% of your time: pull two at once with Frost Nova, use a mana gem in the fight, and Evocation between pulls."):format(share.drink * 100 + 0.5)
 	end
-	if (share.search or 0) >= 0.35 then
+	-- (A herb or ore run is mostly riding; there is no camp to change.)
+	local by = s.bySource or {}
+	local gathering = (by.Herbs or 0) + (by.Mining or 0) > (by.Mobs or 0)
+	if (share.search or 0) >= 0.35 and not gathering then
 		return ("%d%% of the time goes on finding the next mob: the camp is thin or contested; a denser one would pay more."):format(share.search * 100 + 0.5)
 	end
 	if (share.loot or 0) >= 0.1 then
@@ -234,7 +260,7 @@ end
 
 local function delta(a, b)
 	local d = { name = a.name, at = a.at, elapsed = b.elapsed - a.elapsed, value = b.value - a.value, kills = b.kills - a.kills,
-		sellable = b.sellable - a.sellable, costs = b.costs - a.costs }
+		sellable = b.sellable - a.sellable, costs = b.costs - a.costs, mixed = a.mixed }
 	d.perHour = perHour(d.value, d.elapsed)
 	d.netPerHour = perHour(d.value - d.costs, d.elapsed)
 	return d
@@ -251,7 +277,9 @@ function I:Lap(label, quiet)
 	local s = S()
 	local lap = self:CurrentLap(s)
 	lap.label = label
-	if lap.elapsed >= 60 or lap.value > 0 then
+	-- A lap closed by a zone change counts only if it brought something in:
+	-- a flight over four zones is not four laps.
+	if lap.value > 0 or (lap.elapsed >= 60 and not quiet) then
 		table.insert(s.laps, lap)
 		while #s.laps > 12 do table.remove(s.laps, 1) end
 		self:ZoneRecord(lap)
@@ -267,20 +295,32 @@ end
 ---------------------------------------------------------------------------
 -- Records (saved per character)
 ---------------------------------------------------------------------------
+local BEST_FROM = 1200 -- a best session is one of 20 minutes or longer
 local function records()
 	ME.root.lootRecords = ME.root.lootRecords or {}
 	local key = ME.charKey or "?"
 	local r = ME.root.lootRecords[key] or {}
 	ME.root.lootRecords[key] = r
 	r.zones, r.sessions = r.zones or {}, r.sessions or {}
+	-- Versions before 1.44 let a session of ten minutes be the best one.
+	if r.bestSession and (r.bestSession.secs or 0) < BEST_FROM then
+		r.bestSession = nil
+		for _, e in ipairs(r.sessions) do
+			if (e.secs or 0) >= BEST_FROM and (not r.bestSession or e.perHour > r.bestSession.perHour) then
+				r.bestSession = { perHour = e.perHour, secs = e.secs, at = e.at, zone = e.zone }
+			end
+		end
+	end
 	return r
 end
 I.Records = records
 
--- Seconds a saved (or finished) session ran.
+-- Seconds a saved (or finished) session ran, standing idle at its end left
+-- out as Loot:Elapsed leaves it out while it runs.
 local function sessionLength(s)
 	local stop = s.pausedAt or s.seen or time()
-	return math.max(0, (s.active or 0) + math.max(0, stop - (s.resumed or stop)) - (s.idle or 0) - (s.pausedTotal or 0))
+	local idle = (s.idle or 0) + math.max(0, stop - (s.lastAct or stop) - 300)
+	return math.max(0, (s.active or 0) + math.max(0, stop - (s.resumed or stop)) - idle - (s.pausedTotal or 0))
 end
 
 -- A session is over: keep its rate (10 minutes or longer).
@@ -294,7 +334,7 @@ function I:Archive(s)
 	table.insert(r.sessions, { at = s.seen or time(), secs = secs, value = value, perHour = value / secs * 3600,
 		net = (value - self:Costs(s)) / secs * 3600, zone = s.zone })
 	while #r.sessions > 40 do table.remove(r.sessions, 1) end
-	if not r.bestSession or value / secs * 3600 > r.bestSession.perHour then
+	if secs >= BEST_FROM and (not r.bestSession or value / secs * 3600 > r.bestSession.perHour) then
 		r.bestSession = { perHour = value / secs * 3600, secs = secs, at = s.seen or time(), zone = s.zone }
 	end
 end
@@ -308,7 +348,8 @@ function I:AverageSession()
 end
 
 function I:ZoneRecord(lap)
-	if not lap or not lap.perHour or lap.elapsed < 900 or not lap.name then return end
+	-- (mixed: one lap over several zones says nothing about one of them.)
+	if not lap or not lap.perHour or lap.elapsed < 900 or not lap.name or lap.mixed then return end
 	local r = records()
 	local z = r.zones[lap.name]
 	if not z or lap.perHour > z.perHour then
@@ -343,7 +384,7 @@ local function checkRecords()
 		end
 	end
 	-- Best session (20 minutes or longer), told once per session.
-	if elapsed >= 1200 then
+	if elapsed >= BEST_FROM then
 		local rate = L:PerHour()
 		if not r.bestSession or rate > r.bestSession.perHour then
 			local had = r.bestSession
@@ -383,12 +424,14 @@ local function playerLevel() return ME.Plain(UnitLevel("player")) or 1 end
 -- gives XP and greyAt = the level it turns grey.
 function I:Ranked(minKills)
 	local list = ME.Farm:Ranking(nil, minKills or 8, "gold")
-	local me = playerLevel()
+	local me, cap = playerLevel(), atCap()
 	local _, data = nil, ME.Farm.Data()
 	for _, st in ipairs(list) do
 		local m = data.mobs[st.name]
 		st.level = m and m.lvl
-		if st.level then
+		if cap then
+			st.xp = false
+		elseif st.level then
 			st.xp = st.level > I.GreyLevel(me)
 			st.greyAt = I.GreyAt(st.level)
 		else
@@ -435,7 +478,7 @@ end
 -- A note about the mob you are farming now: grey already, or soon.
 function I:GreyNote()
 	local last = ME.Farm.last
-	if not last then return nil end
+	if not last or atCap() then return nil end
 	local m = ME.Farm.Data().mobs[last.name]
 	if not (m and m.lvl) then return nil end
 	local me = playerLevel()
@@ -463,9 +506,9 @@ local function checkPace()
 	if time() - (s.nudgeAt or 0) < 900 then return end
 	s.nudgeAt = time()
 	local next
-	local here = zone()
+	local here, cap = zone(), atCap()
 	for _, st in ipairs(I:Ranked(10)) do
-		if st.zone ~= here and st.xp and st.perHour then next = st break end
+		if st.zone ~= here and (st.xp or cap) and st.perHour then next = st break end
 	end
 	local text = ("Down %d%% in the last 15 minutes (%s/h against %s/h). Someone else farming here?"):format(
 		(1 - pace / rate) * 100 + 0.5, money(pace), money(rate))
@@ -704,7 +747,7 @@ function I:Rows(out, ICON)
 	table.sort(zones, function(a, b) return a[2].perHour > b[2].perHour end)
 	for i = 1, math.min(5, #zones) do row("  Best lap in " .. zones[i][1], money(zones[i][2].perHour) .. "/h") end
 	if not rec.bestHour and not rec.bestSession and not avg and #zones == 0 then
-		row("  Records fill in as you play (sessions of 10 minutes or more, laps of 15)", "", 0.6, 0.6, 0.6)
+		row("  Records fill in as you play (a best session from 20 minutes, a best lap from 15)", "", 0.6, 0.6, 0.6)
 	end
 
 	-- What to farm
@@ -712,19 +755,19 @@ function I:Rows(out, ICON)
 	local grey = self:GreyNote()
 	if grey then row("  " .. grey, "", 1, 0.6, 0.3, ICON.warn) end
 	local ranked = self:Ranked(8)
-	local shown = 0
+	local shown, cap = 0, atCap()
 	for _, st in ipairs(ranked) do
-		if st.xp and st.perHour then
+		if (st.xp or cap) and st.perHour then
 			shown = shown + 1
 			local when = st.greyAt and ("  |cff888888grey at %d|r"):format(st.greyAt) or ""
 			out[#out + 1] = { ("  %s  |cff888888%s|r%s"):format(st.name, st.zone or "?", when), money(st.perHour) .. "/h", mob = st.name, icon = ICON.mob }
 			if shown >= 5 then break end
 		end
 	end
-	if shown == 0 then row("  Your mobs that still give XP show here after 8 kills each", "", 0.6, 0.6, 0.6) end
+	if shown == 0 then row(cap and "  Your mobs show here after 8 kills each" or "  Your mobs that still give XP show here after 8 kills each", "", 0.6, 0.6, 0.6) end
 	local best
 	for _, st in ipairs(ranked) do if st.perHour then best = st break end end
-	if best and not best.xp then
+	if best and not best.xp and not cap then
 		out[#out + 1] = { ("  Best for gold alone: %s (no XP)  |cff888888%s|r"):format(best.name, best.zone or "?"), money(best.perHour) .. "/h", mob = best.name }
 	end
 	local alts = self:Alternatives()
@@ -750,12 +793,15 @@ end
 -- Setup
 ---------------------------------------------------------------------------
 function I:OnLogin()
+	localNames()
 	ME:On("UNIT_SPELLCAST_SUCCEEDED", onCast)
 	ME:On("UNIT_SPELLCAST_START", onCast)
 	ME:On("UNIT_SPELLCAST_CHANNEL_START", onCast)
 	ME:On("UNIT_SPELLCAST_CHANNEL_STOP", onCast)
+	ME:On("LOOT_READY", onLootOpened)
 	ME:On("LOOT_OPENED", onLootOpened)
-	ME:On("LOOT_CLOSED", function() lootOpen, lootClosedAt = false, GetTime() end)
+	-- One gathering cast is one loot window: the next one is something else.
+	ME:On("LOOT_CLOSED", function() lootOpen, lootClosedAt, lastGather = false, GetTime(), nil end)
 	-- Costs of farming, from the ledger.
 	ME:Listen("LEDGER_UPDATED", function(category, d)
 		if COSTS[category] and type(d) == "number" and d < 0 then
@@ -763,13 +809,15 @@ function I:OnLogin()
 			s.costs[category] = (s.costs[category] or 0) - d
 		end
 	end)
-	-- A new lap on each zone change.
+	-- A new lap on each zone change. A lap that has only just begun is not
+	-- closed (you pass through, or fly over): it moves to the new zone.
 	ME:On("ZONE_CHANGED_NEW_AREA", function()
-		if db().lapOnZone then
-			local s = S()
-			local lap = I:CurrentLap(s)
-			if lap.name ~= zone() and lap.elapsed >= 120 then I:Lap(nil, true) else s.lapStart = s.lapStart or snapshot(s) end
-		end
+		local s, here = S(), zone()
+		if not s.lapStart then s.lapStart = snapshot(s) return end
+		if s.lapStart.name == here then return end
+		if not db().lapOnZone then s.lapStart.mixed = true
+		elseif I:CurrentLap(s).elapsed >= 120 then I:Lap(nil, true)
+		else s.lapStart.name = here end
 	end)
 	ME.NewTicker(1, tickTime)
 	ME.NewTicker(60, function() pcall(I.Check) end)

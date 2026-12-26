@@ -65,7 +65,7 @@ local function define()
 		"Uses the game's own rotation assistant if this client provides one. WoW Forever currently does not.")
 	slider(db.hud, "aoeThreshold", "Enemies for AoE", "Switch to area spells at this many enemies in combat.", 2, 6, 1, "%d")
 	head("Cooldown row")
-	check(db.cooldowns, "enabled", "Cooldown row", "Icons for your main cooldowns.")
+	check(db.cooldowns, "enabled", "Cooldown row", "Icons for your main cooldowns, and your mana gems: how many you carry and their shared cooldown.")
 	slider(db.cooldowns, "scale", "Cooldown row scale", nil, 0.6, 2, 0.05, "%.2f")
 
 	tab("Reactions")
@@ -74,9 +74,9 @@ local function define()
 	check(db.reaction, "nova", "Reaction: Frost Nova", "When an enemy has turned on you.")
 	check(db.reaction, "shields", "Reaction: Ice Barrier / Mana Shield", nil)
 	check(db.reaction, "evocation", "Reaction: Evocation", "When the filler spell is unaffordable.")
-	check(db.reaction, "gem", "Reaction: mana gem", "Suggested before Evocation when out of mana.")
-	check(db.reaction, "gemEarly", "Reaction: mana gem early",
-		"In a fight, suggests your mana gem as soon as you are missing at least the mana it gives back, so none of it is wasted. Off: only when your main spell is unaffordable.")
+	check(db.reaction, "gem", "Reaction: mana gem", "Suggested before Evocation when out of mana, the biggest gem you carry first. All gems share a 2-minute cooldown.")
+	check(db.reaction, "gemEarly", "Reaction: mana gem early in hard fights",
+		"Against an elite, three or more enemies, and in dungeons: suggests a gem as soon as you are missing the mana it gives back, so the next one is ready sooner. Ordinary enemies: only when you run dry, because conjuring a new gem costs more mana than it gives. Off: only when you run dry, everywhere.")
 	check(db.reaction, "wards", "Reaction: Fire Ward / Frost Ward",
 		"When your target, or an enemy that has you targeted, starts casting a Fire or Frost spell and you cannot interrupt it.")
 	check(db.reaction, "flee", "Reaction: enemy running away",
@@ -1849,6 +1849,7 @@ local function help()
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
 	print("  /mage bars - Bar swap: lay out your action bars for your build (/mage bars list says what it reads)")
+	print("  /mage gems - your mana gems: what you carry, what is missing, and when the next one is ready")
 	print("  /mage ranks - action buttons on an old spell rank (/mage ranks reset forgets the ones you kept)")
 	print("  /mage plates - quick nameplate editor with sample plates")
 	print("  /mage loot - loot window: session, last kills, mobs, dungeon runs, party loot")
@@ -2024,6 +2025,8 @@ local function slash(msg)
 		ME.BarSwap:Toggle()
 	elseif msg == "bars list" then
 		ME.BarSwap:List()
+	elseif msg == "gems" or msg == "gem" then
+		ME.Gems:Print()
 	elseif msg == "ranks" then
 		ME.LowRank:Check()
 	elseif msg == "ranks reset" then
