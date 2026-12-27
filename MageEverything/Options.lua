@@ -239,6 +239,9 @@ local function define()
 	check(db.loot, "feedKeep", "Loot: keep the last 10 items listed above the gold bar",
 		"The last 10 items you looted stay listed (newest next to the bar, older ones dimmer) and are kept across a reload or relog. Coin lines still fade. Off: every line fades after a few seconds. Clear the list from the bar's right-click menu.")
 	dropdown(db.loot, "feedSide", "Loot: list the pickups", { "Above the gold bar (below when there is no room)", "Above the gold bar", "Below the gold bar" })
+	check(db.loot, "top", "Loot: top 10 prices below the gold bar", "The ten dearest herbs (or ores) with their price each and how it stands against the usual. The small tab under the gold bar and /mage top open and close it too.")
+	dropdown(db.loot, "topKind", "Loot: top 10 lists", { "Herbs", "Ore, bars and gems" })
+	check(db.loot, "topMine", "Loot: top 10 only with what I can gather", "Leaves out herbs and ore above your skill.")
 	check(db.loot, "coinIcons", "Loot window: coin icons for money", "Gold, silver and copper icons in place of g / s / c.")
 	check(db.loot, "bar", "Loot: session gold bar", "Session loot value and gold per hour. Hover for the best drops; click to print them; drag to move.")
 	slider(db.loot, "barScale", "Loot bar scale", nil, 0.6, 2, 0.05, "%.2f")
@@ -1846,6 +1849,7 @@ local function help()
 	print("  /mage hours - the best time of day to farm here, from your own runs; /mage layer - which layer you are on")
 	print("  /mage smelt - smelt the ore in your bags or sell it; /mage mailherbs - who gets your herbs by mail (/mage mailherbs send: now)")
 	print("  /mage run - start / stop the herb route here; /mage skip - skip the stop; /mage focus - fade other panels on herb runs (toggle); /mage focus add - with the mouse over another add-on's panel, fade it too; /mage focus remove")
+	print("  /mage top - the ten best herb prices below the gold bar, on or off (/mage top herbs, /mage top ore)")
 	print("  /mage prices - what your herbs and ore go for, as tables (/mage prices herbs, /mage prices ore); /mage scan - scan herb prices at the open auction house")
 	print("  /mage tsm - how old the loaded TSM prices are")
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
@@ -1955,6 +1959,8 @@ local function slash(msg)
 		ME.Market:Toggle("herb")
 	elseif msg == "prices ore" or msg == "ore prices" or msg == "oreprices" then
 		ME.Market:Toggle("ore")
+	elseif cmd == "top" then
+		ME.TopPrices:Command(msg:match("^top%s+(%S+)"))
 	elseif msg == "auction" or msg == "ah" then
 		ME.LootWindow:Toggle(10)
 	elseif msg == "auction charts" or msg == "ah charts" or msg == "auction pile" then

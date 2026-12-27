@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.47.0"] = {
+		"New: the ten best herb prices, always in view below the gold bar, each with how it stands against its usual price. The small tab on the bar's lower edge opens and closes the list, as does /mage top. Right-click its heading for ore; click it for the full price table. It moves and scales with the gold bar.",
+		"Only what you can gather? 'Loot: top 10 only with what I can gather' in the options.",
+	},
 	["1.46.0"] = {
 		"Pyroblast is part of your Arcane suggestions: it opens a fight when you are on your own (in a group Arcane Wrath does), it is the spell for Presence of Mind, and once you have the Heating Up talent it comes first at three stacks. Open /mage bars and press Apply once: it gives Pyroblast a button on the main bar.",
 		"The Arcane order follows the guides for Arcane with Fire: Fire Blast on cooldown (also before you have Heating Up), Missile Barrage, Arcane Blast up to its stacks, and only then Presence of Mind and Arcane Wrath, which get the most out of the stacks.",
@@ -1052,7 +1056,7 @@ local function buildPages()
 		"  /mage hours             the best time of day to farm, from your runs",
 		"  /mage smelt             smelt or sell: ore in your bags against its bars",
 		"  /mage picklog           the pick log (/mage export picks, spots or legs: as CSV)",
-		"  /mage tsm               how old the TSM prices are (/mage prices: price tables)",
+		"  /mage tsm               how old the TSM prices are (/mage prices: tables, /mage top: top 10)",
 		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send, /mage mailherbs bags)",
 		"  /mage bars              Bar swap: lay out your action bars for your build (/mage bars keys: and set Shift, Ctrl, Alt + 1-12)",
 		"  /mage session           everything since you logged in, ready to copy",

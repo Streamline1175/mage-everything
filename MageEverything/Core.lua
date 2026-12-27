@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.46.0"
+ME.version = "1.47.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -145,7 +145,7 @@ ME.defaults = {
 		nodeFX = true, nodeFXSize = 36, nodeFXObjectsOnly = true, nodeFXSound = false, nodeBadge = true },
 	reagents = { warn = true, warnBelow = 1, autoBuy = false, keepFree = 2,
 		stock = { teleport = 5, portal = 5, powder = 10, feather = 10 } },
-	loot = { enabled = true, alerts = true, chat = true, bar = true, barScale = 1.0, minValue = 1, qualityAt = 3, keepJunk = true, boe = true, runs = true, rollAdvice = true, tooltips = true, goal = 0, hourLimit = 5, services = true, feed = true, feedKeep = true, feedSide = 1, coinIcons = true,
+	loot = { enabled = true, alerts = true, chat = true, bar = true, barScale = 1.0, minValue = 1, qualityAt = 3, keepJunk = true, boe = true, runs = true, rollAdvice = true, tooltips = true, goal = 0, hourLimit = 5, services = true, feed = true, feedKeep = true, feedSide = 1, coinIcons = true, top = true, topKind = 1, topMine = false,
 		ignore = {}, prices = {}, goals = {}, wish = {}, sourceTips = true, sellOldGear = false, autoGreed = false, autoGreedMax = 2,
 		slowNudge = true, lapOnZone = true, ahHours = 24, ahRelists = 5, barLine = 1, barText = "{net}/h net  luck {luck}" },
 	upgrades = { enabled = true, loot = true, quest = true, tooltip = true, margin = 5, pawn = true },

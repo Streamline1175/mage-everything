@@ -577,6 +577,8 @@ local function build()
 	bar:Hide()
 end
 
+function Loot.Bar() return bar end
+
 -- Value looted per minute over the last SPARK_N minutes, oldest first.
 Loot.SPARK_N = 30
 function Loot:Buckets()
@@ -755,22 +757,26 @@ end
 -- herb tracker starts out right above the loot bar).
 local NEIGHBOURS = { "herbmini", "xpfeed", "routebar" }
 local function covered(l, r, t, b)
+	local top = false -- the highest edge of what is in the way
 	for _, key in ipairs(NEIGHBOURS) do
 		local o = ME.movableByKey[key]
 		if o and o:IsVisible() then
 			local ol, oR, ot, ob = edges(o)
-			if ol and ol < r and oR > l and ob < t and ot > b then return true end
+			if ol and ol < r and oR > l and ob < t and ot > b then top = math.max(top or ot, ot) end
 		end
 	end
-	return false
+	return top
 end
 
 -- Above the bar, or below it when there is no room above or another part
 -- of ours is there (or as chosen: loot.feedSide 1 auto, 2 above, 3 below).
 -- The newest line is next to the bar.
-local feedBelow
+local feedBelow, feedGap
 local function placeFeed(n)
 	local side = db().feedSide or 1
+	-- (past the top 10 prices, which hang from the bar as well)
+	local under, over = 0, 0
+	if ME.TopPrices then under, over = ME.TopPrices:Space() end
 	local below = side == 3
 	if side == 1 then
 		local l, _, t, b = edges(bar)
@@ -778,14 +784,19 @@ local function placeFeed(n)
 			local s = bar:GetEffectiveScale() or 1
 			local tall, wide = (n * 16 + 12) * s, 260 * s
 			local top = (UIParent:GetTop() or 768) * (UIParent:GetEffectiveScale() or 1)
+			t, b = t + over * s, b - under * s
 			local roomAbove, roomBelow = top - t >= tall, b >= tall
-			below = not roomAbove or (roomBelow and covered(l, l + wide, t + tall, t) and not covered(l, l + wide, b, b - tall))
+			local inWay = covered(l, l + wide, t + tall, t)
+			below = (not roomAbove and (roomBelow or under == 0)) or (roomBelow and inWay and not covered(l, l + wide, b, b - tall))
+			-- Something on both sides: above, past what is there.
+			if not below and inWay and top - inWay >= tall and not covered(l, l + wide, inWay + tall, inWay) then over = over + (inWay - t) / s end
 		end
 	end
-	if below == feedBelow then return end
-	feedBelow = below
+	local gap = 4 + (below and under or over)
+	if below == feedBelow and gap == feedGap then return end
+	feedBelow, feedGap = below, gap
 	feed:ClearAllPoints()
-	if below then feed:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -4) else feed:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 4) end
+	if below then feed:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -gap) else feed:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, gap) end
 	for i, fs in ipairs(feed.lines) do
 		fs:ClearAllPoints()
 		if below then fs:SetPoint("TOPLEFT", feed, "TOPLEFT", 2, -(i - 1) * 16) else fs:SetPoint("BOTTOMLEFT", feed, "BOTTOMLEFT", 2, (i - 1) * 16) end
@@ -876,6 +887,7 @@ local function ensureFeed()
 			fs:SetPoint("BOTTOMLEFT", feed, "BOTTOMLEFT", 2, (i - 1) * 16)
 			fs:SetShadowOffset(1, -1)
 			fs:SetJustifyH("LEFT")
+			fs:SetWordWrap(false)
 			feed.lines[i] = fs
 		end
 		ME.NewTicker(0.5, feedDraw)
@@ -928,6 +940,7 @@ function Loot:Menu(anchor)
 		{ "Print the best drops to chat", function() Loot:Print() end },
 		{ function() return "Loot feed: " .. (db().feed and "on" or "off") end, function() db().feed = not db().feed feedApply() end },
 		{ function() return "Keep the last 10 items listed: " .. (keeping() and "on" or "off") end, function() db().feedKeep = not keeping() feedDraw() end },
+		{ function() return "Top 10 prices below the bar: " .. (ME.TopPrices:On() and "on" or "off") end, function() ME.TopPrices:Toggle() end },
 		{ "Clear the recent loot list", function() Loot:ClearRecent() end },
 		{ function() return "Alerts for valuable drops: " .. (db().alerts and "on" or "off") end, function() db().alerts = not db().alerts end },
 		{ "Start a new session", function() Loot:NewSession() end },

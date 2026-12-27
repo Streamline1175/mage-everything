@@ -235,6 +235,8 @@ local function rowTip(row)
 	GameTooltip:Show()
 end
 
+Market.RowTip = rowTip
+
 local function makeRow(p, i)
 	local r = CreateFrame("Button", nil, p.frame)
 	r:SetSize(W - 20, ROW_H)

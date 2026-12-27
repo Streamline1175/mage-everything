@@ -472,6 +472,114 @@ add({ key = "smelt", name = "Smelt or sell: bars against ore, and smelting skill
 	end })
 
 ---------------------------------------------------------------------------
+add({ key = "topprices", name = "Top 10 herb prices below the gold bar", group = "Gathering",
+	desc = "The ten dearest herbs hang below the gold bar with their price each and how it stands against the usual. The tab on the bar's edge, /mage top and the right-click menu open and close it. Right-click the heading for ore. The loot feed keeps clear of it.",
+	zone = { "Hillsbrad Foothills", "Tarren Mill" },
+	player = { level = 51, herbalism = 270 },
+	script = function(e)
+		local ME, T = SIMAPI.ns, SIMAPI.ns.TopPrices
+		local bar = rawget(_G, "MageEverythingLoot")
+		local tab = rawget(_G, "MageEverythingTopPricesTab")
+		e.wait(4)
+		local panel = rawget(_G, "MageEverythingTopPrices")
+		e.expect(panel and panel:IsVisible() and tab:IsVisible(), "There from the start, below the gold bar")
+		local entry = ME.Market.Entry
+		ME.Market.Entry = function(id) local x = entry(id) x.auction = nil return x end
+		T:Refresh()
+		ME.Market.Entry = entry
+		e.expect(panel.empty:IsShown() and not panel.rows[1]:IsShown(), "No auction prices: it says so, and lists no vendor prices")
+		W.providerDefs.TSM(true)
+		local function price(v, usual) return { dbmarket = v, dbminbuyout = v, dbhistorical = usual or v, dbregionmarketavg = usual or v, dbregionsaleavg = v, dbregionhistorical = usual or v, dbregionsalerate = 0.5, dbregionsoldperday = 40 } end
+		W.tsmOverride = { [2770] = price(90, 80), [2771] = price(260, 250) }
+		local ids = ME.Herbs.ItemIDs()
+		for i, id in ipairs(ids) do W.tsmOverride[id] = price(100 * i, 80 * i) end
+		ME.root.herbScan = { [ids[3]] = { min = 990000, qty = 4, t = time() - 720 } }
+		ME.Value.ForgetPrices()
+		ME:Fire("HERB_PRICES_UPDATED")
+		e.wait(1)
+		local list = T.List("herb")
+		e.expect(#list == 10 and list[1].id == ids[3] and list[2].id == ids[#ids] and list[10].auction < list[2].auction, "Ten herbs, the dearest first: " .. list[1].name)
+		local shown = 0
+		for _, r in ipairs(panel.rows) do if r:IsShown() then shown = shown + 1 end end
+		e.expect(shown == 10 and panel.rows[1].price:GetText() == ME.Market.Coins(990000) and panel.rows[2].change:GetText() == "+25%", "Price each, and against its usual: " .. tostring(panel.rows[2].change:GetText()))
+		e.expect(panel.head.asOf:GetText() == "scan 12 min ago", "How old the prices are: " .. tostring(panel.head.asOf:GetText()))
+		e.expect(panel:GetTop() <= bar:GetBottom() and math.abs(panel:GetLeft() - bar:GetLeft()) < 1 and math.abs(panel:GetWidth() - bar:GetWidth()) < 1, "Right below the bar, as wide as it is")
+		panel.rows[1]:GetScript("OnEnter")(panel.rows[1])
+		e.expect(GameTooltip:IsShown(), "A row's tooltip lists every source")
+		GameTooltip:Hide()
+		-- The loot feed goes past it.
+		for i = 1, 6 do ME.Loot:Feed(136246, ("|cffffffff[Herb %d]|r"):format(i), 1000 * i) end
+		ME.db.loot.feedSide = 3
+		e.wait(1)
+		local feed
+		for _, c in ipairs({ bar:GetChildren() }) do if c.lines then feed = c end end
+		e.expect(feed.lines[1]:GetTop() <= panel:GetBottom() + 1, "The loot feed below the bar starts under the list")
+		-- Off and on: the tab.
+		tab:Click()
+		e.expect(not panel:IsShown() and tab:IsVisible(), "The tab closes it and stays")
+		e.wait(1)
+		e.expect(feed.lines[1]:GetTop() > bar:GetBottom() - 20, "...and the feed moves up")
+		ME:Fire("HERB_PRICES_UPDATED")
+		e.wait(1)
+		e.expect(not panel:IsShown(), "New prices do not open it again")
+		SlashCmdList.MAGEEVERYTHING("top")
+		e.expect(panel:IsShown(), "/mage top opens it")
+		ME.db.loot.feedSide = 1
+		e.wait(1)
+		local tracker, hit = rawget(_G, "MageEverythingHerbMini"), 0
+		for _, fs in ipairs(feed.lines) do
+			for _, o in ipairs({ tracker, panel, bar, rawget(_G, "MageEverythingXPFeed") }) do
+				if fs:IsShown() and o:IsVisible() and fs:GetLeft() < o:GetRight() and fs:GetRight() > o:GetLeft() and fs:GetBottom() < o:GetTop() and fs:GetTop() > o:GetBottom() then hit = hit + 1 end
+			end
+		end
+		e.expect(tracker:IsVisible() and hit == 0, "The loot feed finds a place clear of the list, the bar and the herb tracker (" .. hit .. ")")
+		-- Ore, and only what you can gather.
+		panel.head:GetScript("OnClick")(panel.head, "RightButton")
+		e.expect(panel.rows[1].e.id == T.List("ore")[1].id and panel.rows[1].e.id ~= ids[3] and panel.head.title:GetText():find("Ore"), "Right-click on the heading: ore")
+		SlashCmdList.MAGEEVERYTHING("top herbs")
+		ME.db.loot.topMine = true
+		T:Refresh()
+		local hard = 0
+		for _, r in ipairs(panel.rows) do if r:IsShown() and not r.e.canGather then hard = hard + 1 end end
+		e.expect(hard == 0 and panel.rows[1]:IsShown(), "Only what you can gather")
+		ME.db.loot.topMine = false
+		T:Refresh()
+		-- Bar at the bottom of the screen: the list goes above it.
+		local at = { bar:GetPoint(1) }
+		bar:ClearAllPoints()
+		bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 20)
+		e.wait(0.1)
+		T:Refresh()
+		e.wait(0.1)
+		e.expect(panel:GetBottom() >= bar:GetTop(), "No room below: above the bar")
+		bar:ClearAllPoints()
+		bar:SetPoint(unpack(at))
+		e.wait(0.1)
+		T:Refresh()
+		-- In a fight nothing is worked out; right after it is.
+		local built, real = 0, T.List
+		T.List = function(...) built = built + 1 return real(...) end
+		local a = SC.spawn("farmer", { dist = 20, angle = 0, hp = 60000 })
+		e.target(a)
+		W.aggro(a) a.rooted = true
+		e.wait(0.3)
+		ME:Fire("HERB_PRICES_UPDATED")
+		e.wait(1)
+		local during = built
+		e.killAll()
+		e.until_(function() return built > 0 end, 10)
+		T.List = real
+		e.expect(during == 0 and built > 0, ("Not in a fight (%d), right after it (%d)"):format(during, built))
+		-- With the bar off there is no list, and the command says why.
+		ME.db.loot.bar = false
+		ME.Loot:Refresh()
+		e.expect(not panel:IsVisible() and not tab:IsVisible(), "Gold bar off: gone with it")
+		ME.db.loot.bar = true
+		ME.Loot:Refresh()
+		e.wait(1)
+		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
+
 add({ key = "marketprices", name = "Herb prices and ore prices: two price tables", group = "Gathering",
 	desc = "/mage prices opens a table of herbs and one of ore, bars, stones and gems: price each (your auction scan while fresh, else TSM, else the vendor's), against the usual price, sold a day, how many were up, a stack, your bags and what the price is as of. Columns sort, the wheel scrolls, a row's tooltip lists every source.",
 	zone = { "Hillsbrad Foothills", "Tarren Mill" },
