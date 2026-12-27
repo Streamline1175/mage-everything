@@ -78,8 +78,8 @@ local BUILDS = {
 	},
 	ARCANE = {
 		first = { { { "ArcaneBlast", "Frostbolt", "Fireball" }, "Main spell" }, { "ArcaneMissiles", "Missile Barrage, Clearcasting" }, { "FireBlast", "Instant" }, { "ArcaneWrath", "On cooldown" } },
-		pull = { { "FireballR1", "Once your Arcane Blast stacks are up: 30 mana", "want" }, { "Pyroblast", "At 3 Heating Up", hot = true }, { "ArcaneExplosion", "Area, close" } },
-		big = { { "ArcanePower", "Burst" }, { "PresenceOfMind", "Instant next cast" }, { "Pyroblast", "With Presence of Mind" }, BOSS, { "Evocation", "Mana back" }, GEMKEY,
+		pull = { { "FireballR1", "Once your Arcane Blast stacks are up: 30 mana", "want" }, { "Pyroblast", "Opener, Presence of Mind, 3 Heating Up" }, { "ArcaneExplosion", "Area, close" } },
+		big = { { "ArcanePower", "Burst" }, { "PresenceOfMind", "Instant next cast" }, BOSS, { "Evocation", "Mana back" }, GEMKEY,
 			{ "IceBlock", "Emergency" } },
 		more = { { { "Frostbolt", "Fireball" }, "Slow, and while your stacks are up" }, { "Blizzard", "Area, channelled" }, { "IceBarrier", "Shield" },
 			{ "Shoot", "Wand", "want" }, { "ManaShield", "Shield", "want" } },
@@ -121,7 +121,6 @@ local function wantedList(spec, had, skip)
 	for k in pairs(skip or {}) do seen[k] = true end
 	local oneKey = not seen[GEMS] and known(GEMS)
 	local function pick(e)
-		if e.hot and not ME.HasHeatingUp() then return nil end
 		local keys = type(e[1]) == "table" and e[1] or { e[1] }
 		if spec == "FIRE" and keys[1] == "FrostfireBolt" and ME.db.hud.fireballFiller then keys = { "Fireball", "FrostfireBolt" } end
 		local kind = e[3]

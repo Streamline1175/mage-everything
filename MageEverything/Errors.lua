@@ -269,6 +269,7 @@ function Errors:OnLogin()
 	local function blocked(kind)
 		return function(addon, func)
 			if addon ~= ADDON then return end
+			if ME.Range and ME.Range.OnBlocked and ME.Range.OnBlocked(func) then return end -- expected: see Range.lua
 			Errors:Record(kind, ("the game %s %s while %s"):format(kind == "ADDON_ACTION_FORBIDDEN" and "forbade" or "blocked", tostring(func),
 				inCombat() and "in combat" or "out of combat"), G("debugstack") and debugstack(2, 20, 5) or nil, nil, "blocked")
 		end

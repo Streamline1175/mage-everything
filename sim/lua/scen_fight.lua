@@ -138,8 +138,8 @@ add({ key = "fsheeptab", name = "Sheep, a new plate appears, tab to the other mo
 		W.mode.secrets = "off"
 	end })
 
-add({ key = "fshield", name = "Ice Barrier left: number, percent, fill", group = "Fight",
-	desc = "Cast Ice Barrier: an icon beside the HUD shows the shield's full size (read from the spell's description) and 100%. A mob hits you in combat, where the game keeps the amount secret: the number, percent and fill follow it without the add-on reading it. The shield breaks: the icon fades out; out of combat it goes away.",
+add({ key = "fshield", name = "Ice Barrier left: number and fill", group = "Fight",
+	desc = "Cast Ice Barrier: an icon beside the HUD shows the shield's full size (read from the spell's description) and 100%. A mob hits you in combat, where the game keeps the amount secret: the number and fill follow it without the add-on reading it. The shield breaks: the icon goes with it, still in combat.",
 	zone = TARREN,
 	player = { level = 50, talents = { 0, 0, 41 } },
 	setup = function(e)
@@ -186,17 +186,103 @@ add({ key = "fshield", name = "Ice Barrier left: number, percent, fill", group =
 				if me and o then e.expect(not hit(me, o), "The shield icon does not cover " .. name) end
 			end
 		end
-		e.expect(txt(body.value) == "350" and txt(body.pct) == "50%", ("After a 350 hit: %s, %s"):format(txt(body.value), txt(body.pct)))
+		e.expect(txt(body.value) == "350" and txt(body.pct) == "", ("After a 350 hit: %s left, no percent made up (%s)"):format(txt(body.value), txt(body.pct)))
 		e.expect(f:IsShown() and (UI.reveal(f:GetAlpha()) or 0) > 0.9, "Still up: fully shown")
 		W.damagePlayer(500, e.SC.a)
 		e.wait(0.4)
-		e.expect(txt(body.pct) == "0%" and (UI.reveal(f:GetAlpha()) or 1) < 0.1, "Broken: 0% and faded out")
+		e.expect(P.combat and not f:IsShown(), "Broken in the fight: no icon left saying 0")
 		W.kill(e.SC.a)
 		e.wait(2.5)
 		e.expect(not f:IsShown(), "Out of combat with no shield: the icon is gone")
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 		W.mode.secrets = "off"
 	end })
+
+-- Mana Shield, which the game leaves out of its absorb total.
+local function manaShield(key, name, desc, setup, script)
+	add({ key = key, name = name, group = "Fight", desc = desc, zone = TARREN,
+		player = { level = 51, talents = { 32, 11, 0 } },
+		setup = function(e)
+			W.mode.secrets = "combat"
+			e.SC.a = SC.spawn("footman", { dist = 20, angle = 0, hp = 60000 })
+			e.SC.a.rooted = true -- only the blows of the test
+			if setup then setup() end
+		end,
+		script = function(e)
+			local ns = ME()
+			ns.root.manaShield = nil
+			local f, body = rawget(_G, "MageEverythingShield"), ns.Shield.Body()
+			local function txt(fs) return tostring(UI.reveal(fs:GetText()) or "") end
+			local function hit(n) W.damagePlayer(n, e.SC.a) e.wait(0.4) end
+			script(e, ns, f, body, txt, hit)
+			e.killAll()
+			e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
+			W.mode.secrets, W.pointsFixed, W.noAbsorbAmount = "off", nil, nil
+		end })
+end
+
+manaShield("fmanashield", "Mana Shield left: the buff's own number", "Mana Shield is not in the game's absorb total (that says 0). Its amount is in the buff. First fight: the icon counts the hits; after it the add-on sees that the buff's number went down, and from then on it is shown in fights too. A shield that breaks takes the icon with it.",
+	nil, function(e, ns, f, body, txt, hit)
+		e.castWait("Mana Shield")
+		e.wait(0.4)
+		e.expect(f:IsShown() and txt(body.value) == "712" and txt(body.pct) == "100%", ("Cast: its full size, not 0 (%s, %s)"):format(txt(body.value), txt(body.pct)))
+		e.expect(UI.reveal(UnitGetTotalAbsorbs("player")) == 0, "(the game's total says 0)")
+		W.aggro(e.SC.a)
+		e.wait(0.3)
+		hit(200)
+		e.expect(txt(body.value) == "" and txt(body.pct) == "1 hit" and body.clip:IsShown(), ("First fight ever: hits counted, no number made up (%s, %s)"):format(txt(body.value), txt(body.pct)))
+		W.kill(e.SC.a)
+		e.until_(function() return not P.combat end, 8)
+		e.wait(0.6)
+		e.expect(ns.root.manaShield.counts == true and txt(body.value) == "512", ("After it: the buff's number has gone down, so it is used (%s)"):format(txt(body.value)))
+		local b = SC.spawn("footman", { dist = 20, angle = 0.2, hp = 60000 })
+		W.aggro(b) b.rooted = true
+		e.wait(0.3)
+		hit(112)
+		e.expect(P.combat and txt(body.value) == "400" and not body.clip:IsShown(), "Next fight: what is left, live: " .. txt(body.value))
+		-- Renewed in the fight.
+		P.cds = {}
+		e.castWait("Mana Shield")
+		e.wait(0.6)
+		e.expect(f:IsShown() and txt(body.value) == "712", "Cast again in the fight: full: " .. txt(body.value))
+		hit(712)
+		e.expect(P.combat and not f:IsShown(), "Broken in the fight: the icon is gone")
+		-- A new one, still in the fight (the buff is hidden: found by its number).
+		e.castWait("Mana Shield")
+		e.wait(0.6)
+		hit(12)
+		e.expect(f:IsShown() and txt(body.value) == "700", "Put on in the fight: " .. txt(body.value))
+		e.expect(ns.Shield:Describe():find("counts down: yes") ~= nil, "/mage diag says so")
+	end)
+
+manaShield("fmanafixed", "Mana Shield left: a client that does not say", "The buff's number does not go down: it is not shown once the shield was hit (it would always say full). The hits are counted and the fill drains by what the game's combat text says each one took.",
+	function() W.pointsFixed = true end, function(e, ns, f, body, txt, hit)
+		e.castWait("Mana Shield")
+		W.aggro(e.SC.a)
+		e.wait(0.3)
+		hit(100)
+		hit(100)
+		e.expect(txt(body.value) == "" and txt(body.pct) == "2 hits", ("Two hits (%s, %s)"):format(txt(body.value), txt(body.pct)))
+		local bars = { body.clip:GetChildren() }
+		e.expect(#bars == 2 and bars[1]:IsShown() and UI.reveal(bars[2]:GetValue()) == 100, "The fill drains by both")
+		W.kill(e.SC.a)
+		e.until_(function() return not P.combat end, 8)
+		e.wait(0.6)
+		e.expect(ns.root.manaShield.counts == false and txt(body.value) == "", "After the fight: the number has not moved, so it is never shown as what is left (" .. txt(body.value) .. ")")
+		W.removeAura(P, "Mana Shield")
+		e.wait(4)
+		e.expect(not f:IsShown(), "Shield gone: icon gone")
+		e.castWait("Mana Shield")
+		e.wait(0.5)
+		e.expect(txt(body.value) == "712" and not bars[1]:IsShown(), "A new one is full again: " .. txt(body.value))
+		-- Not even amounts.
+		W.noAbsorbAmount = true
+		local b = SC.spawn("footman", { dist = 20, angle = 0.2, hp = 60000 })
+		W.aggro(b) b.rooted = true
+		e.wait(0.3)
+		hit(50)
+		e.expect(txt(body.pct) == "1 hit" and not body.clip:IsShown(), "No amounts either: only the hits, no fill that says full")
+	end)
 
 add({ key = "fchannel", name = "Interrupts: channels, new targets, heals, range", group = "Fight",
 	desc = "A channelled cast keeps the Counterspell prompt; a target already casting when you click it gets one; an uninterruptible cast and one out of range get none; a heal on your focus comes before a plain bolt.",
@@ -326,10 +412,98 @@ add({ key = "fmana", name = "Mana: gem early, Evocation only when the filler is 
 		e.killAll()
 	end })
 
-add({ key = "frange", name = "No cone at range when the range checks are blocked", group = "Fight",
-	desc = "In combat the item and interact range checks on enemies are blocked: they are not called, and an enemy whose distance is unknown is not 'close' (no Cone of Cold at 25 yards).",
+-- The distance on the target's nameplate, as the game gives it: no exact one.
+local function noExact()
+	local ud, up = rawget(_G, "UnitDistanceSquared"), rawget(_G, "UnitPosition")
+	rawset(_G, "UnitDistanceSquared", function() return nil, false end)
+	rawset(_G, "UnitPosition", function() return nil end)
+	return function() rawset(_G, "UnitDistanceSquared", ud) rawset(_G, "UnitPosition", up) end
+end
+
+add({ key = "fdistance", name = "Distance in a fight", group = "Fight",
+	desc = "In a fight the game hides how fast you and the enemy move, but the range steps of 5 yards still answer: the number on the nameplate goes on, never more than 3 yards off, and does not run away when the enemy stops.",
 	zone = TARREN,
 	setup = function(e)
+		W.mode.secrets = "combat"
+		e.SC.a = SC.spawn("farmer", { dist = 34, angle = 0, hp = 60000 })
+	end,
+	script = function(e)
+		local ns, a = ME(), e.SC.a
+		local back = noExact()
+		e.target(a)
+		e.wait(0.5)
+		W.aggro(a) a.rooted = true
+		e.wait(1.5)
+		e.expect(P.combat and not ns.Range.Restricted("target"), "In the fight the fine checks are used")
+		local plate = C_NamePlate.GetNamePlateForUnit("target")
+		local function shown()
+			local o
+			ns.Plates:Each(function(x, u) if UnitIsUnit(u or x.unit or x.look.unit, "target") then o = x end end)
+			return o and o.range and tostring(UI.reveal(o.range:GetText()) or "") or "?"
+		end
+		local worst, bad, seen = 0, nil, {}
+		local function look()
+			local t = shown()
+			local n = tonumber(t:match("^~(%d+)$"))
+			seen[#seen + 1] = t
+			if not n then bad = t else worst = math.max(worst, math.abs(n - a.dist)) end
+		end
+		-- It runs at you from 33 to 6 yards.
+		for i = 1, 40 do a.dist = 34 - i * 0.7 e.wait(0.1) if i > 3 then look() end end
+		e.expect(plate and not bad, "A number all the way, no band (" .. tostring(bad) .. "): " .. table.concat(seen, " "))
+		e.expect(worst <= 3.6, ("Never more than 3 yards off while it runs (%.1f)"):format(worst))
+		-- It stops at 12.
+		for i = 1, 6 do a.dist = 6 + i e.wait(0.1) end
+		a.dist = 12
+		e.wait(0.6)
+		local first = shown()
+		e.wait(4)
+		look()
+		e.expect(shown() == first and math.abs((tonumber(first:match("%d+")) or 99) - 12) <= 3, "It stops at 12 yards: the number stops too: " .. first)
+		-- Far apart steps (nothing answers in between): the band.
+		e.expect(ns.Range:Estimate({}, 5, 20, GetTime(), "target") == nil, "Steps far apart: no number made up")
+		back()
+		e.killAll()
+		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
+		W.mode.secrets = "off"
+	end })
+
+add({ key = "frangeno", name = "A client that blocks the range checks", group = "Fight",
+	desc = "Should this client block item range checks in fights, one single check finds out: it is not counted as an error, the add-on goes back to its spells' ranges and remembers it for this version of the game.",
+	zone = TARREN,
+	setup = function(e)
+		W.rangeBlocked = true
+		e.SC.a = SC.spawn("farmer", { dist = 24, angle = 0, hp = 60000 })
+	end,
+	script = function(e)
+		local ns, a = ME(), e.SC.a
+		ns.root.rangeBlocked = nil
+		local back = noExact()
+		local calls = UI.apiCalls
+		e.target(a)
+		e.wait(0.5)
+		local errors = ns.Errors:Count()
+		local i0, c0 = calls["C_Item.IsItemInRange"] or 0, calls["CheckInteractDistance"] or 0
+		W.aggro(a) a.rooted = true
+		e.wait(3)
+		e.expect((calls["C_Item.IsItemInRange"] or 0) == i0 and (calls["CheckInteractDistance"] or 0) == c0 + 1, ("One check tried, no more (%d, %d)"):format((calls["C_Item.IsItemInRange"] or 0) - i0, (calls["CheckInteractDistance"] or 0) - c0))
+		e.expect(ns.Range.Restricted("target") and ns.root.rangeBlocked ~= nil and ns.Errors:Count() == errors, "Remembered, and not in the error log")
+		local lo, hi = ns.Range:Get("target")
+		e.expect(lo == 20 and hi == 30, ("Your spells still give a band: %s-%s"):format(tostring(lo), tostring(hi)))
+		a.dist = 4
+		e.wait(0.3)
+		lo, hi = ns.Range:Get("target")
+		e.expect(lo == 0 and hi == 5, ("...and melee range: %s-%s"):format(tostring(lo), tostring(hi)))
+		back()
+		e.killAll()
+		W.rangeBlocked, ns.root.rangeBlocked = nil, nil
+	end })
+
+add({ key = "frange", name = "No cone at range when the range checks are blocked", group = "Fight",
+	desc = "Where the item and interact range checks on enemies are blocked in combat they are not called, and an enemy whose distance is unknown is not 'close' (no Cone of Cold at 25 yards).",
+	zone = TARREN,
+	setup = function(e)
+		W.rangeBlocked = true
 		e.SC.pack = {}
 		for i = 1, 4 do e.SC.pack[i] = SC.spawn("farmer", { dist = 24 + i, angle = -0.3 + i * 0.15 }) end
 	end,
@@ -352,6 +526,7 @@ add({ key = "frange", name = "No cone at range when the range checks are blocked
 		for _, u in ipairs(pack) do u.dist = 6 end
 		e.wait(0.6)
 		e.expect(queueHas("ConeOfCold") or queueHas("ArcaneExplosion"), "Enemies close (exact distance): AoE suggested")
+		W.rangeBlocked, ME().root.rangeBlocked = nil, nil
 		e.killAll()
 	end })
 
@@ -534,7 +709,7 @@ add({ key = "farcane", name = "Arcane with Fire: Heating Up, stacks, cheap fille
 		e.target(a)
 		e.wait(0.3)
 		e.expect(ns.spec == "ARCANE" and ns.HasHeatingUp(), "Arcane, with the Heating Up talent")
-		e.expect(key(1) == "ArcaneWrath" and why(1) == "Opener", "Opener: Arcane Wrath")
+		e.expect(key(1) == "Pyroblast" and why(1):find("Opener") and key(2) == "ArcaneWrath", "Opener on your own: the long Pyroblast: " .. list())
 		W.cast("Arcane Wrath")
 		e.wait(0.5)
 		e.expect(key(1) == "ArcaneBlast", "While Wrath is being cast the list is about what comes next: " .. key(1))
@@ -624,8 +799,9 @@ add({ key = "farcane", name = "Arcane with Fire: Heating Up, stacks, cheap fille
 		local again
 		for _ = 1, 8 do if key(1) == "Pyroblast" then again = true end e.wait(0.1) end
 		e.expect(ns.HeatingUpStacks() == 0 and not again, "The stacks are gone with it")
-		-- Presence of Mind goes to Wrath, also at three stacks.
+		-- Presence of Mind goes to Wrath at three stacks: Pyroblast is short then.
 		W.addAura(P, 400625, { stacks = 3, duration = 20 })
+		e.wait(0.3)
 		e.castWait("Presence of Mind")
 		e.wait(0.2)
 		e.expect(key(1) == "ArcaneWrath" and why(1):find("Presence of Mind"), "Presence of Mind up: Arcane Wrath: " .. list())
@@ -639,11 +815,10 @@ add({ key = "farcane", name = "Arcane with Fire: Heating Up, stacks, cheap fille
 		e.wait(0.3)
 		e.expect(key(1) == "ArcaneMissiles" and why(1) == "Missile Barrage", "Missile Barrage: Arcane Missiles")
 		W.removeAura(P, 400589)
-		busy("Arcane Wrath")
 		stacks(2)
 		W.addAura(P, 12536, { duration = 15 })
 		e.wait(0.3)
-		e.expect(key(1) == "ArcaneBlast" and why(1):find("free"), "Clearcasting: a free Blast at two stacks: " .. list())
+		e.expect(key(1) == "ArcaneBlast" and why(1):find("free"), "Clearcasting: a free Blast at two stacks, dearer than Arcane Wrath by now: " .. list())
 		W.cast("Arcane Blast")
 		e.wait(0.4)
 		e.expect(not queueHas("ArcaneBlast", "free") and not queueHas("ArcaneMissiles", "free"), "The spell being cast is the free one, not the next: " .. list())
@@ -652,7 +827,7 @@ add({ key = "farcane", name = "Arcane with Fire: Heating Up, stacks, cheap fille
 	end })
 
 add({ key = "farcanepom", name = "Arcane: big cooldowns wait for a big fight", group = "Fight",
-	desc = "Presence of Mind and Arcane Power are not suggested against a single normal enemy, but are as soon as a second one joins, and on an elite.",
+	desc = "Presence of Mind and Arcane Power are not suggested against a single normal enemy, but are as soon as a second one joins, and on an elite: Arcane Power at once, Presence of Mind when your Arcane Blast stacks are up.",
 	zone = TARREN,
 	player = ARCANE,
 	setup = function(e)
@@ -671,11 +846,14 @@ add({ key = "farcanepom", name = "Arcane: big cooldowns wait for a big fight", g
 		e.expect(S.inCombat and not S.targetElite and S.enemies == 1, "One normal enemy (" .. tostring(S.enemies) .. ")")
 		e.expect(ns.Ready("PresenceOfMind") and ns.Ready("ArcanePower"), "Both cooldowns are ready")
 		e.expect(not queueHas("PresenceOfMind") and not queueHas("ArcanePower"), "...and neither is suggested: " .. list())
-		e.expect(key(1) == "ArcaneWrath", "Arcane Wrath comes first, cast as usual: " .. list())
+		e.expect(key(1) == "ArcaneBlast" and key(2) == "ArcaneWrath", "Arcane Blast first, Arcane Wrath once the stacks are up: " .. list())
+		stacks(2)
+		e.wait(0.3)
+		e.expect(key(1) == "ArcaneWrath" and why(1) == "Your stacks are up", "...which is now: " .. list())
 		-- Pressed anyway: the suggestions still say what to do with it.
 		e.castWait("Presence of Mind")
 		e.wait(0.2)
-		e.expect(key(1) == "ArcaneWrath" and why(1):find("Presence of Mind"), "Pressed by yourself: Arcane Wrath as the instant: " .. list())
+		e.expect(key(1) == "Pyroblast" and why(1):find("Presence of Mind"), "Pressed by yourself: Pyroblast as the instant: " .. list())
 		W.removeAura(P, "Presence of Mind") ns.Forget("PoM")
 		idle("Presence of Mind")
 		-- A second enemy joins.
@@ -689,14 +867,63 @@ add({ key = "farcanepom", name = "Arcane: big cooldowns wait for a big fight", g
 		e.target(boss)
 		W.aggro(boss) boss.rooted = true
 		busy("Fire Blast")
+		stacks(3)
 		e.wait(0.6)
+		e.expect(key(1) == "ArcanePower" and not queueHas("PresenceOfMind"), "An elite, three stacks: Presence of Mind waits for the fourth: " .. list())
+		stacks(4)
+		e.wait(0.3)
 		e.expect(S.targetElite and S.enemies == 1 and key(1) == "ArcanePower" and key(2) == "PresenceOfMind", "An elite alone: both again: " .. list())
 		e.killAll()
 		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
 	end })
 
+add({ key = "farcanepyro", name = "Arcane: Pyroblast just learned", group = "Fight",
+	desc = "Arcane with 11 points in Fire, before Heating Up: Pyroblast opens the fight when you are on your own (its long cast costs nothing then), not in a group; in the fight it is the spell for Presence of Mind and is never cast the long way. Bar swap has one button for it, on the main bar.",
+	zone = TARREN,
+	player = { level = 51, talents = { 32, 11, 0 }, talentRanks = { [400588] = 2, [11213] = 5 } },
+	setup = function(e)
+		P.noProcs = true
+		SC.defaultBar()
+		e.SC.a = SC.spawn("farmer", { dist = 28, angle = 0, level = 52, classification = "elite", hp = 60000 })
+	end,
+	script = function(e)
+		local ns, a = ME(), e.SC.a
+		e.target(a)
+		e.wait(0.6)
+		e.expect(ns.spec == "ARCANE" and not ns.HasHeatingUp() and ns.Known("Pyroblast"), "Arcane, Pyroblast known, no Heating Up")
+		e.expect(key(1) == "Pyroblast" and key(2) == "ArcaneWrath", "On your own: Pyroblast opens: " .. list())
+		W.cast("Pyroblast")
+		e.wait(0.5)
+		e.expect(P.cast and not queueHas("Pyroblast") and not queueHas("ArcaneWrath", "Opener"), "While it is on its way: what comes next: " .. list())
+		W.stopCast()
+		e.wait(0.4)
+		local group = rawget(_G, "IsInGroup")
+		rawset(_G, "IsInGroup", function() return true end)
+		e.wait(0.4)
+		e.expect(key(1) == "ArcaneWrath" and not queueHas("Pyroblast"), "In a group: Arcane Wrath opens: " .. list())
+		rawset(_G, "IsInGroup", group)
+		P.moving = true
+		e.wait(0.4)
+		e.expect(not queueHas("Pyroblast"), "Not while you run: " .. list())
+		P.moving = false
+		W.aggro(a) a.rooted = true
+		a.dist = 18
+		busy("Arcane Power")
+		stacks(4)
+		e.wait(0.6)
+		e.expect(key(1) == "FireBlast" and key(2) == "PresenceOfMind" and not queueHas("Pyroblast"), "In the fight: Fire Blast, then Presence of Mind at four stacks: " .. list())
+		e.castWait("Presence of Mind")
+		e.wait(0.3)
+		e.expect(key(1) == "Pyroblast" and why(1):find("Presence of Mind"), "Presence of Mind up: Pyroblast: " .. list())
+		W.cast("Pyroblast")
+		e.wait(0.4)
+		e.expect(not P.cast and not queueHas("Pyroblast"), "An instant, and not asked for again: " .. list())
+		e.killAll()
+		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
+	end })
+
 add({ key = "farcanelow", name = "Arcane: low on mana, no Heating Up, packs", group = "Fight",
-	desc = "Too little mana for Arcane Blast: the 30 mana Fireball before the wand, and Evocation as the way back. Without the Heating Up talent there is no Fire Blast or Pyroblast on the list. Clearcasting with a pack goes to an area spell.",
+	desc = "Too little mana for Arcane Blast: the 30 mana Fireball before the wand, and Evocation as the way back. Without the Heating Up talent Fire Blast is still used on cooldown. Clearcasting with a pack goes to an area spell.",
 	zone = TARREN,
 	player = { level = 52, talents = { 35, 5, 3 }, talentRanks = { [400588] = 2, [11213] = 5 } },
 	setup = function(e)
@@ -713,7 +940,8 @@ add({ key = "farcanelow", name = "Arcane: low on mana, no Heating Up, packs", gr
 		W.aggro(a) a.rooted = true
 		busy("Arcane Power", "Presence of Mind", "Arcane Wrath")
 		e.wait(0.6)
-		e.expect(not ns.HasHeatingUp() and key(1) == "ArcaneBlast" and not queueHas("FireBlast") and not queueHas("Pyroblast"), "No Heating Up: Arcane Blast, no Fire Blast: " .. list())
+		e.expect(not ns.HasHeatingUp() and key(1) == "FireBlast" and why(1) == "On cooldown" and key(2) == "ArcaneBlast" and not queueHas("Pyroblast"), "No Heating Up: Fire Blast on cooldown, no hard-cast Pyroblast in the fight: " .. list())
+		busy("Fire Blast")
 		place(2, 133)
 		stacks(1)
 		local dear = W.spellCost(W.spell(W.highest("Arcane Blast")))
@@ -751,7 +979,7 @@ add({ key = "farcanelow", name = "Arcane: low on mana, no Heating Up, packs", gr
 	end })
 
 add({ key = "fmoving", name = "On the move in a fight", group = "Fight",
-	desc = "Your speed is hidden in combat. While you run the HUD asks for spells you can cast on the move, and the distance shows as a plain band instead of a number that keeps counting.",
+	desc = "Your speed is hidden in combat. While you run the HUD asks for spells you can cast on the move, and the distance between two far steps shows as a plain band.",
 	zone = TARREN,
 	player = ARCANE,
 	setup = function(e)
@@ -765,6 +993,8 @@ add({ key = "fmoving", name = "On the move in a fight", group = "Fight",
 		W.aggro(a) a.rooted = true
 		busy("Arcane Power", "Presence of Mind")
 		e.wait(0.6)
+		stacks(4)
+		e.wait(0.3)
 		e.expect(key(1) == "FireBlast" and key(2) == "ArcaneWrath", "Standing: Fire Blast, then Arcane Wrath: " .. list())
 		busy("Fire Blast")
 		e.wait(0.3)
@@ -779,7 +1009,7 @@ add({ key = "fmoving", name = "On the move in a fight", group = "Fight",
 		P.moving = false
 		e.wait(0.3)
 		e.expect(not ns.state.moving and queueHas("ArcaneWrath"), "Standing again: Arcane Wrath is back: " .. list())
-		-- The distance between two steps: a band while speeds are hidden.
+		-- The distance between two wide steps: a band while speeds are hidden.
 		local st, now = {}, GetTime()
 		local first = ns.Range:Estimate(st, 20, 30, now, "target")
 		local second = ns.Range:Estimate(st, 10, 20, now + 1, "target")

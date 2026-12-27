@@ -1,15 +1,23 @@
 -- MageEverything: Ice Barrier / Mana Shield left until it breaks.
 --
 -- An icon beside the HUD while your shield is up: how much damage it can
--- still take (number and percent), a fill that drains as it is hit, and
--- the seconds left on it.
+-- still take, a fill that drains as it is hit, and the seconds left on it.
 --
--- The game keeps the amount secret (UnitGetTotalAbsorbs): the add-on may
--- show it but not read it. So the number goes straight into the text, the
--- fill is a status bar given the secret value, and the percent comes from
--- a step curve the game evaluates. The shield's full size is read from the
--- spell's own description when you cast it (it already includes your
--- spell power), else the rank's base value.
+-- Ice Barrier: the game gives the total of your absorb shields
+-- (UnitGetTotalAbsorbs). In combat it is secret: the add-on may show it but
+-- not read it, so it goes straight into the text and the fill.
+--
+-- Mana Shield is not in that total: it reads 0 however much is left. Its
+-- amount may be in the buff itself (aura.points), which an add-on can also
+-- show in combat without reading it. Whether the game counts that number
+-- down is checked out of combat, where it can be read: once after a fight
+-- in which the shield took a hit, and remembered. Until then, or where it
+-- does not count down, the number is only shown while the shield is
+-- untouched; after that the icon counts the hits it took, and the fill
+-- drains by the absorbed amounts of the game's own combat text.
+--
+-- A buff's instance number is never secret, so a shield that breaks in a
+-- fight takes its icon with it.
 local _, ME = ...
 local Shield = ME:NewModule("Shield")
 local FX = ME.FX
@@ -26,8 +34,9 @@ local BASE = {
 local COLOR = { IceBarrier = { 0.45, 0.8, 1 }, ManaShield = { 0.75, 0.55, 1 } }
 
 local root, body
-local shields = {} -- key -> { at = cast time, max = full absorb }
-local curveMax, pctCurve, alphaCurve
+-- key -> { at = cast time, max = full absorb, id = aura instance, first =
+-- the amount in the buff when it went on, hits = blows it took }
+local shields = {}
 
 -- The full absorb of the rank just cast, from its description.
 function Shield.FullSize(spellID)
@@ -45,36 +54,91 @@ local function now() return GetTime() end
 -- a cast, "no buff" is not taken to mean the shield is gone.
 local GRACE = 3
 
+-- What is known about Mana Shield's own number: { counts = true / false,
+-- index = which of the buff's numbers it is, hits = blows seen at all }.
+local function known()
+	ME.root.manaShield = ME.root.manaShield or {}
+	return ME.root.manaShield
+end
+
+-- Your buffs by instance number (set), or nil when they cannot be read.
+local function buffIDs()
+	local f = C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs
+	local ids = f and Try(f, "player", "HELPFUL")
+	if type(ids) ~= "table" or ME.issecret(ids) then return nil end
+	local set = {}
+	for _, id in ipairs(ids) do
+		if ME.issecret(id) then return nil end
+		set[id] = true
+	end
+	return set
+end
+
+-- The buff's instance number: from the buff where it can be read, else the
+-- one that came with the cast.
+local before
+local function findID(key, s)
+	local has, aura = ME.HasBuff(key)
+	local id = has == true and type(aura) == "table" and Plain(aura.auraInstanceID) or nil
+	if not id and before and before.key == key and now() - s.at > 0.3 and now() - s.at < GRACE then
+		local ids, new, n = buffIDs(), nil, 0
+		for i in pairs(ids or {}) do if not before.ids[i] then new, n = i, n + 1 end end
+		if n == 1 then id = new
+		elseif n == 0 and before.id and ids and ids[before.id] then id = before.id end -- renewed
+	end
+	return id
+end
+
+-- The numbers of a buff, by instance number.
+local function points(id)
+	local f = id and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID
+	local aura = f and Try(f, "player", id)
+	local list = aura and aura.points
+	if type(list) ~= "table" or ME.issecret(list) then return nil end
+	return list
+end
+local function manaAmount(s)
+	local list = points(s.id)
+	return list and list[known().index or 1]
+end
+
+-- Out of combat: note the number a fresh shield starts with, and see
+-- whether it has gone down once the shield has been hit.
+local function learn(s)
+	local list = points(s.id)
+	if not list or ME.issecret(list[1]) then return end
+	local k = known()
+	if not s.first then
+		if s.hits > 0 then return end
+		for i, v in ipairs(list) do
+			-- (another of its numbers is the mana it costs)
+			if type(v) == "number" and v >= 50 then k.index, s.first = i, v break end
+		end
+		if s.first then s.max = s.first end
+	elseif s.hits > 0 and k.counts == nil then
+		k.counts = (list[k.index or 1] or s.first) < s.first
+	end
+end
+
 -- Shields still up, as far as can be told: within their minute, and not
--- seen gone (auras are readable out of combat).
+-- seen gone.
 local function active()
-	local list, total = {}, 0
+	local list = {}
+	local ids = next(shields) and buffIDs()
 	for key, s in pairs(shields) do
 		local left = s.at + DURATION - now()
 		local has = ME.HasBuff(key)
-		if left <= 0 or (has == false and now() - s.at > GRACE) then
+		s.id = s.id or findID(key, s)
+		local gone = s.id and ids and not ids[s.id]
+		if left <= 0 or gone or (has == false and now() - s.at > GRACE) then
 			shields[key] = nil
 		else
 			list[#list + 1] = key
-			total = total + (s.max or 0)
+			if key == "ManaShield" and s.id then Try(learn, s) end
 		end
 	end
 	table.sort(list, function(a, b) return shields[a].at > shields[b].at end)
-	return list, total
-end
-
--- Percent of the full shield, as a whole number, worked out by the game.
-local function curveFor(max)
-	if curveMax == max and pctCurve then return pctCurve end
-	if not (C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
-	local c = C_CurveUtil.CreateCurve()
-	if Enum and Enum.LuaCurveType and c.SetType then c:SetType(Enum.LuaCurveType.Step) end
-	-- Each step a hair below its exact value, so an amount right on it
-	-- (a full shield) counts as that percent whichever way the game rounds.
-	c:AddPoint(0, 0)
-	for i = 1, 100 do c:AddPoint(max * i / 100 - 0.01, i) end
-	curveMax, pctCurve = max, c
-	return c
+	return list
 end
 
 local function short(v)
@@ -85,56 +149,114 @@ local function short(v)
 	return v
 end
 
+-- The part of Mana Shield that is gone, as dark bars from the top down: one
+-- a blow, each starting where the last one ends, so the game adds up the
+-- secret amounts by itself.
+local SPENT_MAX = 14
+local spent = {}
+local function clearSpent() for _, b in ipairs(spent) do b:Hide() end end
+local function addSpent(s, amount)
+	local i = #s.spent + 1
+	if i > SPENT_MAX then return end
+	s.spent[i] = true
+	local b = spent[i]
+	if not b then
+		b = CreateFrame("StatusBar", nil, body.clip)
+		b:SetOrientation("VERTICAL")
+		b:SetReverseFill(true)
+		b:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+		b:SetStatusBarColor(0, 0, 0, 0.7)
+		b:SetSize(body.clip:GetWidth(), body.clip:GetHeight())
+		if i == 1 then b:SetPoint("TOP", body.clip, "TOP")
+		else b:SetPoint("TOP", spent[i - 1]:GetStatusBarTexture(), "BOTTOM") end
+		spent[i] = b
+	end
+	b:SetMinMaxValues(0, math.max(1, s.max or 1))
+	b:SetValue(amount)
+	b:Show()
+end
+
+-- A blow landed on the shield; amount: what it took of it, if known.
+local function onHit(source, amount)
+	local s = shields.ManaShield
+	if not s then return end
+	-- Two events tell of the same blow: count each kind, take the larger.
+	s.seen = s.seen or {}
+	s.seen[source] = (s.seen[source] or 0) + 1
+	s.hits = math.max(s.hits, s.seen[source])
+	known().hits = (known().hits or 0) + 1
+	if source == "text" then
+		if type(amount) == "nil" or not pcall(addSpent, s, amount) then s.blind = true end
+	end
+end
+
+-- Mana Shield: the number to show (may be secret), and the line below it.
+local function manaText(s)
+	local k = known()
+	local amount = manaAmount(s)
+	if k.counts and type(amount) ~= "nil" then return amount end
+	-- Untouched: still its full size. In combat only once blows are known to
+	-- be reported here at all.
+	if s.hits == 0 and (k.hits or not InCombatLockdown()) then return s.max end
+	if s.hits == 0 then return nil, "" end
+	return nil, ("%d hit%s"):format(s.hits, s.hits == 1 and "" or "s")
+end
+
 local adopt
 local function render()
 	if not root then return end
 	if adopt then adopt() end
 	if root.off then root:Hide() return end -- switched off: a cast does not bring it back
-	local list, max = active()
-	local demo = ME.demo or not ME.db.locked
+	local list = active()
+	local demo = (ME.demo or not ME.db.locked) and #list == 0
 	if #list == 0 and not demo then
 		root:Hide()
 		return
 	end
 	root:Show()
 	local key = list[1] or "IceBarrier"
+	local s = shields[key]
 	local c = COLOR[key] or COLOR.IceBarrier
 	body.tex:SetTexture(ME.SpellIcon(key))
-	body.fill:SetStatusBarColor(c[1], c[2], c[3], 0.55)
-	local amount = demo and #list == 0 and 612 or Try(UnitGetTotalAbsorbs, "player")
-	if demo and #list == 0 then max = 818 end
-	max = math.max(1, max or 1)
+	local max = math.max(1, demo and 818 or s.max or 1)
+	local amount, note
+	if demo then amount = 612
+	elseif key == "ManaShield" then amount, note = manaText(s)
+	else amount = Try(UnitGetTotalAbsorbs, "player") end
 	body.fill:SetMinMaxValues(0, max)
-	if amount ~= nil then
+	local none = type(amount) == "nil"
+	if not none then
 		body.fill:SetValue(amount)
 		body.value:SetFormattedText("%s", short(amount))
-		local curve = curveFor(max)
-		local pct = curve and Try(curve.Evaluate, curve, amount)
-		if pct ~= nil then body.pct:SetFormattedText("%d%%", pct) else body.pct:SetText("") end
-		-- A spent shield fades out (in combat the aura itself is hidden, so
-		-- the game's own number decides, through a curve).
-		if not alphaCurve and C_CurveUtil and C_CurveUtil.CreateCurve then
-			alphaCurve = C_CurveUtil.CreateCurve()
-			if Enum and Enum.LuaCurveType and alphaCurve.SetType then alphaCurve:SetType(Enum.LuaCurveType.Step) end
-			alphaCurve:AddPoint(0, 0)
-			alphaCurve:AddPoint(1, 1)
-		end
-		local a = alphaCurve and Try(alphaCurve.Evaluate, alphaCurve, amount)
-		if a ~= nil and not demo then pcall(root.SetAlpha, root, a) else root:SetAlpha(1) end
+		-- The percent only where the number can be read: the game no longer
+		-- works it out for add-ons.
+		local plain = Plain(amount)
+		note = type(plain) == "number" and ("%d%%"):format(math.min(100, plain / max * 100 + 0.5)) or ""
 	else
-		body.value:SetText("?")
-		body.pct:SetText("")
+		body.fill:SetValue(max)
+		body.value:SetText(key == "ManaShield" and "" or "?")
 	end
-	local s = shields[key]
-	local left = s and (s.at + DURATION - now()) or (demo and 42 or 0)
+	body.pct:SetText(note or "")
+	-- Blows without a number: the fill drains by them, or is left out.
+	local drain = key == "ManaShield" and not demo and none
+	body.clip:SetShown(drain and not s.blind)
+	body.fill:SetStatusBarColor(c[1], c[2], c[3], drain and (s.blind or s.hits == 0) and 0.15 or 0.55)
+	local left = s and (s.at + DURATION - now()) or 42
 	body.time:SetText(left > 0 and ("%ds"):format(left + 0.5) or "")
 end
 Shield.Render = render
 function Shield.Body() return body end
 
+local function start(key, at, max, id)
+	if key == "ManaShield" then clearSpent() end
+	shields[key] = { at = at, max = max or 1, id = id, hits = 0, spent = {} }
+end
+
 -- Your own cast: start following it.
 local function onCast(spellID, key)
-	shields[key] = { at = now(), max = Shield.FullSize(spellID) or (shields[key] and shields[key].max) or 1 }
+	local old = shields[key]
+	start(key, now(), Shield.FullSize(spellID) or (old and old.max))
+	ME.ForgetBuffs()
 	render()
 end
 
@@ -144,12 +266,25 @@ function adopt()
 	for _, key in ipairs({ "IceBarrier", "ManaShield" }) do
 		local has, aura = ME.HasBuff(key)
 		if has == true and not shields[key] then
-			local id = type(aura) == "table" and Plain(aura.spellId) or ME.Spell(key)
-			local exp = type(aura) == "table" and Plain(aura.expirationTime) or nil
+			aura = type(aura) == "table" and aura or {}
+			local id = Plain(aura.spellId) or ME.Spell(key)
+			local exp = Plain(aura.expirationTime)
 			local at = (exp and exp > now()) and (exp - DURATION) or now()
-			shields[key] = { at = at, max = id and Shield.FullSize(id) or 1 }
+			start(key, at, id and Shield.FullSize(id), Plain(aura.auraInstanceID))
 		end
 	end
+end
+
+-- For /mage diag.
+function Shield:Describe()
+	local k = known()
+	local s = shields.ManaShield
+	local function show(v) if type(v) == "nil" then return "-" end return ME.issecret(v) and "hidden" or tostring(v) end
+	local list, nums = s and points(s.id), {}
+	for i = 1, list and #list or 0 do nums[i] = show(list[i]) end
+	return ("Mana Shield %s; number in the buff counts down: %s; hits reported: %d; now: total %s, buff %s, hits %s, amounts %s"):format(
+		s and ("up, full size " .. show(s.max)) or "not up", k.counts == nil and "not known yet" or k.counts and "yes" or "no", k.hits or 0,
+		show(Try(UnitGetTotalAbsorbs, "player")), #nums > 0 and table.concat(nums, "/") or "-", s and s.hits or "-", s and (s.blind and "missing" or #s.spent) or "-")
 end
 
 function Shield:ApplySettings()
@@ -174,9 +309,15 @@ function Shield:OnLogin()
 	fill:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
 	fill:SetFrameLevel(body:GetFrameLevel() + 1)
 	body.fill = fill
+	body.clip = CreateFrame("Frame", nil, body)
+	body.clip:SetSize(SIZE, SIZE)
+	body.clip:SetPoint("CENTER", body.tex)
+	body.clip:SetClipsChildren(true)
+	body.clip:SetFrameLevel(fill:GetFrameLevel() + 1)
+	body.clip:Hide()
 	local top = CreateFrame("Frame", nil, body)
 	top:SetAllPoints()
-	top:SetFrameLevel(fill:GetFrameLevel() + 1)
+	top:SetFrameLevel(fill:GetFrameLevel() + 3)
 	body.value = top:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
 	FX.Font(body.value, 12, "OUTLINE")
 	body.value:SetPoint("CENTER", 0, -1)
@@ -189,6 +330,28 @@ function Shield:OnLogin()
 	body.pct:SetPoint("TOP", body, "BOTTOM", 0, -2)
 	root:Hide()
 
+	-- Your buffs just before a shield goes on: the new one is the shield.
+	ME:On("UNIT_SPELLCAST_SENT", function(unit, _, _, spellID)
+		if unit ~= "player" or type(spellID) == "nil" or ME.issecret(spellID) then return end
+		local key = ME.KeyForSpell(spellID)
+		if key ~= "IceBarrier" and key ~= "ManaShield" then return end
+		local ids = buffIDs()
+		before = ids and { key = key, ids = ids, id = shields[key] and shields[key].id } or nil
+	end)
+	-- Blows on the shield. Both the game's combat text and the portrait's hit
+	-- number say so; the amounts are secret.
+	ME:On("COMBAT_TEXT_UPDATE", function(kind)
+		if not shields.ManaShield or ME.issecret(kind) or (kind ~= "ABSORB" and kind ~= "SPELL_ABSORB") then return end
+		local f = C_CombatText and C_CombatText.GetCurrentEventInfo
+		local _, absorbed = Try(f)
+		onHit("text", absorbed)
+		render()
+	end)
+	ME:On("UNIT_COMBAT", function(unit, _, flag)
+		if unit ~= "player" or not shields.ManaShield or ME.issecret(flag) or flag ~= "ABSORB" then return end
+		onHit("portrait")
+		render()
+	end)
 	ME:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 		if unit ~= "player" or ME.issecret(spellID) then return end
 		local key = ME.KeyForSpell(spellID)

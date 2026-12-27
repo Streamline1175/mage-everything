@@ -1634,6 +1634,7 @@ function Options:Diagnose(quiet)
 				wait and (" (next slot in " .. ME.Dungeon.Clock(wait) .. ")") or "", rawget(_G, "C_LootHistory") and "available" or "missing"))
 		end
 		if ME.HerbMap then p("  herb map:", ME.HerbMap:Describe()) end
+		if ME.Shield then p("  shield:", ME.Shield:Describe()) end
 		if ME.Range and ME.Range.Describe then
 			p("  range:", ME.Range:Describe())
 			if UnitExists("target") then

@@ -252,9 +252,10 @@ end
 ---------------------------------------------------------------------------
 -- Arcane
 ---------------------------------------------------------------------------
--- Checked with a damage model after the 22 December 2026 changes (+9% to
--- +19% on the Arcane and Fire spells used here): the changes lift every
--- order alike and do not change which one is best.
+-- The order of the Wowhead and Method guides for Arcane with Fire (1.60.1):
+-- Pyroblast at three Heating Up, Fire Blast, Missile Barrage, Arcane Blast
+-- to the cap, Arcane Wrath, then the rank 1 Fireball. Ours: the cap of two
+-- on normal enemies, and Pyroblast as the opener when you are alone.
 --
 -- Each Arcane Blast stack adds 12% of your Intellect to the damage of every
 -- spell and 100% to Blast's own cost; four at most, all gone 18 s after the
@@ -269,14 +270,33 @@ local function arcane()
 	local stacks = math.min(4, ME.ArcaneBlastStacks() + (S.casting == "ArcaneBlast" and 1 or 0))
 	local pom = ME.Remembered("PoM")
 	local hot = ME.HasHeatingUp() and ME.Proc("HeatingUp") and S.casting ~= "Pyroblast"
+	-- Four stacks on a hard target, two on one that is dead before more pay.
+	local ready = filler ~= "ArcaneBlast" or stacks >= blastCap()
 	if not S.inCombat then
 		situation = "OPENER"
-		if not add("ArcaneWrath", "Opener", false, true) then add(filler, "Opener") end
+		-- On your own the long Pyroblast costs no fighting time: the enemy only
+		-- notices when it lands. In a group the fight has begun by then.
+		local solo = not ME.Bool(IsInGroup and IsInGroup())
+		if solo and not hot and not S.moving and S.casting ~= "ArcaneWrath" and add("Pyroblast", "Opener - long cast", false, true) then
+			add("ArcaneWrath", "Opener", false, true)
+		elseif S.casting ~= "Pyroblast" and not add("ArcaneWrath", "Opener", false, true) then
+			add(filler, "Opener")
+		end
 	end
+	local function burst()
+		if bigFight() and add("ArcanePower", "Burst") then situation = "BURST" end
+	end
+	if not aoe() then burst() end
 	if not S.moving then
 		-- With Fire as the second tree: three stacks make Pyroblast a 1.5 s
 		-- cast. Presence of Mind is worth more on another spell.
 		if hot and not pom and add("Pyroblast", "Heating Up x3", true) then situation = "PROC" end
+	end
+	-- (A free cast is worth more on something dearer.)
+	if S.inCombat and not aoe() and not pom and not clearcast() then
+		if ME.HasHeatingUp() then buildHeatingUp() else fireBlast("On cooldown") end
+	end
+	if not S.moving then
 		if ME.Proc("MissileBarrage") then
 			situation = "PROC"
 			add("ArcaneMissiles", "Missile Barrage", true)
@@ -285,12 +305,10 @@ local function arcane()
 			situation = "PROC"
 			if aoe() then
 				add(closeAoE() and "ArcaneExplosion" or "Blizzard", "Clearcasting - free AoE", true)
+			elseif stacks >= 2 and filler == "ArcaneBlast" then
+				add("ArcaneBlast", "Clearcasting - free", true) -- three times its price by now
 			elseif not add("ArcaneWrath", "Clearcasting - free", true) then
-				if stacks >= 2 then
-					add("ArcaneBlast", "Clearcasting - free", true)
-				else
-					add("ArcaneMissiles", "Clearcasting - free", true)
-				end
+				add("ArcaneMissiles", "Clearcasting - free", true)
 			end
 		end
 	end
@@ -302,16 +320,24 @@ local function arcane()
 		end
 		if not S.moving then add("Blizzard", "AoE - channel") end
 	end
-	if bigFight() and add("ArcanePower", "Burst") then situation = "BURST" end
+	burst()
 	if pom then
-		if not add("ArcaneWrath", "Presence of Mind - instant", true) then
-			add("Pyroblast", "Presence of Mind - instant", true)
+		-- Pyroblast has the longest cast to save, except when three stacks
+		-- have made it short already.
+		local first, second = "Pyroblast", "ArcaneWrath"
+		if hot then first, second = second, first end
+		if not add(first, "Presence of Mind - instant", true) then
+			add(second, "Presence of Mind - instant", true)
 		end
-	elseif bigFight() and not hot and ((ME.Ready("ArcaneWrath") and S.casting ~= "ArcaneWrath") or ME.Ready("Pyroblast")) then
+	elseif bigFight() and ready and not hot and ((ME.Ready("ArcaneWrath") and S.casting ~= "ArcaneWrath") or ME.Ready("Pyroblast")) then
 		add("PresenceOfMind", "Instant next cast")
 	end
-	if S.inCombat and ME.HasHeatingUp() then buildHeatingUp() end
-	if not S.moving then add("ArcaneWrath", "On cooldown", false, true) end
+	if S.inCombat and aoe() and ME.HasHeatingUp() then buildHeatingUp() end
+	-- With the stacks up; until then Arcane Blast comes first.
+	local function wrath()
+		if not S.moving then add("ArcaneWrath", ready and filler == "ArcaneBlast" and "Your stacks are up" or "On cooldown", false, true) end
+	end
+	if ready then wrath() end
 	movingInstants()
 	if filler ~= "ArcaneBlast" then
 		fillerOrWand(filler, "Filler")
@@ -328,7 +354,8 @@ local function arcane()
 		fillerOrWand(cheap or ME.FirstKnown("Frostbolt", "Fireball"), "Stacks are up - cheaper filler")
 		return
 	end
-	if add("ArcaneBlast", ("Stacks %d/%d"):format(stacks, cap)) or not dry then return end
+	if add("ArcaneBlast", ("Stacks %d/%d"):format(stacks, cap)) or not dry then wrath() return end
+	wrath()
 	-- The cheapest cast you can still pay for, then the wand.
 	if cheap then add(cheap, "Low mana - 30 mana a cast") else add(ME.FirstKnown("Frostbolt", "Fireball"), "Low mana - cheaper") end
 	if ME.db.hud.useWand then add("Shoot", "Out of mana - wand") end

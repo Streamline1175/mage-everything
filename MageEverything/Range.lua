@@ -114,11 +114,16 @@ function Range:Rebuild()
 	table.sort(checkers, function(a, b) return a.range < b.range end)
 end
 
--- Item and interact-distance checks on an enemy are blocked for add-ons
--- in combat on this engine (the block is not an error pcall can catch), so
--- they are skipped then; spell range checks still work.
--- The block comes with the modern engine; its own APIs mark it (older
--- engines, where the checks still work in combat, lack both).
+-- In combat the modern engine blocks item and interact-distance checks on
+-- anything but an enemy. On enemies they were blocked for a few weeks in
+-- 2023 and have been allowed again since. A block is not an error pcall can
+-- catch, it only comes as an event, so the first fight starts with one
+-- single check: no block within half a second and all of them are used. If
+-- this client does block it, that is remembered for this build and only the
+-- spell checks are used in fights.
+local PROBE = 0.5
+local allowed, probeAt -- nil: not tried yet
+local function build() return G("GetBuildInfo") and tostring((select(2, GetBuildInfo()))) or "?" end
 local modern
 local function modernEngine()
 	if modern == nil then
@@ -128,17 +133,42 @@ local function modernEngine()
 	return modern
 end
 local function restricted(unit)
-	return InCombatLockdown() and modernEngine() and ME.Bool(UnitCanAttack("player", unit))
+	if not (InCombatLockdown() and modernEngine()) then return false end
+	if not ME.Bool(UnitCanAttack("player", unit)) then return true end
+	if allowed == nil then
+		if ME.root and ME.root.rangeBlocked == build() then
+			allowed = false
+		elseif not probeAt then
+			probeAt = GetTime()
+			Try(CheckInteractDistance, unit, 3)
+		elseif GetTime() - probeAt > PROBE then
+			allowed = true
+		end
+	end
+	return allowed ~= true
 end
 Range.Restricted = restricted
--- Are item / interact-distance checks on enemies blocked right now?
-function Range.Blocked() return InCombatLockdown() and modernEngine() end
 
+-- The game blocked something: true when it was one of these checks (then
+-- it is no error, just the answer to the question above).
+function Range.OnBlocked(func)
+	func = tostring(func)
+	if not (func:find("IsItemInRange") or func:find("CheckInteractDistance")) then return false end
+	allowed = false
+	if ME.root then ME.root.rangeBlocked = build() end
+	return true
+end
+
+local ATTACK = 6603
 -- true / false, or nil when the check cannot answer (hidden, invalid target,
 -- item not loaded yet, or blocked: `blocked` skips item / interact checks).
 local function check(c, unit, blocked)
 	local r
-	if c.kind ~= "spell" and blocked then return nil end
+	if c.kind ~= "spell" and blocked then
+		-- Melee range has a check of its own (Auto Attack).
+		if c.range == 5 and Plain(Try(C_Spell.IsSpellInRange, ATTACK, unit)) == true then return true end
+		return nil
+	end
 	if c.kind == "spell" then
 		r = Plain(Try(C_Spell.IsSpellInRange, c.id, unit))
 	elseif c.kind == "interact" then
@@ -214,9 +244,8 @@ end
 -- Is the enemy inside Cone of Cold / Frost Nova range (10 yd)? true / false,
 -- or nil when no check at or under that range can answer. Uses only the
 -- checks up to 10 yards, so it is cheap enough to run on every plate.
--- In combat (item checks blocked) it falls back to the exact distance when
--- the client gives one, then to melee range (Auto Attack's range check).
-local ATTACK = 6603
+-- Where item checks are blocked it falls back to the exact distance when the
+-- client gives one, then to melee range.
 function Range:Close(unit, yards)
 	yards = yards or Range.CLOSE_YARDS
 	local blocked = restricted(unit)
@@ -242,8 +271,10 @@ end
 --   * Two crossings in the same direction give the closing speed.
 --   * Movement speeds (GetUnitSpeed for you and the enemy) cap that speed:
 --     when neither of you is moving the number holds still. In a fight the
---     game hides them: then the plain band is shown, not a number that
---     would keep running after the enemy has stopped.
+--     game hides them: then the number runs from the step just crossed to
+--     the middle of the band and waits there for the next step. The steps
+--     are at most 5 yards apart, so it is never more than 2 or 3 yards off,
+--     also when the enemy has stopped. With wider steps the band is shown.
 --   * Between crossings the estimate moves on at that speed, kept half a
 --     yard inside the band (it has not reached the next step yet).
 -- st is a table kept per plate.
@@ -260,13 +291,15 @@ local function clampIn(d, lo, hi, margin)
 	return math.max(lo + margin, math.min(hi - margin, d))
 end
 
+local NARROW, RUN = 6, 7
 function Range:Estimate(st, lo, hi, now, unit)
 	if not hi or hi - lo > 15 then st.lo, st.hi, st.est = lo, hi, nil return nil end
 	local margin = math.min(0.5, (hi - lo) / 4)
 	-- Closing speed limit from both movement speeds.
 	local mine, theirs = speedOf("player"), unit and speedOf(unit)
-	if not (mine and theirs) then st.lo, st.hi, st.est, st.edge, st.dir, st.speed = lo, hi, nil, nil, nil, nil return nil end
-	local cap = mine + theirs
+	local hidden = not (mine and theirs)
+	if hidden and hi - lo > NARROW then st.lo, st.hi, st.est, st.edge, st.dir, st.speed = lo, hi, nil, nil, nil, nil return nil end
+	local cap = hidden and RUN or mine + theirs
 	if st.lo ~= lo or st.hi ~= hi then
 		local edge, dir
 		if st.lo ~= nil then
@@ -293,7 +326,13 @@ function Range:Estimate(st, lo, hi, now, unit)
 	local dt = now - (st.t or now)
 	st.t = now
 	if st.dir and st.est then
-		st.est = st.est + st.dir * math.min(st.speed or cap, cap) * dt
+		local to = st.est + st.dir * math.min(st.speed or cap, cap) * dt
+		if hidden then
+			-- Not past the middle (and not back to it, if already beyond).
+			local mid = (lo + hi) / 2
+			to = st.dir < 0 and math.max(to, math.min(mid, st.est)) or st.dir > 0 and math.min(to, math.max(mid, st.est)) or st.est
+		end
+		st.est = to
 	end
 	st.est = clampIn(st.est or (lo + hi) / 2, lo, hi, margin)
 	return st.est
@@ -339,6 +378,7 @@ function Range:Describe()
 		parts[#parts + 1] = ("%d yd %s"):format(c.range, what)
 	end
 	local exact = Range.exactSource and ("yes (" .. Range.exactSource .. ")") or "not given by the client so far (bands only)"
+	exact = exact .. "; fine steps on enemies in combat: " .. (allowed and "work" or allowed == false and "blocked by the game" or "not tried yet")
 	return ("exact distance: %s; casting range %d yd; checks: %s"):format(exact, fillerRange, table.concat(parts, ", "))
 end
 

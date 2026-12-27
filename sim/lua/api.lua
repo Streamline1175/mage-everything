@@ -228,7 +228,12 @@ A.PlayerIsSpellTarget = function(t) local u = U(t) return u ~= nil and u.cast ~=
 A.UnitIsQuestBoss = function() return false end
 A.UnitSelectionColor = function(t) local u = U(t) if u and u.hostile then return 1, 0, 0, 1 end return 0, 1, 0, 1 end
 A.UnitGetIncomingHeals = function() return 0 end
-A.UnitGetTotalAbsorbs = function(t) local u = U(t) if u ~= P then return 0 end local a = W.findAura(P, "Ice Barrier") or W.findAura(P, "Mana Shield") return a and a.absorb or 0 end
+-- (Mana Shield is not in the game's total.)
+A.UnitGetTotalAbsorbs = function(t) local u = U(t) if u ~= P then return 0 end local a = W.findAura(P, "Ice Barrier") return a and a.absorb or 0 end
+A["C_CombatText.GetCurrentEventInfo"] = function()
+	local i = W.combatTextInfo or {}
+	return i[1], i[2], i[3]
+end
 A.UnitGetDetailedHealPrediction = function(t, healer, calc) return calc end
 A.CreateUnitHealPredictionCalculator = function()
 	local c = {}
@@ -241,7 +246,22 @@ A.CreateUnitHealPredictionCalculator = function()
 end
 A.GetRaidTargetIndex = function(t) local u = U(t) return u and u.raid end
 A.SetRaidTarget = function(t, i) local u = U(t) if u then u.raid = i ~= 0 and i or nil W.fire("RAID_TARGET_UPDATE") end end
-A.CheckInteractDistance = function(t, i) local u = U(t) if not u then return false end return u.dist <= (({ 9.9, 11.1, 9.9, 28 })[i] or 10) end
+-- Item and interact-distance checks in combat: on enemies only, and with
+-- W.rangeBlocked (a stricter client) not even there.
+local function rangeBlocked(what, t)
+	local u = U(t)
+	if not (P.combat and u) then return false end
+	if W.rangeBlocked then W.fire("ADDON_ACTION_BLOCKED", "MageEverything", what .. "()") return true end
+	if not u.hostile then UI.Violation("protected", what .. " on a friend in combat (blocked)") return true end
+	return false
+end
+A.CheckInteractDistance = function(t, i)
+	local u = U(t)
+	if not u then return false end
+	if rangeBlocked("CheckInteractDistance", t) then return nil end
+	local small = P.race == "Tauren" and 2 or P.race == "Scourge" and 1 or 0
+	return u.dist <= (({ 28 - small, 8, 8 - small, 28 - small - (small == 2 and 1 or 0) })[i] or 10)
+end
 A.GetUnitSpeed = function(t) if t == "player" then local s = P.moving and 7 or 0 if P.onTaxi then s = 25 end return s, 7, 4.5, 4.7 end return 0, 7, 4.5, 4.7 end
 A.GetPlayerFacing = function() return P.facing end
 A.GetMinimapShape = function() return W.minimapShape or "ROUND" end
@@ -260,7 +280,10 @@ local curveMT = { __index = {
 	AddPoint = function(c, x, y) table.insert(c.points, { x, y }); table.sort(c.points, function(a, b) return a[1] < b[1] end) end,
 	ClearPoints = function(c) c.points = {} end,
 	Evaluate = function(c, x)
-		x = reveal(x)
+		if issecret(x) then
+			UI.Violation("secret", "Curve:Evaluate() was given a secret value (the client refuses this from add-ons)")
+			error("Evaluate(): secret values are not allowed", 2)
+		end
 		local p = c.points
 		if #p == 0 then return x end
 		if x <= p[1][1] then return p[1][2] end
@@ -345,6 +368,7 @@ A["C_Spell.GetSpellCharges"] = function() return nil end
 A["C_Spell.IsSpellInRange"] = function(id, tok)
 	local s = S(id)
 	local u = U(tok or "target")
+	if id == 6603 and u then return u.dist <= 5 end -- Auto Attack
 	if not s or not u then return nil end
 	if (s.range or 0) == 0 or (s.range or 0) >= 50000 then return nil end
 	return W.inRange(s, u)
@@ -633,7 +657,11 @@ local function auraData(a, u)
 		applications = (a.stacks or 1) > 1 and a.stacks or 0, auraInstanceID = a.id, canApplyAura = true, charges = 0, dispelName = a.dispelName,
 		duration = a.duration, expirationTime = a.duration > 0 and (a.start + a.duration) or 0, icon = a.icon, isBossAura = false,
 		isFromPlayerOrPlayerPet = a.mine, isHarmful = a.harmful, isHelpful = not a.harmful, isNameplateOnly = false, isRaid = false,
-		isStealable = false, maxCharges = 0, name = a.name, nameplateShowAll = false, nameplateShowPersonal = a.mine, points = {},
+		isStealable = false, maxCharges = 0, name = a.name, nameplateShowAll = false, nameplateShowPersonal = a.mine,
+		-- Mana Shield: the amount, and the mana a point costs. W.pointsFixed: a
+		-- client that does not count the amount down.
+		points = a.absorb and { W.restricted("aura") and Secret(W.pointsFixed and a.absorbMax or a.absorb) or W.pointsFixed and a.absorbMax or a.absorb,
+			W.restricted("aura") and Secret(2) or 2 } or {},
 		sourceUnit = a.mine and "player" or nil, spellId = a.spellId, timeMod = 1,
 	}
 end
@@ -719,7 +747,13 @@ A["C_Item.GetItemLink"] = function(loc) return nil end
 A["C_Item.GetItemCount"] = function(id) local it = itemOf(id) return it and W.itemCount(it.id) or 0 end
 A.GetItemCount = A["C_Item.GetItemCount"]
 A["C_Item.GetItemCooldown"] = function(id) local it = itemOf(id) local st, d = W.itemCooldown(it and it.id) return st, d, true end
-A["C_Item.IsItemInRange"] = function(id, t) local u = U(t or "target") if not u then return nil end return u.dist <= 30 end
+local ITEM_RANGE = { [8149] = 5, [15826] = 5, [16308] = 5, [17117] = 5, [22259] = 5, [22432] = 5, [9606] = 10, [9618] = 10, [9619] = 10, [9620] = 10,
+	[9621] = 10, [10699] = 10, [17626] = 10, [17689] = 10, [4559] = 15, [13289] = 25, [18904] = 35, [4945] = 40, [8348] = 40, [221316] = 45 }
+A["C_Item.IsItemInRange"] = function(id, t)
+	local u = U(t or "target")
+	if not u or rangeBlocked("C_Item.IsItemInRange", t or "target") then return nil end
+	return u.dist <= (ITEM_RANGE[id] or 30)
+end
 A["C_Item.DoesItemExistByID"] = function(id) return itemOf(id) ~= nil end
 A["C_Item.IsItemDataCachedByID"] = function() return true end
 A["C_Item.RequestLoadItemDataByID"] = function() end

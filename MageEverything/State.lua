@@ -439,7 +439,12 @@ function ME.HeatingUpStacks()
 	local n = has and stacksOf(aura)
 	if n then return n end
 	local byCast = heatingUpByCastTime()
-	if byCast then return byCast end
+	if byCast then
+		-- Kept: under Presence of Mind the cast time says nothing.
+		if byCast > 0 and (S.huStacks ~= byCast or now() >= S.huExpire) then S.huExpire = now() + 20 end
+		S.huStacks = byCast
+		return byCast
+	end
 	-- Lower bound from Fire Blast casts (crits add more, unseen).
 	return now() < S.huExpire and S.huStacks or 0
 end
@@ -699,8 +704,8 @@ function ME.CannibalizeCorpse()
 	-- Range: the spell's own check if it answers, otherwise the ~10 yard check.
 	local id = ME.Spell("Cannibalize")
 	local r = id and Plain(Try(C_Spell.IsSpellInRange, id, "target"))
-	-- The interact-distance check is blocked on enemies in combat.
-	local blocked = ME.Range and ME.Range.Blocked and ME.Range.Blocked()
+	-- (That one may be blocked in combat.)
+	local blocked = ME.Range and ME.Range.Restricted and ME.Range.Restricted("target")
 	if r == nil and not blocked then r = Plain(Try(CheckInteractDistance, "target", 3)) end
 	if r == false then return false end
 	if hidden then return nil end
@@ -1143,7 +1148,6 @@ local function onPlayerCast(key, spellID)
 	if key == "FrostNova" then
 		-- Frost Nova reaches about 10 yards; a target further away is not frozen.
 		-- Arctic Reach widens it (~12 yd): use the 11 yd check instead of 10 yd.
-		-- (Range checks that are blocked on enemies in combat are skipped.)
 		local reach = ME.TalentRank(16757, 0) > 0 and 12 or 10
 		local near
 		if S.hasTarget and ME.Range and ME.Range.Close then near = ME.Range:Close("target", reach) end

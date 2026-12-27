@@ -10,6 +10,13 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.46.0"] = {
+		"Pyroblast is part of your Arcane suggestions: it opens a fight when you are on your own (in a group Arcane Wrath does), it is the spell for Presence of Mind, and once you have the Heating Up talent it comes first at three stacks. Open /mage bars and press Apply once: it gives Pyroblast a button on the main bar.",
+		"The Arcane order follows the guides for Arcane with Fire: Fire Blast on cooldown (also before you have Heating Up), Missile Barrage, Arcane Blast up to its stacks, and only then Presence of Mind and Arcane Wrath, which get the most out of the stacks.",
+		"Mana Shield icon: it said 0 because the game leaves Mana Shield out of its count of absorbs. It now shows the shield's own number. Whether that number counts down in a fight is found out in your first fight with the shield up; until then the icon counts the hits taken ('2 hits') and the fill drains. A broken shield takes its icon away at once.",
+		"Distance on the target's nameplate: in fights it fell back to a wide band like 20-30. It is a number again, within about 3 yards: the game hides how fast you both move, but its range checks every few yards do work on enemies. Should your client block them, the add-on notices at the first try and uses your spells' ranges.",
+		"/mage diag has a line on the shield, and says whether the fine range checks work.",
+	},
 	["1.45.1"] = {
 		"Arcane: the suggestions keep Presence of Mind for elites, bosses and fights with two or more enemies, as they do with Arcane Power. Against a single normal enemy they no longer ask for it.",
 	},

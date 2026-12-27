@@ -84,14 +84,13 @@ when you respec or swap dual spec. `/mage spec fire` forces one.
 - **Fire**: Pyroblast opener; Pyroblast again at 3 Heating Up stacks (a 1.5 second cast, so not
   while moving); Combustion on elites and multi-pulls; Scorch to 5 stacks on elites and refreshed
   before it expires; Fire Blast on cooldown; Frostfire Bolt filler (Fireball is an option).
-- **Arcane**: Arcane Wrath opener and on cooldown; Pyroblast at 3 Heating Up stacks (with Fire as
-  second tree); Arcane Missiles on Missile Barrage; Clearcasting spent on the most expensive spell;
-  Arcane Power and Presence of Mind (into Arcane Wrath or Pyroblast) on elites and multi-pulls;
-  Fire Blast on cooldown; Arcane Blast to 2 stacks (4 on elites and under Arcane Power), then a cheaper
+- **Arcane** (the order of the Wowhead and Method guides for Arcane with Fire): Pyroblast opener on
+  your own, Arcane Wrath in a group; Arcane Power on elites and multi-pulls; Pyroblast at 3 Heating Up
+  stacks; Fire Blast on cooldown; Arcane Missiles on Missile Barrage; Clearcasting spent on the most
+  expensive spell; Arcane Blast to 2 stacks (4 on elites and under Arcane Power); with the stacks up
+  Presence of Mind (into Pyroblast; elites and multi-pulls) and Arcane Wrath, then a cheaper
   filler while the stacks last: rank 1 Fireball when it is on your bars (30 mana, the same lift
   from the stacks), else Frostbolt. Low on mana: rank 1 Fireball, wand, Arcane Missiles.
-  Checked with a damage model after the 22 December 2026 changes (+9% to +19% on these spells):
-  they lift every order alike and do not change which one is best.
 
 "AoE" starts at 3 enemies in combat by default (changeable in options), and is never suggested
 while your own sheep is up.

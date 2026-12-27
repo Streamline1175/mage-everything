@@ -527,6 +527,11 @@ function W.damagePlayer(amount, from)
 		local take = math.min(barrier.absorb, amount)
 		barrier.absorb = barrier.absorb - take
 		amount = amount - take
+		-- The game's combat text (damage left, absorbed) and the hit number on
+		-- the portrait. W.noAbsorbAmount: it does not say how much.
+		W.combatTextInfo = { amount, not W.noAbsorbAmount and take or nil }
+		W.fire("COMBAT_TEXT_UPDATE", "ABSORB")
+		W.fire("UNIT_COMBAT", "player", "WOUND", "ABSORB", UI.Secret(amount), 1)
 		if barrier.absorb <= 0 then W.removeAura(P, barrier) end
 		W.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")
 	end
@@ -748,6 +753,7 @@ function W.finishCast(s, target, guid)
 	elseif name == "Ice Barrier" or name == "Mana Shield" then
 		local a = W.addAura(P, s.id, { duration = 60 })
 		a.absorb = 100 + P.level * 12
+		a.absorbMax = a.absorb
 		W.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")
 	elseif name == "Ice Block" then W.addAura(P, s.id, { duration = 10 })
 	elseif name == "Fire Ward" or name == "Frost Ward" or name == "Dampen Magic" or name == "Amplify Magic" or name == "Slow Fall" then W.addAura(P, s.id)

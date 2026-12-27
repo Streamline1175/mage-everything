@@ -272,7 +272,8 @@ local function barRect(st)
 		lo, hi = 0, 1
 	end
 	local frac = hi > lo and math.max(0, math.min(1, (v - lo) / (hi - lo))) or 0
-	if bs.orient == "VERTICAL" then return { fr[1], fr[2], fr[3], fr[2] + (fr[4] - fr[2]) * frac }
+	if bs.orient == "VERTICAL" and bs.reverse then return { fr[1], fr[4] - (fr[4] - fr[2]) * frac, fr[3], fr[4] }
+	elseif bs.orient == "VERTICAL" then return { fr[1], fr[2], fr[3], fr[2] + (fr[4] - fr[2]) * frac }
 	elseif bs.reverse then return { fr[3] - (fr[3] - fr[1]) * frac, fr[2], fr[3], fr[4] } end
 	return { fr[1], fr[2], fr[1] + (fr[3] - fr[1]) * frac, fr[4] }
 end
