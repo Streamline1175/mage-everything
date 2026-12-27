@@ -1,4 +1,4 @@
--- Mage Everything simulator: herb worth, auction prices and what the mage
+-- Class Everything simulator: herb worth, auction prices and what the mage
 -- trainer sells (December 2026 review).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
@@ -55,7 +55,7 @@ add({ key = "pricesdumped", name = "One cheap listing does not set a price", gro
 		me.db.market.herb.sort, me.db.market.herb.desc = "have", true
 		M:Refresh("herb")
 		e.wait(0.3)
-		local hf = rawget(_G, "MageEverythingMarketHerb")
+		local hf = rawget(_G, "ClassEverythingMarketHerb")
 		local row
 		for _, c in ipairs({ hf:GetChildren() }) do if c:IsShown() and c.cells and c.e and c.e.id == 3818 then row = c end end
 		e.expect(row ~= nil, "Fadeleaf has a row")
@@ -110,12 +110,12 @@ add({ key = "pricesscan", name = "Herb scan: no answer, another realm, TSM's win
 		W.fire("AUCTION_HOUSE_SHOW")
 		me.Market:Show("herb")
 		e.wait(0.3)
-		local hf = rawget(_G, "MageEverythingMarketHerb")
+		local hf = rawget(_G, "ClassEverythingMarketHerb")
 		local scan
 		for _, c in ipairs({ hf:GetChildren() }) do if c.GetText and c:GetText() == "Scan now" then scan = c end end
 		scan:GetScript("OnClick")(scan)
 		e.expect(asked == 1 and not e.chatHas("Open the auction house"), "Scan now asks the auction house, though the game's own window is hidden")
-		local panel = rawget(_G, "MageEverythingHerbPrices")
+		local panel = rawget(_G, "ClassEverythingHerbPrices")
 		e.expect(panel and panel.info:GetText() == "Scanning..." and not panel.scan:IsEnabled(), "It says it is scanning")
 		e.wait(H.TIMEOUT and H.TIMEOUT + 2 or 22)
 		e.expect(e.chatHas("did not answer the herb price scan"), "No answer: it says so")
@@ -260,7 +260,7 @@ add({ key = "questielib", name = "QuestieDB through its library", group = "Gathe
 	script = function(e)
 		local me = ME()
 		local v = me.Providers:Vendors(17031)
-		e.expect(e.SC.asked[1] == 7 and e.SC.asked[2] == "MageEverything", "Asked for by its contract number and this add-on's name")
+		e.expect(e.SC.asked[1] == 7 and e.SC.asked[2] == "ClassEverything", "Asked for by its contract number and this add-on's name")
 		e.expect(v[1] and v[1].name == "Zixil", "Who sells a rune: " .. tostring(v[1] and v[1].name))
 		local map, x, y = me.Providers:NpcPlace(1004)
 		e.expect(map == 1416 and near(x, 0.2, 0.001) and near(y, 0.8, 0.001), "...and where they stand")

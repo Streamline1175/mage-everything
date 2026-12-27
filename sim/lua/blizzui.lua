@@ -1,4 +1,4 @@
--- Mage Everything simulator: the default game UI around the addon.
+-- Class Everything simulator: the default game UI around the addon.
 --
 -- A plain version of Blizzard's frames, with real game textures where the
 -- page has them: action bar (keys 1 to =), player and target frames, the

@@ -1,4 +1,4 @@
--- Mage Everything simulator: the auction pile and the Stats graphs.
+-- Class Everything simulator: the auction pile and the Stats graphs.
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 
 -- Every text shown inside a frame (its regions and its children's).
@@ -61,7 +61,7 @@ add({ key = "auctiontab", name = "Auction tab: what to post and what it brings",
 		e.expect(A.Deposit(400, 1, 24, 1) == 240 and A.Deposit(400, 1, 2, 1) == 100, "Moss Agate (4s): 2s 40c at 24 h, 1s at 2 h")
 		e.expect(A.Deposit(13, 21, 8, 20) == 100, "21 Linen Cloth in one auction: 1s, like a single one")
 		ME.LootWindow:Toggle(10)
-		local win = rawget(_G, "MageEverythingLootWindow")
+		local win = rawget(_G, "ClassEverythingLootWindow")
 		e.expect(win and win:IsShown(), "The loot window opens on the Auction tab")
 		local pile = A.last
 		local by = {}
@@ -121,7 +121,7 @@ add({ key = "auctiontab", name = "Auction tab: what to post and what it brings",
 		for _, c in ipairs({ win:GetChildren() }) do if c.item and c.item.id == 4306 and c.item.auction then row = c end end
 		e.expect(row ~= nil, "Silk's row is clickable")
 		if row then UI.Click(row, "LeftButton", false) end
-		local aw = rawget(_G, "MageEverythingAuction")
+		local aw = rawget(_G, "ClassEverythingAuction")
 		e.expect(aw and aw:IsShown() and (aw.meWindow.title:GetText() or ""):find("Silk Cloth"), "Clicking it opens Silk's breakdown")
 		aw:Hide()
 		ME.LootWindow:Refresh()
@@ -146,7 +146,7 @@ add({ key = "auctionitem", name = "Auction: one item's stats for nerds", group =
 		end
 		ME.root.ahHistory = { [4306] = list }
 		A:Show(4306)
-		local aw = rawget(_G, "MageEverythingAuction")
+		local aw = rawget(_G, "ClassEverythingAuction")
 		e.expect(aw and aw:IsShown(), "The breakdown opens")
 		local t = texts(aw)
 		e.expect(has(t, "Price ladder") and has(t, "Market") and has(t, "Post at") and has(t, "Lowest"), "Price ladder with market, lowest and post price")
@@ -179,7 +179,7 @@ add({ key = "auctionpile", name = "Auction: the whole pile in charts", group = "
 		local A = ME.Auction
 		setup(ME)
 		A:Show()
-		local aw = rawget(_G, "MageEverythingAuction")
+		local aw = rawget(_G, "ClassEverythingAuction")
 		local t = texts(aw)
 		e.expect(has(t, "Where the money goes") and has(t, "Profit over vendor") and has(t, "Deposits lost relisting"), "Where the money goes, in parts")
 		e.expect(has(t, "Demand and profit") and has(t, "fast and worth it") and has(t, "not worth the deposit"), "Demand against profit, in four corners")
@@ -292,7 +292,7 @@ local function statsPage(key, page, name, desc, checks, prep)
 			seedStats(ME)
 			if prep then prep(ME, e) end
 			ME.Stats:Show(page)
-			local win = rawget(_G, "MageEverythingStats")
+			local win = rawget(_G, "ClassEverythingStats")
 			e.expect(win and win:IsShown() and ME.Stats.page == page, "The Stats window opens on " .. page)
 			local t = texts(win)
 			for _, c in ipairs(checks) do e.expect(has(t, c[1]), c[2]) end
@@ -352,7 +352,7 @@ for tab, tname in ipairs(TAB_NAMES) do
 			}
 			ME.Loot.session.drops = { { link = "item:818", qty = 1, value = 160000, source = "Witherbark Troll" }, { link = "item:4306", qty = 3, value = 5310, source = "Boulderfist Ogre" } }
 			ME.LootWindow:Toggle(tab)
-			local win = rawget(_G, "MageEverythingLootWindow")
+			local win = rawget(_G, "ClassEverythingLootWindow")
 			e.expect(win and win:IsShown(), "The loot window opens on " .. tname)
 			if tab == 3 then
 				-- Open one mob's drop table too.

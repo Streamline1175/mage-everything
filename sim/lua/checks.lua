@@ -1,7 +1,7 @@
--- Mage Everything simulator: automatic checks on what is on screen.
+-- Class Everything simulator: automatic checks on what is on screen.
 --
 -- Runs over every visible frame the addon made (frames created from
--- MageEverything/*.lua, and their children) and reports:
+-- ClassEverything/*.lua, and their children) and reports:
 --   text-cut      single-line text wider than its box (the game cuts it off with "...")
 --   text-spill    text drawn outside its frame (and nothing clips it)
 --   text-overlap  two texts in the same frame on top of each other

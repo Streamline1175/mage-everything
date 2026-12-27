@@ -1,4 +1,4 @@
-<title>Mage Everything Sim</title>
+<title>Class Everything Sim</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -82,7 +82,7 @@ textarea{width:100%;min-height:76px;font-family:Inter,sans-serif;font-size:14px}
 
 <div class="app">
 	<header class="bar">
-		<h1>Mage Everything Sim</h1><span class="ver" id="ver"></span>
+		<h1>Class Everything Sim</h1><span class="ver" id="ver"></span>
 		<label>Secret rules <select id="secrets"><option value="combat">In combat (client)</option><option value="strict">Always (worst case)</option><option value="off">Off</option></select></label>
 		<label>Speed <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
 		<label>Price addon <select id="provider"><option value="TSM">TSM</option><option value="Auctionator">Auctionator</option><option value="none">None</option></select></label>
@@ -96,7 +96,7 @@ textarea{width:100%;min-height:76px;font-family:Inter,sans-serif;font-size:14px}
 			<div class="screen">
 				<canvas id="game" width="1600" height="900" tabindex="0" aria-label="Game screen: click to focus, then use the keyboard"></canvas>
 				<div class="chat" id="chat" aria-live="polite"></div>
-				<input class="chatin" id="chatin" hidden placeholder="/mage, /reload, /cast Frostbolt, or say something" autocomplete="off">
+				<input class="chatin" id="chatin" hidden placeholder="/ce, /reload, /cast Frostbolt, or say something" autocomplete="off">
 				<div class="loading" id="loading">Loading the add-on and client art</div>
 			</div>
 		</div>
@@ -114,7 +114,7 @@ textarea{width:100%;min-height:76px;font-family:Inter,sans-serif;font-size:14px}
 				<div id="checks"></div>
 			</div>
 			<div class="pane" id="tab-console" hidden>
-				<p class="note">Lua runs in the add-on's world. Try <code>UnitHealth("target")</code>, <code>MageEverything</code> globals, or <code>SIMWORLD.player.mana = 50</code>.</p>
+				<p class="note">Lua runs in the add-on's world. Try <code>UnitHealth("target")</code>, <code>ClassEverything</code> globals, or <code>SIMWORLD.player.mana = 50</code>.</p>
 				<div class="out" id="out"></div>
 				<form class="cin" id="cform"><input id="cline" placeholder="Lua expression or statement" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Run</button></form>
 				<div class="group">Keys on the game screen</div>

@@ -149,7 +149,7 @@ want = set(str(i) for i in ITEMS)
 # (water/food/gem lists, reagents, quest items): unknown ones are skipped.
 import glob, re
 here = os.path.dirname(os.path.abspath(__file__))
-for f in glob.glob(os.path.join(here, '..', '..', 'MageEverything', '*.lua')) + glob.glob(os.path.join(here, '..', 'lua', 'scenarios.lua')):
+for f in glob.glob(os.path.join(here, '..', '..', 'ClassEverything*', '*.lua')) + glob.glob(os.path.join(here, '..', 'lua', 'scenarios.lua')):
     for n in re.findall(r'(?<![\w.])(\d{3,6})(?![\w.])', open(f, encoding='utf-8', errors='replace').read()):
         want.add(str(int(n)))
 iconmap = {r['ID']: r for r in rows(f'{db2h}/Item.csv') if r['ID'] in want}

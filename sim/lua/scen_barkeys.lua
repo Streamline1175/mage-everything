@@ -1,4 +1,4 @@
--- Mage Everything simulator: Bar swap's keys (Shift, Ctrl and Alt + 1-12),
+-- Class Everything simulator: Bar swap's keys (Shift, Ctrl and Alt + 1-12),
 -- which spell goes on which bar, and what happens to buttons of your own.
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 
@@ -86,7 +86,7 @@ local function bound(prefix, mod)
 	end
 	return true
 end
-local function rowOf(first) for _, r in ipairs(G("MageEverythingBarSwap").rows) do if r.first == first then return r end end end
+local function rowOf(first) for _, r in ipairs(G("ClassEverythingBarSwap").rows) do if r.first == first then return r end end end
 local function press(b, button) b:GetScript("OnClick")(b, button or "LeftButton") end
 
 ---------------------------------------------------------------------------
@@ -104,9 +104,9 @@ add({ key = "barkeys", name = "Bar swap: Shift, Ctrl and Alt + 1-12", group = "C
 		local BS = ns.BarSwap
 		e.wait(6)
 		local keys, bars = keyCopy(), buttons()
-		SlashCmdList.MAGEEVERYTHING("bars keys")
+		SlashCmdList.CLASSEVERYTHING("bars keys")
 		e.wait(0.5)
-		local win = G("MageEverythingBarSwap")
+		local win = G("ClassEverythingBarSwap")
 		local text = win.info:GetText()
 		e.expect(win.keys and win.plan.keys and win.plan.keys.buttons == 36, "/mage bars keys: the window opens with 36 new keys")
 		e.expect(not differ(keys, keyCopy()) and not differ(bars, buttons()) and GetModifiedClick("SELFCAST") == "ALT", "Nothing has changed before Apply")
@@ -180,7 +180,7 @@ add({ key = "barkeys", name = "Bar swap: Shift, Ctrl and Alt + 1-12", group = "C
 		W.fire("ACTIONBAR_PAGE_CHANGED")
 		e.expect(not win.info:GetText():find("Your main bar shows page"), "...and is quiet on page 1")
 		win:Hide()
-		SlashCmdList.MAGEEVERYTHING("bars")
+		SlashCmdList.CLASSEVERYTHING("bars")
 		e.expect(not win.keys and not win.plan.keys, "/mage bars leaves the keys alone")
 		tidy(e)
 		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
@@ -286,9 +286,9 @@ add({ key = "barthings", name = "Bar swap: your macros, items and professions", 
 		e.wait(6)
 		BS.Record().pins[64] = true
 		local was, had = buttons(), things()
-		SlashCmdList.MAGEEVERYTHING("bars")
+		SlashCmdList.CLASSEVERYTHING("bars")
 		e.wait(0.5)
-		local win = G("MageEverythingBarSwap")
+		local win = G("ClassEverythingBarSwap")
 		e.expect(win.info:GetText():find("Moves, as they are:|r") and win.info:GetText():find("Hearthstone"), "The window says what moves")
 		press(win.apply)
 		e.say(row(1)) e.say(row(61)) e.say(row(49)) e.say(row(25))
@@ -400,9 +400,9 @@ add({ key = "baroff", name = "Bar swap: a bar that is switched off", group = "Co
 		local ns = ME()
 		local BS = ns.BarSwap
 		e.wait(6)
-		SlashCmdList.MAGEEVERYTHING("bars keys")
+		SlashCmdList.CLASSEVERYTHING("bars keys")
 		e.wait(0.5)
-		local win = G("MageEverythingBarSwap")
+		local win = G("ClassEverythingBarSwap")
 		local r = rowOf(25)
 		e.expect(r:IsShown() and r.on:IsShown() and r.off:IsShown() and not r.cells[1]:IsShown(), "Bar 4 is off: a row says so")
 		e.expect(win.plan.keys.buttons == 24 and not win.plan.keys.self and not win.info:GetText():find("Alt %+ 1%-12"), "It sets no keys for it, and Alt stays the self-cast key")

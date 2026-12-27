@@ -1,0 +1,28 @@
+## Interface: 16001
+## Title: |cff69ccf0Class|r Everything: Gathering
+## Notes: Loads by itself with Herbalism or Mining, or when you open one of its windows.
+## Author: Personal use
+## Version: 2.0.0
+## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
+## LoadOnDemand: 1
+## Dependencies: ClassEverything
+
+Nodes.lua
+Herbs.lua
+Mining.lua
+Trainers.lua
+HerbMap.lua
+Terrain.lua
+LiveNodes.lua
+Layer.lua
+Routes.lua
+Overlay.lua
+RouteStats.lua
+FarmHours.lua
+PickLog.lua
+HerbPrices.lua
+Smelt.lua
+Market.lua
+TopPrices.lua
+TSMAge.lua
+Focus.lua

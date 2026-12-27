@@ -1,4 +1,4 @@
--- Mage Everything simulator: the game's widget system, in Lua.
+-- Class Everything simulator: the game's widget system, in Lua.
 --
 -- Frames, textures, font strings, animations and the special widget types
 -- (buttons, status bars, sliders, edit boxes, scroll frames, cooldowns,
@@ -383,7 +383,7 @@ function UI.Name(obj)
 	if st.name then return st.name end
 	local p = st.frame or st.parent
 	local pn = p and ST[p] and (ST[p].name or ST[p].class) or "?"
-	return (st.debugName or st.class) .. "<" .. pn .. ">" .. (st.site and (" (" .. st.site:gsub("^MageEverything/", "") .. ")") or "")
+	return (st.debugName or st.class) .. "<" .. pn .. ">" .. (st.site and (" (" .. st.site:gsub("^ClassEverything[_%a]*/", "") .. ")") or "")
 end
 
 ---------------------------------------------------------------------------

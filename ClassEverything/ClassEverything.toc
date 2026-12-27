@@ -1,0 +1,43 @@
+## Interface: 16001
+## Title: |cff69ccf0Class|r Everything
+## Notes: Loot and gold, XP bar, nameplates, gathering routes, reminders and dungeon runs for every class, and spell suggestions for the class you play. WoW Forever.
+## Author: Personal use
+## Version: 2.0.0
+## Category: Combat
+## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
+## SavedVariables: ClassEverythingDB
+## AddonCompartmentFunc: ClassEverything_OnCompartmentClick
+
+Core.lua
+Packs.lua
+Errors.lua
+FX.lua
+Spells.lua
+Providers.lua
+Spec.lua
+State.lua
+Range.lua
+Plates.lua
+Alerts.lua
+XPBar.lua
+XPFeed.lua
+XPBuffs.lua
+Reminders.lua
+QoL.lua
+Value.lua
+Loot.lua
+Farm.lua
+Upgrades.lua
+Rares.lua
+Chores.lua
+Bags.lua
+Ledger.lua
+Insights.lua
+Dungeon.lua
+QuestMarks.lua
+Extras.lua
+Mailbox.lua
+MailOut.lua
+Hub.lua
+Session.lua
+Tools.lua

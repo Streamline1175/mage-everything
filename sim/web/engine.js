@@ -1,4 +1,4 @@
-// Mage Everything simulator: runs the add-on's real Lua files in Lua 5.1.5
+// Class Everything simulator: runs the add-on's real Lua files in Lua 5.1.5
 // compiled to WebAssembly (luawasm.js), paints the UI they build on a canvas, and draws a
 // small game world behind it.
 //

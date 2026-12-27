@@ -1,4 +1,4 @@
--- Mage Everything simulator: herb route scenarios (gathering area).
+-- Class Everything simulator: herb route scenarios (gathering area).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 
 -- Spots of your own on a map: n of them, a fixed pseudo-random spread.
@@ -76,7 +76,7 @@ add({ key = "gatherground", name = "Herb route: walks given up cleanly", group =
 		local v2 = p.variants[other]
 		e.until_(function() return v2.legs and not v2.groundBusy end, 30)
 		e.expect(v2.legs and not v2.groundBusy, "The loop picked gets its walks")
-		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		local note = rawget(_G, "ClassEverythingRoutes").note:GetText() or ""
 		e.expect(not note:find("working out the walks"), "The window no longer says it is working out the walks")
 		-- Back to the first, then Rebuild while it is still working.
 		R:Pick(p.pick == 1 and 2 or 1)
@@ -205,7 +205,7 @@ add({ key = "gatherzones", name = "Herb route: another zone, a cave", group = "G
 		R:Start()
 		R:Toggle()
 		e.wait(0.6)
-		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local ov = rawget(_G, "ClassEverythingGatherOverlay")
 		local function loopLines()
 			local n = 0
 			for _, g in ipairs({ ov.canvas:GetRegions() }) do
@@ -278,7 +278,7 @@ add({ key = "gatherskill", name = "Herb routes for skill-ups", group = "Gatherin
 		R:Toggle()
 		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
 		e.expect(not R.plan.z.skillUp, "Gold mode by default")
-		local win = rawget(_G, "MageEverythingRoutes")
+		local win = rawget(_G, "ClassEverythingRoutes")
 		win.mode:Click()
 		e.expect(ME.db.routes.skillUp == true, "The Skill-up mode button turns it on")
 		e.until_(function() local p = R.plan return p and p.z and p.z.skillUp and not p.busy end, 40)
@@ -295,13 +295,13 @@ add({ key = "gatherskill", name = "Herb routes for skill-ups", group = "Gatherin
 		for _, s in ipairs(p.route) do if s.probs[2447] then inLoop = true end end
 		e.expect(not inLoop, "The loop leaves grey herbs out")
 		R:ToggleDetails()
-		local det = rawget(_G, "MageEverythingRouteDetails")
+		local det = rawget(_G, "ClassEverythingRouteDetails")
 		e.expect(det and det:IsShown(), "Details show the skill-point breakdown")
 		R:ToggleDetails()
 		R:ToggleFarm()
 		e.until_(function() return R.farm and not R.farm.busy end, 40)
 		e.expect(R.farm.skillUp == true, "Where to farm ranks zones by skill points too")
-		local farm = rawget(_G, "MageEverythingFarmZones")
+		local farm = rawget(_G, "ClassEverythingFarmZones")
 		e.expect(farm and (farm.status:GetText() or ""):find("skill points") ~= nil, "Where to farm says so")
 		R:ToggleFarm()
 		e.wait(0.5)
@@ -338,7 +338,7 @@ add({ key = "gatherfind", name = "Herb route: Find Herbs is off", group = "Gathe
 		R:Toggle()
 		e.wait(0.4)
 		e.expect(e.chatHas("Find Herbs is off"), "It says Find Herbs is off")
-		local b = rawget(_G, "MageEverythingFindHerbs")
+		local b = rawget(_G, "ClassEverythingFindHerbs")
 		e.expect(b and b:IsShown(), "A button to turn it on shows")
 		e.expect(b and b:GetAttribute("type") == "spell" and b:GetAttribute("spell") ~= nil, "The button casts Find Herbs when clicked (your click)")
 		e.expect(track.set == 0, "Tracking is never changed by the add-on")
@@ -378,7 +378,7 @@ add({ key = "gathersaved", name = "Herb route: keep and edit your loop", group =
 		R:Toggle()
 		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
 		local shown = keysOf(R.plan.route)
-		local win = rawget(_G, "MageEverythingRoutes")
+		local win = rawget(_G, "ClassEverythingRoutes")
 		win.save:Click()
 		local sv = ME.root.savedLoops and ME.root.savedLoops[map]
 		e.expect(sv and #sv.s == 2 * R.HerbStops(R.plan.route), "Save loop keeps the loop's stops for the zone")
@@ -716,7 +716,7 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 		ME.RouteStats:Show()
 		e.wait(0.3)
 		local found = false
-		for _, t in ipairs(rawget(_G, "MageEverythingRouteStats").texts or {}) do
+		for _, t in ipairs(rawget(_G, "ClassEverythingRouteStats").texts or {}) do
 			if t:IsShown() and (t:GetText() or ""):find("BY HOUR OF DAY") then found = true end
 		end
 		e.expect(found, "Route stats show picks per 10 stops by hour of day")
@@ -726,7 +726,7 @@ add({ key = "gatherhours", name = "Best time of day to farm, from your runs", gr
 		R:Stop()
 		ME.RouteStats:Hide()
 		-- /mage hours
-		SlashCmdList.MAGEEVERYTHING("hours")
+		SlashCmdList.CLASSEVERYTHING("hours")
 		e.expect(e.chatHas("Best: 7%-9 pm, 4.5 picks per 10 stops") and e.chatHas("By day: Tue"), "/mage hours: the hours, best first, and the days of the week")
 		-- Stats, Gathering: a bar per hour.
 		ME.Stats:Show("gathering")
@@ -792,7 +792,7 @@ add({ key = "gatherrare", name = "Black Lotus counted at its real rate; the herb
 		ME.root.rareUp = nil
 		-- The mini tracker at 300.
 		H:RefreshMini()
-		local mini = rawget(_G, "MageEverythingHerbMini")
+		local mini = rawget(_G, "ClassEverythingHerbMini")
 		e.expect(not mini:IsShown(), "At 300 of 300 with every herb unlocked, the mini herb tracker is gone")
 		ME.db.herbs.miniMaxed = true
 		H:RefreshMini()
@@ -839,7 +839,7 @@ add({ key = "gatherhistory", name = "Herb route run history", group = "Gathering
 		e.expect(#h == 3 and last.map == map and last.herbs == 2 and last.gold > 0, "The run is kept when you stop")
 		e.expect((last.est or 0) > 0, "With the gold an hour the loop was expected to bring")
 		R:ToggleDetails()
-		local det = rawget(_G, "MageEverythingRouteDetails")
+		local det = rawget(_G, "ClassEverythingRouteDetails")
 		local found, score = false, false
 		for _, l in ipairs(det.lines) do
 			local t = l.cols[1]:IsShown() and (l.cols[1]:GetText() or "") or ""
@@ -884,7 +884,7 @@ add({ key = "gathersize", name = "Herb route: make any loop bigger or smaller", 
 		P.mapX, P.mapY = 0.5, 0.5
 		R:Toggle()
 		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
-		local win = rawget(_G, "MageEverythingRoutes")
+		local win = rawget(_G, "ClassEverythingRoutes")
 		local function stops() local f = R.FollowState() return (f and f.route) or R.plan.route end
 		local function set(route) local t = {} for _, s in ipairs(route) do if not s.via then t[("%.4f:%.4f"):format(s.x, s.y)] = true end end return t end
 		local function yards(route)
@@ -961,7 +961,7 @@ add({ key = "gatheroversize", name = "Gathering overlay: - and + make the loop s
 		R:Toggle()
 		ME.Overlay:Refresh()
 		e.wait(0.4)
-		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local ov = rawget(_G, "ClassEverythingGatherOverlay")
 		e.expect(ov and ov:IsShown() and not ov.bigger:IsShown(), "As a radar (not following) the overlay has no - / +")
 		R:Start()
 		e.wait(0.4)
@@ -1006,7 +1006,7 @@ add({ key = "gatherstats", name = "Route stats: loops, pick list and stats for n
 		e.wait(0.3)
 		local f = R.FollowState()
 		local n = #f.route
-		local panel = rawget(_G, "MageEverythingRouteStats")
+		local panel = rawget(_G, "ClassEverythingRouteStats")
 		e.expect(panel and panel:IsShown(), "The route stats panel opens when the route starts")
 		-- Walk the loop: to each stop in small steps; pick a herb at every other stop.
 		local function walkTo(s)
@@ -1066,7 +1066,7 @@ add({ key = "gatherstats", name = "Route stats: loops, pick list and stats for n
 		t = textsOf()
 		e.expect(t:find("THIS RUN", 1, true) and t:find("LOOPS", 1, true) and t:find("Herb up", 1, true) and t:find("Walked", 1, true), "More shows every number and the loops table")
 		-- Overlay: Save turns into Saved; Stats closes and opens the panel.
-		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local ov = rawget(_G, "ClassEverythingGatherOverlay")
 		e.expect(ov.save:IsShown() and ov.stats:IsShown(), "The overlay has Save and Stats while following")
 		e.expect(not (ov.save.text:GetText() or ""):find("Saved"), "Save reads Save before the loop is saved")
 		UI.Click(ov.save, "LeftButton", false)
@@ -1161,7 +1161,7 @@ add({ key = "herbicons", name = "Every herb shows its own icon", group = "Gather
 		local _, first = R:Current()
 		P.mapX, P.mapY = first.x + 0.01, first.y
 		e.wait(0.8)
-		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local ov = rawget(_G, "ClassEverythingGatherOverlay")
 		e.expect(ov and ov:IsShown(), "The overlay shows on the Firebloom loop")
 		local peace, fire = 0, 0
 		for _, g in ipairs({ ov.canvas:GetRegions() }) do
@@ -1298,7 +1298,7 @@ add({ key = "gatherpicklog", name = "Pick log: every pick kept, spots by time of
 		if not ME.RouteStats:Shown() then ME.RouteStats:Toggle() end
 		ME.RouteStats:Refresh()
 		e.wait(0.4)
-		local rs = rawget(_G, "MageEverythingRouteStats")
+		local rs = rawget(_G, "ClassEverythingRouteStats")
 		local txt = ""
 		for _, t in ipairs(rs and rs.texts or {}) do if t:IsShown() then txt = txt .. (t:GetText() or "") .. "\n" end end
 		e.expect(txt:find("FROM YOUR PICK LOG") and txt:find("Legs timed"), "Route stats has a section on what the pick log has taught")
@@ -1317,12 +1317,12 @@ add({ key = "gatherpicklog", name = "Pick log: every pick kept, spots by time of
 		e.expect(spots:find("^zone,map_id,x,y,band,passes,had_herb,share"), "Spots export: passes and herbs per spot and time of day")
 		local legs = PL:Export("legs")
 		e.expect(legs:find("^zone,map_id,from_x,from_y,to_x,to_y,yards,times_walked,avg_seconds"), "Legs export: real walking times")
-		SlashCmdList.MAGEEVERYTHING("export spots")
+		SlashCmdList.CLASSEVERYTHING("export spots")
 		e.wait(0.2)
-		local cp = rawget(_G, "MageEverythingCopy")
+		local cp = rawget(_G, "ClassEverythingCopy")
 		e.expect(cp and cp:IsShown() and cp.edit:GetText():find("^zone,map_id"), "/mage export spots opens it in the copy box")
 		cp:Hide()
-		SlashCmdList.MAGEEVERYTHING("picklog")
+		SlashCmdList.CLASSEVERYTHING("picklog")
 		e.expect(e.chatHas("Pick log: %d+ picks kept"), "/mage picklog sums it up")
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
 	end })

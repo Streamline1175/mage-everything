@@ -1,4 +1,4 @@
--- Mage Everything simulator: economy scenarios (junk, money text, XP
+-- Class Everything simulator: economy scenarios (junk, money text, XP
 -- lines, bag verdicts, hidden loot text, repairs, mail, supplies, levels).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 
@@ -41,22 +41,22 @@ add({ key = "econjunk", name = "Sell junk button (auto-sell off)", group = "Town
 		e.wait(1)
 		e.expect(e.shown("MerchantFrame"), "Vendor window open")
 		e.expect(greys() == 3, "Greys still in the bags: nothing sold without a click")
-		e.expect(e.shown("MageEverythingSellJunk"), "Sell junk button shown")
-		local ours, mf = UI.Rect(e.frame("MageEverythingSellJunk")), UI.Rect(e.frame("MerchantFrame"))
+		e.expect(e.shown("ClassEverythingSellJunk"), "Sell junk button shown")
+		local ours, mf = UI.Rect(e.frame("ClassEverythingSellJunk")), UI.Rect(e.frame("MerchantFrame"))
 		e.expect(ours and not touch(ours, mf), "The button sits outside the vendor window (covers none of its buttons)")
-		e.click("MageEverythingSellJunk")
+		e.click("ClassEverythingSellJunk")
 		e.wait(1)
 		e.expect(greys() == 0, "One click sold the greys")
 		e.expect(e.chatHas("Sold 3 junk items for"), "Chat says what was sold and for how much")
 		e.expect(P.money > before, "Gold went up")
 		e.expect(W.itemCount(6948) == 1 and W.itemCount(17031) == 1, "Nothing else sold")
-		e.click("MageEverythingSellJunk")
+		e.click("ClassEverythingSellJunk")
 		e.wait(0.5)
 		e.expect(not e.chatHas("scenario script error"), "A second click with nothing left is harmless")
 	end })
 
 add({ key = "econleatrix", name = "Sell junk with Leatrix Plus also selling", group = "Town",
-	desc = "Leatrix Plus has its own junk selling on. By default Mage Everything still does it (and says so once); choose Leatrix Plus and ours stands down.",
+	desc = "Leatrix Plus has its own junk selling on. By default Class Everything still does it (and says so once); choose Leatrix Plus and ours stands down.",
 	zone = TARREN,
 	settings = { qol = { sellJunk = true, autoRepair = false } },
 	player = { bags = GREYS },
@@ -69,14 +69,14 @@ add({ key = "econleatrix", name = "Sell junk with Leatrix Plus also selling", gr
 	script = function(e)
 		local Pv = ME().Providers
 		e.expect(Pv:Other("sellJunk") == "Leatrix Plus", "Leatrix Plus is seen selling junk too")
-		e.expect(Pv:Yield("sellJunk") == nil, "Mage Everything does it by default")
+		e.expect(Pv:Yield("sellJunk") == nil, "Class Everything does it by default")
 		local o = Pv:Overlaps()
-		e.expect(#o == 1 and o[1].feature == "sellJunk" and o[1].prefer == "me", "Listed as an overlap, Mage Everything chosen")
+		e.expect(#o == 1 and o[1].feature == "sellJunk" and o[1].prefer == "me", "Listed as an overlap, Class Everything chosen")
 		e.talk({ name = VENDOR.name, vendor = VENDOR })
 		e.wait(1)
 		e.expect(greys() == 0, "Our auto-sell sold the greys")
 		e.expect(e.chatHas("Leatrix Plus also does selling junk"), "Says once who does it")
-		e.expect(e.shown("MageEverythingSellJunk"), "Our button is shown")
+		e.expect(e.shown("ClassEverythingSellJunk"), "Our button is shown")
 		W.closeMerchant()
 		e.wait(0.5)
 		Pv:Prefer("sellJunk", "other")
@@ -85,7 +85,7 @@ add({ key = "econleatrix", name = "Sell junk with Leatrix Plus also selling", gr
 		e.talk({ name = VENDOR.name, vendor = VENDOR })
 		e.wait(1)
 		e.expect(greys() == 1, "Ours stands down: the grey stays for Leatrix Plus")
-		e.expect(not e.shown("MageEverythingSellJunk"), "Our button is hidden while Leatrix Plus does it")
+		e.expect(not e.shown("ClassEverythingSellJunk"), "Our button is hidden while Leatrix Plus does it")
 		W.closeMerchant()
 	end })
 
@@ -274,12 +274,12 @@ add({ key = "econmail", name = "Mailbox: Open all (with Postal there)", group = 
 		mf:Show()
 		W.fire("MAIL_SHOW")
 		e.wait(0.5)
-		e.expect(e.shown("MageEverythingOpenMail"), "Open all button shown (Postal is there too)")
-		local ours, postal = UI.Rect(e.frame("MageEverythingOpenMail")), UI.Rect(e.frame("PostalOpenAllButton"))
+		e.expect(e.shown("ClassEverythingOpenMail"), "Open all button shown (Postal is there too)")
+		local ours, postal = UI.Rect(e.frame("ClassEverythingOpenMail")), UI.Rect(e.frame("PostalOpenAllButton"))
 		e.expect(ours and postal and not touch(ours, postal), "Our button does not overlap Postal's")
 		e.expect(ME().Providers:Other("openMail") ~= nil, "Postal's open-all is seen as an overlap")
 		local before = P.money
-		e.click("MageEverythingOpenMail")
+		e.click("ClassEverythingOpenMail")
 		e.wait(4)
 		e.expect(P.money - before == 13200, "Took the gold from both auction mails: " .. tostring(P.money - before))
 		e.expect(W.itemCount(1251) == 5, "Took the items")
@@ -291,7 +291,7 @@ add({ key = "econmail", name = "Mailbox: Open all (with Postal there)", group = 
 		W.fire("MAIL_CLOSED")
 		mf:Hide()
 		e.wait(0.3)
-		e.expect(not e.shown("MageEverythingOpenMail"), "Button gone with the mailbox")
+		e.expect(not e.shown("ClassEverythingOpenMail"), "Button gone with the mailbox")
 	end })
 
 local function mailSetup(e)
@@ -489,15 +489,15 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		e.expect(have == 14, "14 stacks of herbs in the bags, one in the reagent bag (" .. have .. ")")
 		open()
 		e.wait(1.5)
-		local hb = e.frame("MageEverythingMailHerbs")
-		e.expect(e.shown("MageEverythingMailHerbs") and hb.button:GetText() == "Mail herbs: set up", "Without a name the button asks to be set up")
+		local hb = e.frame("ClassEverythingMailHerbs")
+		e.expect(e.shown("ClassEverythingMailHerbs") and hb.button:GetText() == "Mail herbs: set up", "Without a name the button asks to be set up")
 		e.expect(#M.sent == 0, "Nothing is sent without a name")
 		local tabs = UI.Rect(e.frame("MailFrameTab2"))
-		e.expect(not touch(UI.Rect(hb), UI.Rect(e.frame("MageEverythingOpenMail"))) and not touch(UI.Rect(hb), tabs), "The button sits clear of Open all and the mailbox tabs")
+		e.expect(not touch(UI.Rect(hb), UI.Rect(e.frame("ClassEverythingOpenMail"))) and not touch(UI.Rect(hb), tabs), "The button sits clear of Open all and the mailbox tabs")
 		-- A click opens the panel; your other characters are offered.
 		hb.button:GetScript("OnClick")(hb.button, "LeftButton")
 		e.wait(0.3)
-		local panel = e.frame("MageEverythingMailOut")
+		local panel = e.frame("ClassEverythingMailOut")
 		e.expect(panel and panel:IsShown(), "A click without a name opens the Mail herbs panel")
 		local alt
 		for _, c in ipairs({ panel:GetChildren() }) do if c.who == "Bankalt" and c:IsShown() then alt = c end end
@@ -598,11 +598,11 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		rawset(_G, "UnitName", realUnitName)
 		ME().root.chars = realChars
 		e.expect(O.StoreKey() == K and O:Recipient() == before, "Back as the test character, its own choice is still there")
-		SlashCmdList.MAGEEVERYTHING("mailherbs bags")
+		SlashCmdList.CLASSEVERYTHING("mailherbs bags")
 		e.expect(e.chatHas("Mail herbs reads bags 0, 1, 2, 3, 4, 5") and e.chatHas("bag 5"), "/mage mailherbs bags lists the bags read, the reagent bag too")
 		close()
 		e.wait(0.3)
-		e.expect(not e.shown("MageEverythingMailHerbs"), "The button goes with the mailbox")
+		e.expect(not e.shown("ClassEverythingMailHerbs"), "The button goes with the mailbox")
 		-- By itself on opening, once switched on.
 		open()
 		e.wait(2)
@@ -631,9 +631,9 @@ add({ key = "econmailout", name = "Mailbox: mail herbs to an alt", group = "Town
 		close()
 		e.wait(0.3)
 		-- Slash commands.
-		SlashCmdList.MAGEEVERYTHING("mailherbs Otheralt")
+		SlashCmdList.CLASSEVERYTHING("mailherbs Otheralt")
 		e.expect(O:Recipient() == "Otheralt", "/mage mailherbs Name sets who gets them, as typed")
-		SlashCmdList.MAGEEVERYTHING("mailherbs off")
+		SlashCmdList.CLASSEVERYTHING("mailherbs off")
 		e.expect(O:Recipient() == nil, "/mage mailherbs off clears it")
 		O:SetRecipient("Bankalt", true)
 		ME().db.mailout.auto = false
@@ -746,7 +746,7 @@ add({ key = "econmailask", name = "Mailbox: the game's question before mail to s
 		e.wait(1.5)
 		e.expect(M.custom:IsShown() and M.clicks == 0 and O:Busy(), "A question in its own window: not pressed during its countdown")
 		e.expect(O.AskFrame("Bankalt") == M.custom, "...but found, by the name in its text")
-		SlashCmdList.MAGEEVERYTHING("mailherbs popup")
+		SlashCmdList.CLASSEVERYTHING("mailherbs popup")
 		e.expect(e.chatHas("Dialog SimMailQuestion") and e.chatHas("Accept %(%d%) %(greyed%) %*"), "/mage mailherbs popup lists the dialog, its text and its buttons")
 		e.wait(4)
 		e.expect(M.clicks == 1 and not M.custom:IsShown() and not O:Busy() and herbStacks() == 0, "Pressed once Accept can be pressed, and the mail goes")
@@ -793,7 +793,7 @@ add({ key = "econmaillocked", name = "Mailbox: the game's question in a protecte
 		e.expect(e.chatHas("in a protected window that add%-ons may not read or press"), "Chat says Accept has to be pressed by you")
 		e.wait(20)
 		e.expect(O:Busy() and #M.sent == sent0, "Still waiting for you after 28 s")
-		SlashCmdList.MAGEEVERYTHING("mailherbs popup")
+		SlashCmdList.CLASSEVERYTHING("mailherbs popup")
 		e.expect(e.chatHas("protected game window%(s%) skipped"), "/mage mailherbs popup counts the protected windows")
 		M.answer(true)
 		e.wait(2)

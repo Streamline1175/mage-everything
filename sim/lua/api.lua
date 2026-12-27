@@ -1,4 +1,4 @@
--- Mage Everything simulator: the game API the addon calls.
+-- Class Everything simulator: the game API the addon calls.
 --
 -- Each function reads the simulated world. After they are defined, every
 -- one that the client documentation flags is wrapped so that it behaves
@@ -137,7 +137,8 @@ A.UnitName = function(t) local u = U(t) if not u then return nil end return u.na
 A.GetUnitName = function(t, server) local u = U(t) return u and u.name end
 A.UnitLevel = function(t) local u = U(t) if not u then return 0 end if u.classification == "worldboss" then return -1 end return u.level end
 A.UnitEffectiveLevel = A.UnitLevel
-A.UnitClass = function(t) local u = U(t) if not u then return nil end if u == P then return "Mage", "MAGE", 8 end if u.class then return u.class:sub(1, 1) .. u.class:sub(2):lower(), u.class, 1 end return nil end
+local CLASS_ID = { WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 }
+A.UnitClass = function(t) local u = U(t) if not u then return nil end if u == P then return P.className, P.class, CLASS_ID[P.class] end if u.class then return u.class:sub(1, 1) .. u.class:sub(2):lower(), u.class, 1 end return nil end
 A.UnitClassBase = function(t) local _, c = A.UnitClass(t) return c end
 A.UnitRace = function(t) local u = U(t) if u == P then return P.raceName, P.race, 5 end end
 A.UnitFactionGroup = function(t) local u = U(t) if u == P or (u and u.isPlayer and not u.hostile) then return P.faction, P.faction end end
@@ -251,7 +252,7 @@ A.SetRaidTarget = function(t, i) local u = U(t) if u then u.raid = i ~= 0 and i 
 local function rangeBlocked(what, t)
 	local u = U(t)
 	if not (P.combat and u) then return false end
-	if W.rangeBlocked then W.fire("ADDON_ACTION_BLOCKED", "MageEverything", what .. "()") return true end
+	if W.rangeBlocked then W.fire("ADDON_ACTION_BLOCKED", "ClassEverything", what .. "()") return true end
 	if not u.hostile then UI.Violation("protected", what .. " on a friend in combat (blocked)") return true end
 	return false
 end
@@ -441,7 +442,14 @@ A["C_SpecializationInfo.GetActiveSpecGroup"] = function() return 1 end
 A["C_SpecializationInfo.GetCombatConfigIDForSpecGroup"] = function() return 77 end
 A["C_ClassTalents.GetActiveConfigID"] = function() return 77 end
 A["C_Traits.GetConfigInfo"] = function() return { ID = 77, type = 1, name = "Talents", treeIDs = { 900 } } end
-A["C_Traits.GetGroupDisplayInfoByTreeID"] = function() return { { groupID = 1, orderIndex = 1, displayName = "Arcane" }, { groupID = 2, orderIndex = 2, displayName = "Fire" }, { groupID = 3, orderIndex = 3, displayName = "Frost" } } end
+local TREE_NAMES = { MAGE = { "Arcane", "Fire", "Frost" }, WARRIOR = { "Arms", "Fury", "Protection" }, PALADIN = { "Holy", "Protection", "Retribution" },
+	HUNTER = { "Beast Mastery", "Marksmanship", "Survival" }, ROGUE = { "Assassination", "Combat", "Subtlety" }, PRIEST = { "Discipline", "Holy", "Shadow" },
+	SHAMAN = { "Elemental", "Enhancement", "Restoration" }, WARLOCK = { "Affliction", "Demonology", "Destruction" }, DRUID = { "Balance", "Feral Combat", "Restoration" } }
+A["C_Traits.GetGroupDisplayInfoByTreeID"] = function()
+	local t = {}
+	for i, n in ipairs(TREE_NAMES[P.class]) do t[i] = { groupID = i, orderIndex = i, displayName = n } end
+	return t
+end
 A["C_Traits.GetGroupCurrencyInfo"] = function()
 	local p = P.talents
 	return { { traitNodeGroupID = 1, currencyInfos = { { spent = p[1] } } }, { traitNodeGroupID = 2, currencyInfos = { { spent = p[2] } } }, { traitNodeGroupID = 3, currencyInfos = { { spent = p[3] } } } }
@@ -510,7 +518,7 @@ A.GetBindingText = function(k) return k end
 A.SetBinding = function(key, cmd)
 	if P.combat or P.lockdown then
 		UI.Violation("protected", "SetBinding in combat (blocked)")
-		W.fire("ADDON_ACTION_BLOCKED", "MageEverything", "SetBinding()")
+		W.fire("ADDON_ACTION_BLOCKED", "ClassEverything", "SetBinding()")
 		return false
 	end
 	if W.refuseKeys and W.refuseKeys[key] and cmd then return false end
@@ -590,7 +598,7 @@ end
 local function macroBlocked(what)
 	if not P.lockdown and not P.combat then return false end
 	UI.Violation("protected", what .. " in combat (blocked)")
-	W.fire("ADDON_ACTION_BLOCKED", "MageEverything", what .. "()")
+	W.fire("ADDON_ACTION_BLOCKED", "ClassEverything", what .. "()")
 	return true
 end
 A.GetNumMacros = function() return #W.macros.shared, #W.macros.mine end
@@ -639,7 +647,7 @@ A.CursorHasItem = function() return W.cursor ~= nil and W.cursor.kind == "item" 
 A.PickupSpell = function(id) local s = S(id) if s then W.cursor = { kind = "spell", id = s.id }; W.fire("CURSOR_CHANGED", false) end end
 A.PickupItem = function(id) W.cursor = { kind = "item", id = W.linkID(id) or tonumber(id) }; W.fire("CURSOR_CHANGED", false) end
 A.PlaceAction = function(slot)
-	if P.combat then UI.Violation("protected", "PlaceAction in combat (blocked: protected while in combat)") W.fire("ADDON_ACTION_BLOCKED", "MageEverything", "PlaceAction()") return end
+	if P.combat then UI.Violation("protected", "PlaceAction in combat (blocked: protected while in combat)") W.fire("ADDON_ACTION_BLOCKED", "ClassEverything", "PlaceAction()") return end
 	local c = W.cursor
 	if c then
 		local old = W.actions[slot]
@@ -810,7 +818,7 @@ A["C_Container.GetContainerItemCooldown"] = function() return 0, 0, 1 end
 A.DeleteCursorItem = function()
 	if not W.hardware then
 		UI.Violation("protected", "DeleteCursorItem without a click (blocked: needs a hardware event)")
-		W.fire("ADDON_ACTION_FORBIDDEN", "MageEverything", "DeleteCursorItem()")
+		W.fire("ADDON_ACTION_FORBIDDEN", "ClassEverything", "DeleteCursorItem()")
 		return
 	end
 	local c = W.cursor
@@ -1330,14 +1338,16 @@ A["C_NamePlate.SetNamePlateFriendlySize"] = function() end
 A["C_NamePlate.GetNamePlateEnemySize"] = function() return 110, 45 end
 
 -- Add-on management.
-W.addons = { MageEverything = true, Blizzard_Settings = true }
+W.addons = { ClassEverything = true, Blizzard_Settings = true }
 -- Installed but not loaded: { [folder] = "off" (turned off) | "demand" (loads when needed) }.
 W.addonsInstalled = {}
+-- What loading an add-on on demand does: { [folder] = function() run its files end }.
+W.addonLoaders = {}
 -- Titles for the add-on list (folder name otherwise).
-W.addonTitles = { MageEverything = "Mage Everything" }
--- The AddOns list in a fixed order: Mage Everything first, then by folder.
+W.addonTitles = { ClassEverything = "Class Everything" }
+-- The AddOns list in a fixed order: Class Everything first, then by folder.
 local function addonRows()
-	local rows, seen = { "MageEverything" }, { MageEverything = true, Blizzard_Settings = true }
+	local rows, seen = { "ClassEverything" }, { ClassEverything = true, Blizzard_Settings = true }
 	local rest = {}
 	for n, v in pairs(W.addons) do if v and not seen[n] then seen[n] = true rest[#rest + 1] = n end end
 	for n in pairs(W.addonsInstalled or {}) do if not seen[n] then seen[n] = true rest[#rest + 1] = n end end
@@ -1350,8 +1360,19 @@ local function addonName(i)
 	return i
 end
 A["C_AddOns.IsAddOnLoaded"] = function(i) local n = addonName(i) local v = n and W.addons[n] or false return v, v end
-A["C_AddOns.GetAddOnMetadata"] = function(n, k) if n == "MageEverything" then return ({ Version = SIMADDON_VERSION or "dev", Title = "Mage Everything" })[k] end end
-A["C_AddOns.LoadAddOn"] = function(n) return W.addons[n] or false, W.addons[n] and nil or "MISSING" end
+A["C_AddOns.GetAddOnMetadata"] = function(n, k) if type(n) == "string" and n:find("^ClassEverything") then return ({ Version = SIMADDON_VERSION or "dev", Title = "Class Everything" })[k] end end
+A["C_AddOns.LoadAddOn"] = function(i)
+	local n = addonName(i)
+	if n and W.addons[n] then return true end
+	local st = n and (W.addonsInstalled or {})[n]
+	if st == "off" then return false, "DISABLED" end
+	if st ~= "demand" then return false, "MISSING" end
+	W.addonsInstalled[n], W.addons[n] = nil, true
+	W.loadedParts = (W.loadedParts or "") .. " " .. n
+	if W.addonLoaders[n] then W.addonLoaders[n]() end
+	W.fire("ADDON_LOADED", n)
+	return true
+end
 A["C_AddOns.GetNumAddOns"] = function() return #addonRows() end
 A["C_AddOns.GetAddOnInfo"] = function(i)
 	local n = addonName(i)
@@ -1365,10 +1386,10 @@ A["C_AddOns.GetAddOnInfo"] = function(i)
 end
 A["C_AddOns.IsAddOnLoadOnDemand"] = function(i) local n = addonName(i) return n ~= nil and (W.addonsInstalled or {})[n] == "demand" end
 A["C_AddOns.DoesAddOnExist"] = function(n) return W.addons[n] ~= nil end
-A["C_AddOns.EnableAddOn"] = function() end
+A["C_AddOns.EnableAddOn"] = function(n) if (W.addonsInstalled or {})[n] == "off" then W.addonsInstalled[n] = "demand" end end
 -- The game's add-on profiler: W.addonCPU[folder] = { recent, peak, over50, over100 } in ms / counts.
-W.addonCPU = { MageEverything = { recent = 0.12, peak = 8, over50 = 0, over100 = 0 } }
-W.addonMemKB = { MageEverything = 2400 }
+W.addonCPU = { ClassEverything = { recent = 0.12, peak = 8, over50 = 0, over100 = 0 } }
+W.addonMemKB = { ClassEverything = 2400 }
 W.profilerOn = true
 local METRIC_FIELD = { [1] = "recent", [3] = "last", [4] = "peak", [8] = "over50", [9] = "over100" }
 A["C_AddOnProfiler.IsEnabled"] = function() return W.profilerOn end
@@ -1422,7 +1443,7 @@ local PROTECTED = { "CastSpellByName", "CastSpellByID", "TargetUnit", "AttackTar
 for _, name in ipairs(PROTECTED) do
 	A[name] = function()
 		UI.Violation("protected", name .. "() called by add-on code (ADDON_ACTION_BLOCKED: protected function)")
-		W.fire("ADDON_ACTION_BLOCKED", "MageEverything", name .. "()")
+		W.fire("ADDON_ACTION_BLOCKED", "ClassEverything", name .. "()")
 	end
 end
 
@@ -1578,12 +1599,12 @@ W.API = A
 -- Unknown globals: nil, as in the client, but noted for the checks.
 local THIRD_PARTY = { TSM_API = 1, Auctionator = 1, AuxForeverAPI = 1, PawnGetItemData = 1, PawnIsItemAnUpgrade = 1, PawnIsReady = 1, Questie = 1,
 	LibQuestieDB = 1, ItemDB = 1, NpcDB = 1, DungeonQuestAtlasAPI = 1, Syndicator = 1, OneForAll = 1, WT_API = 1, Polestar = 1, TomTom = 1, DBM = 1,
-	LeaPlusDB = 1, LeaPlusLC = 1, LibStub = 1, MinimalSliderWithSteppersMixin = 1, MageEverythingDB = 1, MageEverything = 1 }
+	MageEverything = 1, MageEverythingDB = 1, LeaPlusDB = 1, LeaPlusLC = 1, LibStub = 1, MinimalSliderWithSteppersMixin = 1, ClassEverythingDB = 1, ClassEverything = 1 }
 UI.globalMisses = {}
 function W.strictGlobals()
 	setmetatable(_G, { __index = function(_, k)
 		if rawtype(k) ~= "string" then return nil end
-		if THIRD_PARTY[k] or k:match("^MageEverything") or k:match("^BINDING_") or k:match("^SLASH_") then return nil end
+		if THIRD_PARTY[k] or k:match("^ClassEverything") or k:match("^BINDING_") or k:match("^SLASH_") then return nil end
 		local info = debug.getinfo(2, "Sl")
 		local where = info and info.short_src and (info.short_src:match("([^/\\]+)$") or "?") .. ":" .. (info.currentline or 0) or "?"
 		if not where:find("%.lua") or where:find("^sim") then return nil end

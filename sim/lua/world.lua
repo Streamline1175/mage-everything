@@ -1,4 +1,4 @@
--- Mage Everything simulator: the game world.
+-- Class Everything simulator: the game world.
 --
 -- One player (a mage), the creatures around them, and the systems the addon
 -- reacts to: casting with real cast times / cooldowns / mana costs from the
@@ -102,7 +102,8 @@ function W.resetPlayer(o)
 	P.token = "player"
 	P.name = o.name or "Testmage"
 	P.realm = "Forever"
-	P.class, P.className = "MAGE", "Mage"
+	P.class = o.class or "MAGE"
+	P.className = P.class:sub(1, 1) .. P.class:sub(2):lower()
 	P.race = o.race or "Scourge"
 	P.raceName = o.raceName or "Undead"
 	P.faction = o.faction or "Horde"
@@ -163,6 +164,7 @@ function W.knows(id)
 	local s = spells[id]
 	if not s then return false end
 	if P.known and P.known[id] ~= nil then return P.known[id] end
+	if P.class ~= "MAGE" and s.kind ~= "racial" then return false end
 	if s.kind == "racial" then return RACIALS[id] == P.race end
 	if s.kind == "talent" or s.kind == "buff" or s.kind == "proc" or s.kind == "enemy" or s.kind == "melee" then return false end
 	for _, t in ipairs(TALENT_SPELLS) do

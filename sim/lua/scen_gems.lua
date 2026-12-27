@@ -1,4 +1,4 @@
--- Mage Everything simulator: mana gems (one key for all of them, when to use
+-- Class Everything simulator: mana gems (one key for all of them, when to use
 -- one, and the ones a higher level brings).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
@@ -23,7 +23,7 @@ local function put(slot, name) local id = W.highest(name) if id then W.actions[s
 local function press(slot) W.withHardware(SIMBLIZZ.UseAction, slot) end
 -- The gem icon in the cooldown row: its number, and whether it is greyed.
 local function gemIcon()
-	local row = G("MageEverythingCooldowns")
+	local row = G("ClassEverythingCooldowns")
 	for _, f in ipairs(row and { row:GetChildren() } or {}) do
 		if f.key == "ManaGems" and f:IsVisible() then return f end
 	end
@@ -44,9 +44,9 @@ add({ key = "gemkey", name = "Mana gems: every gem on one key", group = "Combat"
 	script = function(e)
 		local ns = ME()
 		e.wait(6)
-		SlashCmdList.MAGEEVERYTHING("bars")
+		SlashCmdList.CLASSEVERYTHING("bars")
 		e.wait(0.5)
-		local win = G("MageEverythingBarSwap")
+		local win = G("ClassEverythingBarSwap")
 		local s = placed(win.plan).ManaGems
 		e.expect(s and s.key, "Bar swap gives the gems one key (" .. tostring(s and s.key) .. ")")
 		e.expect(not placed(win.plan).ConjureManaCitrine, "...and no button for each conjure spell")
@@ -115,7 +115,7 @@ add({ key = "gemkey", name = "Mana gems: every gem on one key", group = "Combat"
 		W.leaveCombatIfDone()
 		e.wait(1.5)
 		e.expect(mine().body:find("/cast %[nocombat%]Conjure Mana Citrine"), "After the fight the key conjures the Citrine again")
-		SlashCmdList.MAGEEVERYTHING("gems")
+		SlashCmdList.CLASSEVERYTHING("gems")
 		e.expect(e.chatHas("Mana Citrine: 775%-925 mana, .*missing") and e.chatHas("Mana Ruby: from level 58"), "/mage gems: what is missing, and the Ruby to come")
 		SC.tidyBars(e)
 		e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
@@ -226,7 +226,7 @@ add({ key = "gemown", name = "Mana gems: Undo, and a macro you changed", group =
 		W.fire("SPELLS_CHANGED")
 		e.wait(2)
 		e.expect(mine().body == text and mine().icon == 136116, "You changed it: the add-on leaves it as it is")
-		SlashCmdList.MAGEEVERYTHING("gems")
+		SlashCmdList.CLASSEVERYTHING("gems")
 		e.expect(e.chatHas("You have changed the macro 'ME Gems'"), "/mage gems says so")
 		ns.Tools:Undo()
 		e.wait(0.5)

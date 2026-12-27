@@ -1,18 +1,18 @@
--- Mage Everything simulator: leveling scenarios (talent guide, XP buffs).
+-- Class Everything simulator: leveling scenarios (talent guide, XP buffs).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
 
 local function reminder(prefix)
 	for i = 1, 24 do
-		local f = rawget(_G, "MageEverythingReminder" .. i)
+		local f = rawget(_G, "ClassEverythingReminder" .. i)
 		local text = f and f:IsVisible() and f.label:GetText()
-		if text and text:sub(1, #prefix) == prefix then return f, text, "MageEverythingReminder" .. i end
+		if text and text:sub(1, #prefix) == prefix then return f, text, "ClassEverythingReminder" .. i end
 	end
 end
 local function row()
 	local out = {}
 	for i = 1, 24 do
-		local f = rawget(_G, "MageEverythingReminder" .. i)
+		local f = rawget(_G, "ClassEverythingReminder" .. i)
 		if f and f:IsVisible() then out[#out + 1] = f.label:GetText() or "?" end
 	end
 	return table.concat(out, ", ")
@@ -86,7 +86,7 @@ add({ key = "talentguide", name = "Talent guide: Arcane with Fire", group = "Lev
 		e.click(name)
 		e.wait(1)
 		e.expect(win:IsShown(), "A click on the icon opens your talents")
-		local mark = rawget(_G, "MageEverythingTalentMark")
+		local mark = rawget(_G, "ClassEverythingTalentMark")
 		local function on(id)
 			if not (mark and mark:IsVisible()) then return false end
 			UI.NewPass()
@@ -108,10 +108,10 @@ add({ key = "talentguide", name = "Talent guide: Arcane with Fire", group = "Lev
 		s = G:Status()
 		e.expect(s.build[1] == "Arcane / Pyroblast" and #s.outside == 1 and s.outside[1].id == 29441 and #s.path == 6, "A point elsewhere: the rest goes on: " .. path(s))
 		win:Hide()
-		SlashCmdList.MAGEEVERYTHING("talents")
+		SlashCmdList.CLASSEVERYTHING("talents")
 		e.wait(0.6)
-		e.expect(e.shown("MageEverythingTalents"), "/mage talents opens the guide")
-		SlashCmdList.MAGEEVERYTHING("talents list")
+		e.expect(e.shown("ClassEverythingTalents"), "/mage talents opens the guide")
+		SlashCmdList.CLASSEVERYTHING("talents list")
 		e.expect(e.chatHas("Now: Ignite 5/5") and e.chatHas("1 point outside this build"), "/mage talents list says it in chat")
 	end })
 

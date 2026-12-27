@@ -1,4 +1,4 @@
--- Mage Everything simulator: the parts of Blizzard's FrameXML the addon
+-- Class Everything simulator: the parts of Blizzard's FrameXML the addon
 -- touches. That covers CreateFrame and its templates, fonts, GameTooltip,
 -- timers, hooks, chat output and the aura containers the client fills in
 -- itself.
@@ -73,7 +73,7 @@ function CreateFrame(kind, name, parent, template, id)
 	-- Who made it: the addon's own frames are the ones the checks look at.
 	local info = debug.getinfo(2, "Sl")
 	local src = info and info.source or ""
-	if src:find("^@MageEverything/") then st.owner = src:sub(2) .. ":" .. (info.currentline or 0); st.site = st.owner
+	if src:find("^@ClassEverything[_%a]*/") then st.owner = src:sub(2) .. ":" .. (info.currentline or 0); st.site = st.owner
 	elseif parent and ST[parent] and ST[parent].owner then st.owner = ST[parent].owner end
 	if cls == "Button" or cls == "CheckButton" then st.clicks = { LeftButtonUp = true } end
 	if cls == "Slider" then st.min, st.max, st.value = 0, 0, 0 end

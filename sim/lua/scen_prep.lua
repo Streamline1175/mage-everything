@@ -1,4 +1,4 @@
--- Mage Everything simulator: preparation scenarios (reminders, portal menu,
+-- Class Everything simulator: preparation scenarios (reminders, portal menu,
 -- reagents, trainer list).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
@@ -7,7 +7,7 @@ local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
 local function reminders()
 	local out = {}
 	for i = 1, 24 do
-		local f = rawget(_G, "MageEverythingReminder" .. i)
+		local f = rawget(_G, "ClassEverythingReminder" .. i)
 		if f and f:IsVisible() and f.label:GetText() then out[f.label:GetText()] = f end
 	end
 	return out
@@ -106,11 +106,11 @@ add({ key = "prepportals", name = "Portal menu: runes and the on/off setting", g
 		e.wait(1)
 		ME.Portals:Toggle()
 		e.wait(0.5)
-		e.expect(e.shown("MageEverythingPortals"), "Menu opens")
-		local root = rawget(_G, "MageEverythingPortals")
+		e.expect(e.shown("ClassEverythingPortals"), "Menu opens")
+		local root = rawget(_G, "ClassEverythingPortals")
 		local text = root.runes:GetText() or ""
 		e.expect(text:find("ffffff2|r teleport", 1, true) ~= nil and text:find("ff55550|r portal", 1, true) ~= nil, "Rune counts shown: 2 teleport, 0 portal (red)")
-		local org = rawget(_G, "MageEverythingPortal1")
+		local org = rawget(_G, "ClassEverythingPortal1")
 		e.expect(org and org.tp and org.po and not org.noTp and org.noPo, "Orgrimmar: teleport castable, portal greyed (no runes)")
 		e.expect(org and not org.icon:IsDesaturated(), "Row stays in colour while the teleport can be cast")
 		setBags({ { 6948, 1 }, { 5350, 20 } })
@@ -119,14 +119,14 @@ add({ key = "prepportals", name = "Portal menu: runes and the on/off setting", g
 		ME.db.portals.enabled = false
 		ME.Portals:ApplySettings()
 		e.wait(0.3)
-		e.expect(not e.shown("MageEverythingPortals"), "Turned off: the menu closes")
+		e.expect(not e.shown("ClassEverythingPortals"), "Turned off: the menu closes")
 		ME.Portals:Toggle()
 		e.wait(0.3)
-		e.expect(not e.shown("MageEverythingPortals") and e.chatHas("portal menu is turned off"), "...and will not open, saying why")
+		e.expect(not e.shown("ClassEverythingPortals") and e.chatHas("portal menu is turned off"), "...and will not open, saying why")
 		ME.db.portals.enabled = true
 		ME.Portals:Toggle()
 		e.wait(0.3)
-		e.expect(e.shown("MageEverythingPortals"), "Turned back on: opens again")
+		e.expect(e.shown("ClassEverythingPortals"), "Turned back on: opens again")
 		W.addItem(17031, 3); W.addItem(17032, 1)
 		W.fire("BAG_UPDATE_DELAYED")
 		e.wait(0.5)

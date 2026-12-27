@@ -1,0 +1,86 @@
+<Bindings>
+	<Binding name="CLICK MageEverythingSheep:LeftButton" header="MAGEEVERYTHING" category="ADDONS"/>
+	<Binding name="CLICK MageEverythingSheepFocus:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK MageEverythingCounterspell:LeftButton" category="ADDONS"/>
+	<Binding name="MAGEEVERYTHING_MENU" category="ADDONS">
+		ClassEverything_Bind("menu")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_OPTIONS" category="ADDONS">
+		ClassEverything_Bind("options")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_LOOT" category="ADDONS">
+		ClassEverything_Bind("loot")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_PLATES" category="ADDONS">
+		ClassEverything_Bind("plates")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_PORTALS" category="ADDONS">
+		ClassEverything_Bind("portals")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_HERBS" category="ADDONS">
+		ClassEverything_Bind("herbs")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_LOCK" category="ADDONS">
+		ClassEverything_Bind("lock")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_BAGSFULL" category="ADDONS">
+		ClassEverything_Bind("bagsfull")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_OVERLAY" category="ADDONS">
+		ClassEverything_Bind("overlay")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_OVERLAYIN" category="ADDONS">
+		ClassEverything_Bind("overlayin")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_OVERLAYOUT" category="ADDONS">
+		ClassEverything_Bind("overlayout")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE" category="ADDONS">
+		ClassEverything_Bind("route")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_SKIP" category="ADDONS">
+		ClassEverything_Bind("skip")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE_LEAVEOUT" category="ADDONS">
+		ClassEverything_Bind("leaveout")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE_BIGGER" category="ADDONS">
+		ClassEverything_Bind("routebigger")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE_SMALLER" category="ADDONS">
+		ClassEverything_Bind("routesmaller")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTE_STATS" category="ADDONS">
+		ClassEverything_Bind("routestats")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_TRAINERS" category="ADDONS">
+		ClassEverything_Bind("trainers")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_STATS" category="ADDONS">
+		ClassEverything_Bind("stats")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_AUCTION" category="ADDONS">
+		ClassEverything_Bind("auction")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_HIDE" category="ADDONS">
+		ClassEverything_Bind("hide")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_DEMO" category="ADDONS">
+		ClassEverything_Bind("demo")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_FOCUS" category="ADDONS">
+		ClassEverything_Bind("focus")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ROUTES" category="ADDONS">
+		ClassEverything_Bind("routes")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_FARM" category="ADDONS">
+		ClassEverything_Bind("farm")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_ERRORS" category="ADDONS">
+		ClassEverything_Bind("errors")
+	</Binding>
+	<Binding name="MAGEEVERYTHING_DIAG" category="ADDONS">
+		ClassEverything_Bind("diag")
+	</Binding>
+</Bindings>

@@ -1,4 +1,4 @@
--- Mage Everything simulator: start-up, the frame loop and the bridge to
+-- Class Everything simulator: start-up, the frame loop and the bridge to
 -- the page. The page (engine.js) calls SIM.* and reads what it returns.
 local UI, W, B = SIMUI, SIMWORLD, SIMBLIZZ
 local P = W.player
@@ -35,7 +35,7 @@ local function ser(v, depth, seen)
 	seen[v] = nil
 	return "{" .. table.concat(parts, ",") .. "}"
 end
-function SIM.SaveVariables() return "return " .. ser(rawget(_G, "MageEverythingDB"), 0, {}) end
+function SIM.SaveVariables() return "return " .. ser(rawget(_G, "ClassEverythingDB"), 0, {}) end
 
 ---------------------------------------------------------------------------
 -- Start-up
@@ -49,30 +49,54 @@ function SIM.Boot(opts)
 	for name, on in pairs(opts.providers or { TSM = true }) do W.setProvider(name, on) end
 	if sc and sc.zone then W.zone.name, W.zone.sub, W.zone.instance = sc.zone[1], sc.zone[2], sc.zone[3] end
 	-- Saved variables first, as the client does.
-	rawset(_G, "MageEverythingDB", nil)
+	rawset(_G, "ClassEverythingDB", nil)
 	if opts.saved and opts.saved ~= "" then
 		local fn = loadstring(opts.saved)
 		if fn then
 			local ok, v = pcall(fn)
-			if ok and rawtype(v) == "table" then rawset(_G, "MageEverythingDB", v) end
+			if ok and rawtype(v) == "table" then rawset(_G, "ClassEverythingDB", v) end
 		end
 	end
 	W.strictGlobals()
 	SIMADDON_VERSION = opts.version
 	local ns = {}
 	SIM.ns = ns
-	local loaded = 0
-	for _, f in ipairs(opts.files) do
-		local chunk, err = loadstring(f[2], "@MageEverything/" .. f[1])
+	-- Files come as "Folder/File.lua". The core runs now; the folders that
+	-- load on demand run when the add-on asks for them (C_AddOns.LoadAddOn).
+	local loaded, core, parts = 0, 0, {}
+	local function run(f)
+		local folder = f[1]:match("^([^/]+)/")
+		local chunk, err = loadstring(f[2], "@" .. f[1])
 		if not chunk then
 			UI.Violation("error", "syntax error: " .. tostring(err))
 			SIMHOST_LOG("error", tostring(err))
 		else
-			local ok = UI.Call(chunk, "MageEverything", ns)
+			local ok = UI.Call(chunk, folder, folder == "ClassEverything" and ns or {})
 			if ok then loaded = loaded + 1 end
 		end
 	end
-	SIMHOST_LOG("sim", ("loaded %d/%d addon files"):format(loaded, #opts.files))
+	for _, f in ipairs(opts.files) do
+		local folder = f[1]:match("^([^/]+)/")
+		if folder == "ClassEverything" then
+			core = core + 1
+			run(f)
+		else
+			parts[folder] = parts[folder] or {}
+			table.insert(parts[folder], f)
+		end
+	end
+	SIMHOST_LOG("sim", ("loaded %d/%d core files"):format(loaded, core))
+	for folder, list in pairs(parts) do
+		if not (sc and sc.missing and sc.missing[folder]) then
+			W.addonsInstalled[folder] = sc and sc.off and sc.off[folder] and "off" or "demand"
+			W.addonLoaders[folder] = function() for _, f in ipairs(list) do run(f) end SIMHOST_LOG("sim", "loaded " .. folder) end
+		end
+	end
+	-- The old add-on's folder, which holds only its saved settings.
+	if sc and sc.oldSaved then
+		W.addonsInstalled.MageEverything = "demand"
+		W.addonLoaders.MageEverything = function() rawset(_G, "MageEverythingDB", CopyTable(sc.oldSaved)) end
+	end
 	-- The addon reports its own errors through ME:Error; route them here.
 	if rawtype(ns.Error) == "function" then
 		local orig = ns.Error
@@ -85,15 +109,20 @@ function SIM.Boot(opts)
 	-- No saved settings given: an existing install that has seen this
 	-- version (the welcome window stays shut), unless the scenario is a
 	-- first login.
-	if rawget(_G, "MageEverythingDB") == nil and not (sc and sc.fresh) then
+	if rawget(_G, "ClassEverythingDB") == nil and not (sc and sc.fresh) then
 		local flat = { seenVersion = rawtype(ns.version) == "string" and ns.version or nil }
 		-- A scenario may start from settings saved earlier (as they are at login).
 		for k, v in pairs(sc and sc.atLogin or {}) do flat[k] = CopyTable(v) end
-		rawset(_G, "MageEverythingDB", flat)
+		rawset(_G, "ClassEverythingDB", flat)
 	end
-	W.fire("ADDON_LOADED", "MageEverything")
+	W.fire("ADDON_LOADED", "ClassEverything")
 	W.fire("VARIABLES_LOADED")
 	W.loggedIn = true
+	-- Most scenarios look into every part, so they start with all of them;
+	-- "lazy" ones (and free play) load as the game does.
+	if ns.LoadPart and not (sc and sc.lazy) then
+		for _, part in ipairs({ "Mage", "Gathering", "Windows" }) do ns:LoadPart(part) end
+	end
 	W.fire("SPELLS_CHANGED")
 	W.fire("PLAYER_LOGIN")
 	W.fire("PLAYER_ENTERING_WORLD", not opts.reload, opts.reload or false)

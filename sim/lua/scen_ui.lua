@@ -1,4 +1,4 @@
--- Mage Everything simulator: scenarios for the interface (options, plate
+-- Class Everything simulator: scenarios for the interface (options, plate
 -- editor, demo mode, welcome window, hide everything, confirm boxes,
 -- profiles, key bindings and the layout tools).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
@@ -111,14 +111,14 @@ add({ key = "uifixes", name = "Interface fixes: plate editor, demo mode, option 
 		-- 1. Escape closes the editor, and the sample plates go with it.
 		ME.PlateEditor:Open()
 		e.wait(0.3)
-		e.expect(Pl.testing and G("MageEverythingPlateTest"):IsShown(), "The plate editor shows sample plates")
+		e.expect(Pl.testing and G("ClassEverythingPlateTest"):IsShown(), "The plate editor shows sample plates")
 		e.key("ESCAPE")
 		e.wait(0.3)
-		e.expect(not G("MageEverythingPlateEditor"):IsShown(), "Escape closes the plate editor")
-		e.expect(not Pl.testing and not G("MageEverythingPlateTest"):IsShown(), "Closing with Escape puts the sample plates away")
+		e.expect(not G("ClassEverythingPlateEditor"):IsShown(), "Escape closes the plate editor")
+		e.expect(not Pl.testing and not G("ClassEverythingPlateTest"):IsShown(), "Closing with Escape puts the sample plates away")
 		Pl:ApplySettings()
 		e.wait(0.2)
-		e.expect(not G("MageEverythingPlateTest"):IsShown(), "They stay away when settings are applied again")
+		e.expect(not G("ClassEverythingPlateTest"):IsShown(), "They stay away when settings are applied again")
 		-- 8. Demo mode: frames you had unlocked stay unlocked after it.
 		ME:SetLocked(false, true)
 		ME.Demo:Start()
@@ -136,12 +136,12 @@ add({ key = "uifixes", name = "Interface fixes: plate editor, demo mode, option 
 		e.wait(0.5)
 		ME.Demo:Stop()
 		e.wait(0.2)
-		e.expect(G("MageEverythingPlateEditor"):IsShown() and Pl.testing and G("MageEverythingPlateTest"):IsShown(), "Ending demo mode keeps the editor's sample plates")
+		e.expect(G("ClassEverythingPlateEditor"):IsShown() and Pl.testing and G("ClassEverythingPlateTest"):IsShown(), "Ending demo mode keeps the editor's sample plates")
 		ME.PlateEditor:Close()
 		e.wait(0.2)
 		e.expect(not Pl.testing, "Closing the editor ends the samples")
 		-- 3 and 4. Option sliders: the wheel scrolls the list unless Shift is held.
-		SlashCmdList.MAGEEVERYTHING("")
+		SlashCmdList.CLASSEVERYTHING("")
 		e.wait(0.5)
 		local O = ME.Options
 		local i, t = findTab(O, "Nameplates")
@@ -154,7 +154,7 @@ add({ key = "uifixes", name = "Interface fixes: plate editor, demo mode, option 
 		local hw = widgetFor(t, "height")
 		local hlo, hhi = hw.slider:GetMinMaxValues()
 		e.expect(hlo == 2 and hhi == 30, ("Nameplate height slider matches the editor (%s-%s)"):format(tostring(hlo), tostring(hhi)))
-		local scroll = G("MageEverythingOptionsScroll")
+		local scroll = G("ClassEverythingOptionsScroll")
 		local before, top = ME.db.plates.width, scroll:GetVerticalScroll()
 		s:GetScript("OnMouseWheel")(s, -1)
 		e.wait(0.1)
@@ -198,7 +198,7 @@ add({ key = "uiwelcome", name = "Welcome window fits any amount of news", group 
 		Wl.lastSeen = ME.version
 		Wl:Open(false)
 		e.wait(0.5)
-		local win = G("MageEverythingWelcome")
+		local win = G("ClassEverythingWelcome")
 		local page1
 		for _, c in ipairs({ win:GetChildren() }) do if c:IsShown() and c.body then page1 = c end end
 		local body = page1 and page1.body
@@ -238,10 +238,10 @@ add({ key = "uiwelcome", name = "Welcome window fits any amount of news", group 
 		-- The full changelog.
 		Wl:ShowChanges()
 		e.wait(0.3)
-		local ch = G("MageEverythingChanges")
+		local ch = G("ClassEverythingChanges")
 		e.expect(ch and ch:IsShown(), "Full changelog window opens")
 		ch:Hide()
-		SlashCmdList.MAGEEVERYTHING("changes")
+		SlashCmdList.CLASSEVERYTHING("changes")
 		e.expect(ch:IsShown(), "/mage changes opens it too")
 		ch:Hide()
 		-- End on the shortened what's new page, for the screenshot.
@@ -258,20 +258,20 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 	script = function(e)
 		local ME = SIMAPI.ns
 		local T = ME.Tools
-		local hud = G("MageEverythingHUD")
-		local xp = G("MageEverythingXPBar")
+		local hud = G("ClassEverythingHUD")
+		local xp = G("ClassEverythingXPBar")
 		e.wait(0.5)
 		-- A. Hide everything.
 		local hudShown = hud:IsShown()
-		SlashCmdList.MAGEEVERYTHING("hide")
+		SlashCmdList.CLASSEVERYTHING("hide")
 		e.wait(0.3)
 		e.expect(ME.hiddenAll and not hud:IsShown() and not xp:IsShown(), "/mage hide hides the HUD and the XP bar")
-		local mm = G("MageEverythingMinimapButton")
+		local mm = G("ClassEverythingMinimapButton")
 		e.expect(not (mm and mm:IsShown()), "...and the minimap button")
 		hud:Show()
 		e.expect(not hud:IsShown(), "A part that tries to show while hidden stays hidden")
 		ME.Hub:ApplySettings()
-		MageEverything_Bind("hide")
+		ClassEverything_Bind("hide")
 		e.wait(0.3)
 		e.expect(not ME.hiddenAll and xp:IsShown() and hud:IsShown() == hudShown, "The key binding brings everything back")
 		e.expect(mm == nil or mm:IsShown(), "...the minimap button too")
@@ -293,13 +293,13 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 		e.wait(0.3)
 		e.expect(xp:IsShown(), "Shown again")
 		-- B. Resets ask first, and can be undone.
-		SlashCmdList.MAGEEVERYTHING("")
+		SlashCmdList.CLASSEVERYTHING("")
 		e.wait(0.5)
 		local O = ME.Options
 		O:SelectTab((findTab(O, "Chores")))
 		ME.db.chores.bagWarnAt = 9
 		O:ConfirmResetTab()
-		local box = G("MageEverythingConfirm")
+		local box = G("ClassEverythingConfirm")
 		e.expect(box and box:IsShown() and ME.db.chores.bagWarnAt == 9, "Reset this tab asks first and changes nothing yet")
 		press(box.yes)
 		e.expect(ME.db.chores.bagWarnAt == 2, "Yes resets the tab")
@@ -318,7 +318,7 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 		ME.PlateEditor:ResetColors()
 		press(box.yes)
 		e.expect(math.abs(ME.db.plates.neutralColor[1] - 0.9) < 0.01, "The plate editor resets colours (after asking)")
-		SlashCmdList.MAGEEVERYTHING("undo")
+		SlashCmdList.CLASSEVERYTHING("undo")
 		e.expect(ME.db.plates.neutralColor[2] == 1, "/mage undo brings them back")
 		ME.db.plates.neutralColor = { 0.9, 0.75, 0.15 }
 		ME.PlateEditor:Close()
@@ -329,8 +329,8 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 		-- C. Profiles: export and import.
 		local Pr = ME.Profiles
 		local text = Pr:Export()
-		e.expect(text:find("^MageEverything1:") ~= nil, "Export gives copyable text")
-		local back = Pr.Parse(text:sub(#"MageEverything1:" + 1))
+		e.expect(text:find("^ClassEverything1:") ~= nil, "Export gives copyable text")
+		local back = Pr.Parse(text:sub(#"ClassEverything1:" + 1))
 		e.expect(type(back) == "table" and back.hud and back.hud.scale == ME.db.hud.scale, "The text reads back to the same settings")
 		local was = ME.db.hud.scale
 		ME.db.hud.scale = 1.7
@@ -339,10 +339,10 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 		undo()
 		e.expect(ME.db.hud.scale == 1.7, "...and Undo returns to what was there")
 		ME.db.hud.scale = was
-		local u2, skipped = Pr:Import('MageEverything1:{hud={scale="big",showQueue=false},bogus=1,pos={hud={"CENTER","CENTER",5,6}}}')
+		local u2, skipped = Pr:Import('ClassEverything1:{hud={scale="big",showQueue=false},bogus=1,pos={hud={"CENTER","CENTER",5,6}}}')
 		e.expect(u2 and ME.db.hud.scale == was and ME.db.hud.showQueue == false and skipped == 2, ("Import takes only known settings of the right type (%s left out)"):format(tostring(skipped)))
 		u2()
-		local bad, why = Pr:Import("MageEverything1:{hud=os.exit()}")
+		local bad, why = Pr:Import("ClassEverything1:{hud=os.exit()}")
 		e.expect(bad == nil and why, "Text with code in it is refused: " .. tostring(why))
 		e.expect(Pr:Import("hello") == nil, "Text that is not settings is refused")
 		local ok = Pr:Create("Spare", true)
@@ -363,16 +363,16 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 		for _, k in ipairs({ "DEMO", "FOCUS", "ROUTES", "FARM", "ERRORS", "DIAG", "HIDE" }) do
 			e.expect(type(G("BINDING_NAME_MAGEEVERYTHING_" .. k)) == "string", "Key binding: " .. k)
 		end
-		MageEverything_Bind("demo")
+		ClassEverything_Bind("demo")
 		e.expect(ME.demo, "The demo key binding starts demo mode")
-		MageEverything_Bind("demo")
+		ClassEverything_Bind("demo")
 		e.expect(not ME.demo, "...and stops it")
 		local f0 = ME.db.routes.focus ~= false
-		MageEverything_Bind("focus")
+		ClassEverything_Bind("focus")
 		e.expect((ME.db.routes.focus ~= false) ~= f0, "The focus mode key binding toggles it")
-		MageEverything_Bind("focus")
-		MageEverything_Bind("errors")
-		local copy = G("MageEverythingCopy")
+		ClassEverything_Bind("focus")
+		ClassEverything_Bind("errors")
+		local copy = G("ClassEverythingCopy")
 		e.expect(copy and copy:IsShown(), "The error log key binding opens the log")
 		copy:Hide()
 		-- E. Layout tools while unlocked.
@@ -422,7 +422,7 @@ add({ key = "uitools", name = "Hide everything, confirm and undo, profiles, bind
 
 ---------------------------------------------------------------------------
 add({ key = "uiaddons", name = "Add-ons tab: recommended add-ons and which you have", group = "Setup",
-	desc = "The Add-ons tab lists the add-ons that power parts of Mage Everything, grouped by what they help with, with a green tick for each one installed and on, yellow for installed but turned off, and grey for not installed. /mage addons opens it; Copy missing list names the ones you lack.",
+	desc = "The Add-ons tab lists the add-ons that power parts of Class Everything, grouped by what they help with, with a green tick for each one installed and on, yellow for installed but turned off, and grey for not installed. /mage addons opens it; Copy missing list names the ones you lack.",
 	zone = TARREN,
 	script = function(e)
 		local ME = SIMAPI.ns
@@ -456,7 +456,7 @@ add({ key = "uiaddons", name = "Add-ons tab: recommended add-ons and which you h
 		e.expect(not miss:find("Auctionator", 1, true) and not miss:find("TradeSkillMaster", 1, true), "...and leaves out the covered auction prices group")
 		e.expect(not miss:find("Pawn", 1, true), "...and Pawn, which is installed (only turned off)")
 		-- /mage addons opens the tab.
-		SlashCmdList.MAGEEVERYTHING("addons")
+		SlashCmdList.CLASSEVERYTHING("addons")
 		e.wait(0.5)
 		local O = ME.Options
 		local i, t = findTab(O, "Add-ons")
@@ -505,9 +505,9 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		W.now = W.now + 0.25
 		frameTick(perf.frame, 0.3)
 		W.addonCPU.Questie.last = 0
-		SlashCmdList.MAGEEVERYTHING("perf")
+		SlashCmdList.CLASSEVERYTHING("perf")
 		e.expect(PM:Shown(), "/mage perf opens the panel")
-		local f = MageEverythingPerf
+		local f = ClassEverythingPerf
 		-- Frames: mostly smooth, one of 180 ms.
 		local tick = f:GetScript("OnUpdate")
 		for i = 1, 40 do tick(f, i == 20 and 0.18 or 0.016) end
@@ -528,7 +528,7 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		f.measure:Click()
 		e.expect(W.memoryMeasured == 1, "Measure memory asks the game once")
 		local mem = f.memResult:GetText() or ""
-		e.expect(mem:find("Questie 59%.6 MB") and mem:find("MageEverything|r 2%.3 MB"), "Memory per add-on, biggest first (" .. mem .. ")")
+		e.expect(mem:find("Questie 59%.6 MB") and mem:find("ClassEverything|r 2%.5 MB"), "Memory per add-on, biggest first (" .. mem .. ")")
 		e.wait(0.5)
 		-- With the profiler off, the panel says so instead of showing rows.
 		W.profilerOn = false
@@ -537,14 +537,14 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		W.profilerOn = true
 		PM:Update()
 		-- Closing stops all work; logout writes who froze the game.
-		SlashCmdList.MAGEEVERYTHING("perf")
+		SlashCmdList.CLASSEVERYTHING("perf")
 		e.expect(not PM:Shown(), "/mage perf again closes it")
 		W.fire("PLAYER_LOGOUT")
 		local log = table.concat(ME.root.session or {}, "\n")
 		e.expect(log:find("PERF%s+add%-ons with slow frames since login %(game profiler%): Questie %(over 50 ms 6x, over 100 ms 3x%), TradeSkillMaster %(over 50 ms 2x"),
 			"Logout writes the add-ons with the most slow frames to the session log")
 		e.expect(log:find("PERF%s+game freezes over 150 ms"), "and this add-on's own timings")
-		SlashCmdList.MAGEEVERYTHING("perf")
+		SlashCmdList.CLASSEVERYTHING("perf")
 		-- The trainer reminder asks What's Training? (slow to answer) only when pointed at.
 		local asked = 0
 		rawset(_G, "WT_API", { Status = { AVAILABLE = 1, NEXTLEVEL = 2 }, IsReady = function() return true end,
@@ -559,7 +559,7 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		for _ = 1, 5 do ME.Reminders:Update() end
 		local trainer
 		for i = 1, 24 do
-			local b = rawget(_G, "MageEverythingReminder" .. i)
+			local b = rawget(_G, "ClassEverythingReminder" .. i)
 			if b and b:IsShown() and (b.label:GetText() or ""):find("^Trainer") then trainer = b end
 		end
 		e.expect(trainer ~= nil, "The trainer reminder shows")
@@ -577,12 +577,12 @@ add({ key = "perfpanel", name = "Performance panel: frame time, busiest add-ons,
 		ME.Training.Missing = realMissing
 		-- The full report: copy window, and saved at logout.
 		ME.root.session[#ME.root.session + 1] = string.rep("x", 200000) -- a big saved part to rank first
-		SlashCmdList.MAGEEVERYTHING("perf copy")
-		local copy = MageEverythingCopy
+		SlashCmdList.CLASSEVERYTHING("perf copy")
+		local copy = ClassEverythingCopy
 		local report = copy and copy:IsShown() and copy.edit:GetText() or ""
 		e.expect(report:find("performance report") and report:find("== Every add%-on"), "/mage perf copy opens the full report to copy")
 		e.expect(report:find("\nQuestie%s+1%.80%s+240%.0%s+6%s+3"), "with every add-on's times")
-		local causes = report:match("== Most likely causes in Mage Everything ==\n(.-)\n\n") or ""
+		local causes = report:match("== Most likely causes in Class Everything ==\n(.-)\n\n") or ""
 		e.expect(causes:find("frames over 50 ms") and causes:find("\nstall test%s+1%s+1%s+50%.0"),
 			"The report starts with this add-on's parts ranked by slow runs (" .. causes:sub(1, 300) .. ")")
 		e.expect(report:find("most garbage made") ~= nil or not ME.perf.measuresGarbage, "and the parts that make the most garbage")
@@ -653,7 +653,7 @@ add({ key = "perfspike", name = "Lag tracker: slow calls and game freezes are lo
 		e.expect(perf.hitches > freezes0 + 1 and perf.oursHitches == ours0, "A 300 ms freeze outside the add-on is not put on the add-on")
 		local log = table.concat(ME.root.session or {}, "\n")
 		e.expect(log:find("SPIKE%s+PLAYER_FLAGS_CHANGED") ~= nil, "The session log names the slow handler")
-		e.expect(log:find("FREEZE%s+game paused 4%d%d ms; Mage Everything code ran 4%d%d ms") ~= nil, "The session log has the freeze and the add-on's share")
+		e.expect(log:find("FREEZE%s+game paused 4%d%d ms; Class Everything code ran 4%d%d ms") ~= nil, "The session log has the freeze and the add-on's share")
 		local report = table.concat(ME.PerfReport(6), "\n")
 		e.expect(report:find("game freezes over 150 ms: %d+") and report:find("slowest single calls: stall test"),
 			"/mage perf lists the freezes and the slowest call first")
@@ -689,14 +689,14 @@ add({ key = "uiwindows", name = "Windows: the last one opened or clicked is in f
 			return bad
 		end
 		ME.LootWindow:Toggle(2)
-		local loot = G("MageEverythingLootWindow")
+		local loot = G("ClassEverythingLootWindow")
 		e.expect(loot and loot:IsShown(), "The loot window is open")
 		e.wait(0.3)
 		-- Open Graphs with the loot window's own button, as you would.
 		local gx, gy = centre(loot.graphsBtn)
 		mouse(gx, gy) SIMAPI.MouseDown("LeftButton") SIMAPI.MouseUp("LeftButton")
 		e.wait(0.5)
-		local stats = G("MageEverythingStats")
+		local stats = G("ClassEverythingStats")
 		e.expect(stats and stats:IsShown(), "Graphs opens from the loot window")
 		if not stats then return end
 		local n = allBelow(loot, stats)

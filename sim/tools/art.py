@@ -59,7 +59,7 @@ for m in rows('UiTextureAtlasMember.csv'):
     }
 
 # What the code uses.
-lua_files = glob.glob(os.path.join(ROOT, 'MageEverything', '*.lua')) + glob.glob(os.path.join(SIM, 'lua', '*.lua'))
+lua_files = glob.glob(os.path.join(ROOT, 'ClassEverything*', '*.lua')) + glob.glob(os.path.join(SIM, 'lua', '*.lua'))
 paths, atlases, fids = set(), set(), set()
 STR = re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'')
 for f in lua_files:
@@ -83,8 +83,8 @@ for f in lua_files:
         if p and p.startswith('interface/icons/'):
             fids.add(n)
 # The add-on's own media, always.
-for f in glob.glob(os.path.join(ROOT, 'MageEverything', 'Media', '*')):
-    paths.add('interface/addons/mageeverything/media/' + os.path.splitext(os.path.basename(f))[0].lower())
+for f in glob.glob(os.path.join(ROOT, 'ClassEverything', 'Media', '*')):
+    paths.add('interface/addons/classeverything/media/' + os.path.splitext(os.path.basename(f))[0].lower())
 game = json.load(open(os.path.join(SIM, 'data', 'game.json')))
 for s in game['spells'].values():
     if s.get('icon'):
@@ -153,13 +153,13 @@ def load(fid=None, local=None):
 # key -> image
 want = {}   # key -> ('fid', id) | ('local', path) | ('atlas', name)
 missing = []
-media = os.path.join(ROOT, 'MageEverything', 'Media')
+media = os.path.join(ROOT, 'ClassEverything', 'Media')
 for p in sorted(paths):
-    if p.startswith('interface/addons/mageeverything/'):
+    if p.startswith('interface/addons/classeverything/'):
         rel = p.split('/', 3)[3]
         loc = None
         # Case-insensitive, as the client is.
-        base = os.path.join(ROOT, 'MageEverything')
+        base = os.path.join(ROOT, 'ClassEverything')
         for part in rel.split('/'):
             hit = next((n for n in (os.listdir(base) if os.path.isdir(base) else []) if os.path.splitext(n)[0].lower() == part or n.lower() == part), None)
             if not hit:

@@ -1,0 +1,28 @@
+## Interface: 16001
+## Title: |cff69ccf0Class|r Everything: Mage
+## Notes: Loads by itself on a mage: next-spell HUD, bar swap, sheep, cooldowns, gems, portals.
+## Author: Personal use
+## Version: 2.0.0
+## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
+## LoadOnDemand: 1
+## Dependencies: ClassEverything
+
+Catalogue.lua
+FightState.lua
+Rotation.lua
+HUD.lua
+SheepButton.lua
+Cooldowns.lua
+Shield.lua
+MageAlerts.lua
+TalentGuide.lua
+MageReminders.lua
+Portals.lua
+Training.lua
+Reagents.lua
+Group.lua
+LowRank.lua
+Gems.lua
+BarKeys.lua
+BarSwap.lua
+Procs.lua

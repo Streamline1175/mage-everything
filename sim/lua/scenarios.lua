@@ -1,4 +1,4 @@
--- Mage Everything simulator: scenarios.
+-- Class Everything simulator: scenarios.
 --
 -- Each scenario sets up the world (player level, talents, zone, creatures,
 -- NPCs) and may play a script of timed steps, with "expect" checks that
@@ -76,6 +76,7 @@ end
 local BAGS = { { 6948, 1 }, { 5350, 12 }, { 2288, 8 }, { 17031, 3 }, { 17032, 1 }, { 5514, 1 }, { 4306, 6 }, { 2589, 9 }, { 785, 4 }, { 2447, 7 } }
 function SC.defaultBar()
 	W.actions = {}
+	if W.player.class ~= "MAGE" then return end
 	local list = { "Frostbolt", "Fireball", "Fire Blast", "Frost Nova", "Arcane Missiles", "Polymorph", "Counterspell", "Blink", "Arcane Explosion", "Cone of Cold", "Ice Barrier", "Evocation" }
 	for i, name in ipairs(list) do
 		local id = W.highest(name)
@@ -239,7 +240,7 @@ end
 local SOUTHSHORE = { "Hillsbrad Foothills", "Southshore" }
 local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
 
-add({ key = "free", name = "Free play (Hillsbrad, level 24 frost)", group = "Play",
+add({ key = "free", name = "Free play (Hillsbrad, level 24 frost)", group = "Play", lazy = true,
 	desc = "A few mobs around you, a quest giver, a vendor and a flight master. Tab targets, 1 to = cast, W walks forward, right-click NPCs and corpses.",
 	zone = TARREN,
 	setup = function(e)
@@ -255,7 +256,7 @@ add({ key = "free", name = "Free play (Hillsbrad, level 24 frost)", group = "Pla
 	end })
 
 add({ key = "quests", name = "Quest giver: wanted, grey and too-high quests", group = "Quests",
-	desc = "An NPC with four quests: two at your level, one grey (level 12) and one you cannot take yet. Mage Everything should accept the wanted ones and leave the grey one for you.",
+	desc = "An NPC with four quests: two at your level, one grey (level 12) and one you cannot take yet. Class Everything should accept the wanted ones and leave the grey one for you.",
 	zone = SOUTHSHORE,
 	settings = { chores = { autoAccept = true, autoTurnIn = true } },
 	setup = function(e)
@@ -320,7 +321,7 @@ add({ key = "pull", name = "Pull one mob, kill it, loot it", group = "Combat",
 		local m = e.SC.mob
 		e.target(m)
 		e.wait(1)
-		e.expect(e.shown("MageEverythingHUD"), "HUD visible with a target")
+		e.expect(e.shown("ClassEverythingHUD"), "HUD visible with a target")
 		e.fight(m, { "Fire Blast", "Frostbolt" })
 		e.expect(not m.alive, "Mob killed")
 		e.wait(1.5)
@@ -408,8 +409,8 @@ add({ key = "sheepclick", name = "Click to cast: reminder and re-sheep", group =
 		-- The Mana gem reminder: find its button and click it once.
 		local gemButton
 		for i = 1, 12 do
-			local f = rawget(_G, "MageEverythingReminder" .. i)
-			if f and f:IsVisible() and f.label:GetText() == "Mana gem" then gemButton = "MageEverythingReminder" .. i end
+			local f = rawget(_G, "ClassEverythingReminder" .. i)
+			if f and f:IsVisible() and f.label:GetText() == "Mana gem" then gemButton = "ClassEverythingReminder" .. i end
 		end
 		e.expect(gemButton ~= nil, "Mana gem reminder shown (no gem in the bags)")
 		if gemButton then e.click(gemButton) end
@@ -475,7 +476,7 @@ add({ key = "farmzones", name = "Where to farm (level 40)", group = "Gathering",
 		rawset(_G, "GatherMate2", { GetNameForNode = function(_, kind, id) return NAMES[id] end })
 		rawset(_G, "GatherMate2HerbDB", db)
 		ME.Routes:ToggleFarm()
-		e.expect(e.shown("MageEverythingFarmZones"), "Where to farm opens")
+		e.expect(e.shown("ClassEverythingFarmZones"), "Where to farm opens")
 		e.until_(function() return ME.Routes.farm and not ME.Routes.farm.busy end, 30)
 		local f = ME.Routes.farm
 		e.expect(f and not f.busy and #f.rows == #ME.Routes.ZONES, "Every zone checked")
@@ -498,7 +499,7 @@ add({ key = "farmzones", name = "Where to farm (level 40)", group = "Gathering",
 		-- A gold goal: each zone says how long it takes.
 		ME.db.routes.goldGoal = 30
 		ME.Routes:RefreshFarm()
-		local sub = rawget(_G, "MageEverythingFarmZones").rows[1].goal:GetText() or ""
+		local sub = rawget(_G, "ClassEverythingFarmZones").rows[1].goal:GetText() or ""
 		e.expect(sub:find("to your gold") ~= nil, "Time to the 30g goal shown per zone")
 		e.wait(1)
 		ME.Routes:AnnounceFarm()
@@ -509,7 +510,7 @@ add({ key = "farmzones", name = "Where to farm (level 40)", group = "Gathering",
 		e.until_(function() local p = ME.Routes.plan return p and p.map == top.map and not p.busy end, 20)
 		local p = ME.Routes.plan
 		e.expect(p and p.map == top.map and p.route and #p.route > 0, "The chosen zone's loop opens in Herb routes")
-		e.expect(rawget(_G, "MageEverythingRoutes").start:GetText() == "Lead me there", "Start reads 'Lead me there' for another zone")
+		e.expect(rawget(_G, "ClassEverythingRoutes").start:GetText() == "Lead me there", "Start reads 'Lead me there' for another zone")
 		W.waypoint = nil
 		ME.Routes:Start()
 		e.expect(W.waypoint ~= nil or e.chatHas("That loop is in"), "Start points the way to the loop")
@@ -582,7 +583,7 @@ add({ key = "routesdanger", name = "Herb route avoids an elite camp", group = "G
 		local v = p.variants[p.pick]
 		e.expect(worst < 44 or v.bad > 0, "No stretch of the loop crosses the camp unless it says so")
 		e.expect(v.safety == "safe" or v.safety == "careful", "The loop is rated " .. tostring(v.safety) .. " (not risky)")
-		local note = rawget(_G, "MageEverythingRoutes") and rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		local note = rawget(_G, "ClassEverythingRoutes") and rawget(_G, "ClassEverythingRoutes").note:GetText() or ""
 		e.expect(note:find("Safe for level 40") or note:find("Careful"), "The window says how safe the loop is")
 		-- Where to farm rates Alterac by this loop.
 		R:ToggleFarm()
@@ -721,7 +722,7 @@ add({ key = "routesground", name = "Herb route walks round a mountain", group = 
 			if x * x + y * y < 150 * 150 then peak = true end
 		end
 		e.expect(not peak and (v.trimmed or 0) >= 1, "Stops on the peak that no walk reaches are left out (" .. tostring(v.trimmed) .. ")")
-		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		local note = rawget(_G, "ClassEverythingRoutes").note:GetText() or ""
 		e.expect(note:find("Polestar's walking maps") ~= nil, "The window says the legs follow Polestar's walking maps")
 		e.expect(note:find("within 100 yd") ~= nil, "The window says stops are passed within 100 yd")
 		-- Follow it: walk towards the arrow's aim, never over the mountain.
@@ -864,7 +865,7 @@ add({ key = "routesdetour", name = "Herb route leaves out a stretch behind a rid
 		e.expect(v and v.gph > offG and v.rawL < offL * 0.8,
 			("Shorter and better: %d yd -> %d yd a loop, %.1fg -> %.1fg an hour"):format(offL, v and v.rawL or 0, offG / 10000, (v and v.gph or 0) / 10000))
 		e.expect(R.plan.route == v.route, "The window shows the cut loop")
-		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		local note = rawget(_G, "ClassEverythingRoutes").note:GetText() or ""
 		e.expect(note:find("out%-of%-the%-way stop") ~= nil, "The window says out-of-the-way stops were cut")
 		e.wait(0.5)
 	end })
@@ -1089,7 +1090,7 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.expect(ordered, "Herbs sorted by gold per hour (ones you can pick first)")
 		ME.Routes:Announce()
 		e.expect(e.chatHas("Most profitable herbs here"), "Chat lists the most profitable herbs")
-		local win = rawget(_G, "MageEverythingRoutes")
+		local win = rawget(_G, "ClassEverythingRoutes")
 		local tiles = 0
 		local function count(f)
 			for _, r in ipairs({ f:GetRegions() }) do
@@ -1101,7 +1102,7 @@ add({ key = "routes", name = "Herb route", group = "Gathering",
 		e.expect(tiles >= 6, "The route window shows the zone's own map art")
 		ME.Routes:Start()
 		e.expect(ME.Routes:Following(), "Following the route")
-		local arrow = rawget(_G, "MageEverythingRouteArrow")
+		local arrow = rawget(_G, "ClassEverythingRouteArrow")
 		e.expect(arrow and arrow:IsShown(), "The guide arrow shows while following")
 		local function rot() return arrow and arrow.fill and UI.state[arrow.fill].rot or 0 end
 		P.facing = 0
@@ -1214,7 +1215,7 @@ add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group =
 		ahf:Show()
 		W.fire("AUCTION_HOUSE_SHOW")
 		e.wait(0.3)
-		local panel = rawget(_G, "MageEverythingHerbPrices")
+		local panel = rawget(_G, "ClassEverythingHerbPrices")
 		e.expect(panel and panel:IsShown(), "A herb prices panel opens beside the auction house")
 		e.expect(panel and (panel.info:GetText() or ""):find("never") ~= nil, "It says no scan was made yet")
 		UI.Click(panel.scan, "LeftButton", false)
@@ -1232,15 +1233,15 @@ add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group =
 		-- A herb run with the overlay.
 		R:Toggle()
 		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 40)
-		local note = rawget(_G, "MageEverythingRoutes").note:GetText() or ""
+		local note = rawget(_G, "ClassEverythingRoutes").note:GetText() or ""
 		e.expect(note:find("auction scan") ~= nil, "The routes window counts with the auction scan")
 		R:Start()
 		R:Toggle()
 		e.wait(0.6)
-		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local ov = rawget(_G, "ClassEverythingGatherOverlay")
 		e.expect(ov and ov:IsShown(), "The overlay shows while following the route")
 		e.wait(0.5)
-		local arw, bar = rawget(_G, "MageEverythingRouteArrow"), rawget(_G, "MageEverythingRouteBar")
+		local arw, bar = rawget(_G, "ClassEverythingRouteArrow"), rawget(_G, "ClassEverythingRouteBar")
 		e.expect(not (arw and arw:IsShown()) and not (bar and bar:IsShown()), "The route arrow and bar make way for the overlay")
 		local canvas = ov.canvas
 		local function regions()
@@ -1278,7 +1279,7 @@ add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group =
 				if g:IsShown() then
 					local kind = g:GetObjectType()
 					local file = kind == "Texture" and tostring(g:GetTexture() or "") or ""
-					if kind == "Texture" and (file:find("ArrowRing") or not file:find("MageEverything")) then n = n + 1 end
+					if kind == "Texture" and (file:find("ArrowRing") or not file:find("ClassEverything")) then n = n + 1 end
 					if kind == "Line" and (g:GetThickness() or 0) >= 2 then n = n + 1 end
 				end
 			end
@@ -1361,7 +1362,7 @@ add({ key = "livenodes", name = "Live herb detection", group = "Gathering",
 		R:Start()
 		R:Toggle()
 		e.wait(0.8)
-		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local ov = rawget(_G, "ClassEverythingGatherOverlay")
 		e.expect(ov and ov:IsShown(), "The overlay shows on the herb run")
 		local w, h = ME.HerbMap.MapSize(map)
 		local function nameOf(id) return (ME.Herbs.NodeInfo(id)) end
@@ -1393,7 +1394,7 @@ add({ key = "livenodes", name = "Live herb detection", group = "Gathering",
 		ME.db.overlay.replaceHud = false
 		R:RefreshHUD()
 		e.wait(0.4)
-		local arw = rawget(_G, "MageEverythingRouteArrow")
+		local arw = rawget(_G, "ClassEverythingRouteArrow")
 		e.expect(arw and arw:IsShown() and (arw.dist:GetText() or ""):find("UP") ~= nil, "The arrow leads to the herb that is up")
 		ME.db.overlay.replaceHud = true
 		R:RefreshHUD()
@@ -1469,13 +1470,13 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		e.wait(0.6)
 		local tracker = rawget(_G, "ObjectiveTrackerFrame")
 		e.expect(tracker and tracker:GetAlpha() < 0.5, ("The quest tracker fades on the run (alpha %.2f)"):format(tracker and tracker:GetAlpha() or -1))
-		e.expect(math.floor(rawget(_G, "MageEverythingGatherOverlay"):GetWidth() + 0.5) == 260, "The overlay is 260 px across by default")
+		e.expect(math.floor(rawget(_G, "ClassEverythingGatherOverlay"):GetWidth() + 0.5) == 260, "The overlay is 260 px across by default")
 		local feed = ME.movableByKey.xpfeed
 		local alphaBefore = feed and feed:GetAlpha() or 1
 		e.expect(feed and alphaBefore < 0.5, ("Focus mode fades the XP log on the run (alpha %.2f)"):format(alphaBefore))
-		e.expect(rawget(_G, "MageEverythingGatherOverlay"):GetAlpha() > 0.5, "The overlay itself does not fade")
+		e.expect(rawget(_G, "ClassEverythingGatherOverlay"):GetAlpha() > 0.5, "The overlay itself does not fade")
 		-- Alt over the overlay: it can be dragged; let go of Alt and clicks go through again.
-		local ov = rawget(_G, "MageEverythingGatherOverlay")
+		local ov = rawget(_G, "ClassEverythingGatherOverlay")
 		local alt = true
 		rawset(_G, "IsAltKeyDown", function() return alt end)
 		rawset(_G, "MouseIsOver", function(fr) return fr == ov end)
@@ -1504,28 +1505,28 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		e.fight(mob, { "Fire Blast", "Frostbolt" })
 		e.wait(1.5)
 		e.expect(ME.Errors:Count() == 0, "No errors during the fight (" .. ME.Errors:Count() .. ")")
-		e.expect(rawget(_G, "MageEverythingGatherOverlay"):IsShown(), "The overlay is still up after the fight")
+		e.expect(rawget(_G, "ClassEverythingGatherOverlay"):IsShown(), "The overlay is still up after the fight")
 		-- The error log.
-		ME.Errors:Record("sim test", "Interface/AddOns/MageEverything/Test.lua:1: a test error", "Interface/AddOns/MageEverything/Test.lua:1: in function <test>")
-		ME.Errors:Record("sim test", "Interface/AddOns/MageEverything/Test.lua:1: a test error")
-		e.expect(e.chatHas("/mage errors"), "Chat says an error was caught and how to copy it")
-		SlashCmdList.MAGEEVERYTHING("errors")
+		ME.Errors:Record("sim test", "Interface/AddOns/ClassEverything/Test.lua:1: a test error", "Interface/AddOns/ClassEverything/Test.lua:1: in function <test>")
+		ME.Errors:Record("sim test", "Interface/AddOns/ClassEverything/Test.lua:1: a test error")
+		e.expect(e.chatHas("/ce errors"), "Chat says an error was caught and how to copy it")
+		SlashCmdList.CLASSEVERYTHING("errors")
 		e.wait(0.3)
-		local copy = rawget(_G, "MageEverythingCopy")
+		local copy = rawget(_G, "ClassEverythingCopy")
 		local text = copy and copy.edit:GetText() or ""
 		e.expect(copy and copy:IsShown() and text:find("a test error", 1, true) ~= nil and text:find("x2", 1, true) ~= nil, "/mage errors opens the log ready to copy, each error once with its count")
 		e.expect(text:find("in function <test>", 1, true) ~= nil, "The log keeps the stack")
 		copy:Hide()
-		SlashCmdList.MAGEEVERYTHING("errors clear")
+		SlashCmdList.CLASSEVERYTHING("errors clear")
 		e.expect(ME.Errors:Count() == 0, "/mage errors clear empties it")
 		-- Another add-on running out of script time: the game's error lands on
 		-- this add-on's error handler, which is not this add-on's error.
-		local tooLong = "Interface/AddOns/MageEverything/Errors.lua:129: script ran too long"
-		local theirs = "[Interface/AddOns/Polestar/Core/Init.lua]:425: in function <Interface/AddOns/Polestar/Core/Init.lua:419>\n[Interface/AddOns/MageEverything/Errors.lua]:126: in function <Interface/AddOns/MageEverything/Errors.lua:124>"
+		local tooLong = "Interface/AddOns/ClassEverything/Errors.lua:129: script ran too long"
+		local theirs = "[Interface/AddOns/Polestar/Core/Init.lua]:425: in function <Interface/AddOns/Polestar/Core/Init.lua:419>\n[Interface/AddOns/ClassEverything/Errors.lua]:126: in function <Interface/AddOns/ClassEverything/Errors.lua:124>"
 		e.expect(not ME.Errors.Ours(tooLong, theirs), "Script time used up by another add-on is not logged as this add-on's error")
-		e.expect(ME.Errors.Ours(tooLong, theirs .. "\n[Interface/AddOns/MageEverything/Routes.lua]:10: in function <x>"), "With this add-on's code on the stack it still is")
-		e.expect(ME.Errors.Ours("Interface/AddOns/MageEverything/Errors.lua:300: attempt to index nil", ""), "An error in the log's own window is still logged")
-		e.expect(ME.Errors.Ours("Interface/AddOns/MageEverything/Routes.lua:10: boom", theirs), "An error in this add-on raised from another add-on's call is still logged")
+		e.expect(ME.Errors.Ours(tooLong, theirs .. "\n[Interface/AddOns/ClassEverything/Routes.lua]:10: in function <x>"), "With this add-on's code on the stack it still is")
+		e.expect(ME.Errors.Ours("Interface/AddOns/ClassEverything/Errors.lua:300: attempt to index nil", ""), "An error in the log's own window is still logged")
+		e.expect(ME.Errors.Ours("Interface/AddOns/ClassEverything/Routes.lua:10: boom", theirs), "An error in this add-on raised from another add-on's call is still logged")
 		ME.Errors:Record("game", tooLong, theirs)
 		ME.Errors:Prune()
 		e.expect(ME.Errors:Count() == 0, "One already in the log from an earlier version is dropped at login")
@@ -1539,7 +1540,7 @@ add({ key = "routecombat", name = "Fight while on a herb route", group = "Gather
 		local kept = ME.root.lootRecent[ME.charKey or "?"]
 		e.expect(kept and #kept == 10 and kept[1].text:find("Herb 12", 1, true) ~= nil, "The last 10 items are kept (" .. (kept and #kept or 0) .. "), newest first")
 		local lines = 0
-		local lootbar = rawget(_G, "MageEverythingLoot")
+		local lootbar = rawget(_G, "ClassEverythingLoot")
 		for _, g in ipairs({ lootbar:GetChildren() }) do
 			for _, r in ipairs({ g:GetRegions() }) do
 				if r:GetObjectType() == "FontString" and r:IsShown() and (r:GetText() or ""):find("Herb %d+") then lines = lines + 1 end
@@ -1590,7 +1591,7 @@ add({ key = "routesdense", name = "Herb route in a crowded zone", group = "Gathe
 		if near then ME.Routes:Pick(near) end
 		e.expect(plan.pick == near and plan.route == plan.variants[near].route, "Picking a loop shows it")
 		ME.Routes:ToggleDetails()
-		local det = rawget(_G, "MageEverythingRouteDetails")
+		local det = rawget(_G, "ClassEverythingRouteDetails")
 		e.expect(det and det:IsShown() and det:GetHeight() > 200, "The details panel shows the full breakdown")
 		local v = plan.variants[plan.pick]
 		local b = ME.Routes:Breakdown(plan.z, v, plan.set)
@@ -1613,7 +1614,7 @@ add({ key = "alerts", name = "Long alert banners", group = "Progress",
 			"Down 42% in the last 15 minutes (1g 20s/h against 2g 05s/h). Someone else farming here? Your next best: Torn Fin Tidehunter in Hillsbrad Foothills, 2g 40s/h.", 1, 0.6, 0.3)
 		ME.Alerts:Show("record", "Interface\\Icons\\INV_Misc_Trophy_Argent", "New record: best hour", "3g 10s in the last hour (was 2g 80s)", 1, 0.82, 0.2)
 		e.wait(0.5)
-		local root = rawget(_G, "MageEverythingAlerts")
+		local root = rawget(_G, "ClassEverythingAlerts")
 		local tallest, widest = 0, 0
 		for _, f in ipairs({ root:GetChildren() }) do
 			if f:IsShown() then
@@ -1652,7 +1653,7 @@ add({ key = "party", name = "Party member gets cursed", group = "Group",
 		W.addAura(e.SC.priest, 8282, { harmful = true, mine = false, dispel = "Curse", name = "Curse of Blood", icon = 136139, duration = 60 })
 		e.wait(1.5)
 		e.expect(#e.SC.priest.auras > 0, "Curse on the priest")
-		e.expect(e.shown("MageEverythingDecurse"), "Decurse bar shown in the group")
+		e.expect(e.shown("ClassEverythingDecurse"), "Decurse bar shown in the group")
 	end })
 
 add({ key = "bagsfull", name = "Bags nearly full while looting", group = "Loot",
@@ -1669,8 +1670,8 @@ add({ key = "bagsfull", name = "Bags nearly full while looting", group = "Loot",
 		e.loot(e.SC.mob)
 		e.wait(2)
 		e.expect(W.freeSlots() == 0, "Bags full")
-		e.expect(e.shown("MageEverythingBagsFull"), "The bags-full helper offers to make room")
-		local it = SIMAPI.ns.Extras and rawget(_G, "MageEverythingBagsFull").item
+		e.expect(e.shown("ClassEverythingBagsFull"), "The bags-full helper offers to make room")
+		local it = SIMAPI.ns.Extras and rawget(_G, "ClassEverythingBagsFull").item
 		local bag, slot = it and it.bag, it and it.slot
 		-- One press of "Destroy it" (a click: a hardware event).
 		W.withHardware(SIMAPI.ns.Extras.Destroy)
@@ -1685,8 +1686,8 @@ add({ key = "fresh", name = "First login (no saved settings)", group = "Setup",
 	zone = TARREN,
 	script = function(e)
 		e.wait(3)
-		e.expect(e.shown("MageEverythingWelcome"), "Welcome window opens on first login")
-		local f = rawget(_G, "MageEverythingWelcome")
+		e.expect(e.shown("ClassEverythingWelcome"), "Welcome window opens on first login")
+		local f = rawget(_G, "ClassEverythingWelcome")
 		if f then f:Hide() end
 		e.wait(0.5)
 		e.expect(SIMAPI.ns.db and SIMAPI.ns.db.seenVersion == SIMAPI.ns.version, "Closing it records the version as seen")

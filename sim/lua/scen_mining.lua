@@ -1,4 +1,4 @@
--- Mage Everything simulator: ore, mining routes and gathering trainers.
+-- Class Everything simulator: ore, mining routes and gathering trainers.
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 
 -- Spots of one kind on a map ("herb" or "ore"), a fixed pseudo-random spread.
@@ -154,7 +154,7 @@ add({ key = "mineroute", name = "Mining routes, and herbs and ore together", gro
 		end
 		R:Toggle()
 		local p = plan()
-		local win = rawget(_G, "MageEverythingRoutes")
+		local win = rawget(_G, "ClassEverythingRoutes")
 		e.expect(win.kind:IsShown() and (win.kind.text:GetText() or "") == "Herbs", "Both learned: the window offers what to gather, on Herbs")
 		local oreRows = 0
 		for _, row in ipairs(p.z.herbs) do if row.kind == "ore" then oreRows = oreRows + 1 end end
@@ -268,7 +268,7 @@ add({ key = "trainers", name = "Herbalism and Mining trainers", group = "Gatheri
 		e.expect(no.at and no.at.top >= 2 and no.at.t[3]:find("Junior") == nil, "The nearest trainer for it teaches Journeyman (not a Junior trainer): " .. tostring(no.at and no.at.t[2]))
 		-- The window.
 		T:Toggle()
-		local win = rawget(_G, "MageEverythingTrainers")
+		local win = rawget(_G, "ClassEverythingTrainers")
 		e.expect(win and win:IsShown(), "The trainer list opens")
 		local txt = win.next:GetText() or ""
 		e.expect(txt:find("Herbalism 140/150") and txt:find("Mining 70/75"), "It says what you can train next in each")
@@ -432,7 +432,7 @@ add({ key = "smelt", name = "Smelt or sell: bars against ore, and smelting skill
 		pf:Show()
 		W.fire("TRADE_SKILL_SHOW")
 		e.wait(0.2)
-		local win = rawget(_G, "MageEverythingSmelt")
+		local win = rawget(_G, "ClassEverythingSmelt")
 		e.expect(S:Shown() and win:GetLeft() >= pf:GetRight(), "The panel opens beside the Mining window")
 		e.expect(S.Color(copper, 55) == "grey", "The window's own colour wins (grey there)")
 		local list = S:List(false)
@@ -463,7 +463,7 @@ add({ key = "smelt", name = "Smelt or sell: bars against ore, and smelting skill
 		ME.db.herbs.smeltPanel = true
 		W.fire("TRADE_SKILL_CLOSE")
 		-- /mage smelt
-		SlashCmdList.MAGEEVERYTHING("smelt")
+		SlashCmdList.CLASSEVERYTHING("smelt")
 		e.expect(S:Shown(), "/mage smelt opens it")
 		e.wait(0.5)
 		pf:Hide()
@@ -478,10 +478,10 @@ add({ key = "topprices", name = "Top 10 herb prices below the gold bar", group =
 	player = { level = 51, herbalism = 270 },
 	script = function(e)
 		local ME, T = SIMAPI.ns, SIMAPI.ns.TopPrices
-		local bar = rawget(_G, "MageEverythingLoot")
-		local tab = rawget(_G, "MageEverythingTopPricesTab")
+		local bar = rawget(_G, "ClassEverythingLoot")
+		local tab = rawget(_G, "ClassEverythingTopPricesTab")
 		e.wait(4)
-		local panel = rawget(_G, "MageEverythingTopPrices")
+		local panel = rawget(_G, "ClassEverythingTopPrices")
 		e.expect(panel and panel:IsVisible() and tab:IsVisible(), "There from the start, below the gold bar")
 		local entry = ME.Market.Entry
 		ME.Market.Entry = function(id) local x = entry(id) x.auction = nil return x end
@@ -522,13 +522,13 @@ add({ key = "topprices", name = "Top 10 herb prices below the gold bar", group =
 		ME:Fire("HERB_PRICES_UPDATED")
 		e.wait(1)
 		e.expect(not panel:IsShown(), "New prices do not open it again")
-		SlashCmdList.MAGEEVERYTHING("top")
+		SlashCmdList.CLASSEVERYTHING("top")
 		e.expect(panel:IsShown(), "/mage top opens it")
 		ME.db.loot.feedSide = 1
 		e.wait(1)
-		local tracker, hit = rawget(_G, "MageEverythingHerbMini"), 0
+		local tracker, hit = rawget(_G, "ClassEverythingHerbMini"), 0
 		for _, fs in ipairs(feed.lines) do
-			for _, o in ipairs({ tracker, panel, bar, rawget(_G, "MageEverythingXPFeed") }) do
+			for _, o in ipairs({ tracker, panel, bar, rawget(_G, "ClassEverythingXPFeed") }) do
 				if fs:IsShown() and o:IsVisible() and fs:GetLeft() < o:GetRight() and fs:GetRight() > o:GetLeft() and fs:GetBottom() < o:GetTop() and fs:GetTop() > o:GetBottom() then hit = hit + 1 end
 			end
 		end
@@ -536,7 +536,7 @@ add({ key = "topprices", name = "Top 10 herb prices below the gold bar", group =
 		-- Ore, and only what you can gather.
 		panel.head:GetScript("OnClick")(panel.head, "RightButton")
 		e.expect(panel.rows[1].e.id == T.List("ore")[1].id and panel.rows[1].e.id ~= ids[3] and panel.head.title:GetText():find("Ore"), "Right-click on the heading: ore")
-		SlashCmdList.MAGEEVERYTHING("top herbs")
+		SlashCmdList.CLASSEVERYTHING("top herbs")
 		ME.db.loot.topMine = true
 		T:Refresh()
 		local hard = 0
@@ -604,9 +604,9 @@ add({ key = "marketprices", name = "Herb prices and ore prices: two price tables
 		e.expect(fade.have == 14 and fade.stack == 1650 * 20 and math.abs(fade.perDay - 55) < 0.01, "Bags, a stack and sold a day")
 		e.expect(M.Coins(123456) == "12|cffffd100g|r 34|cffc7c7cfs|r" and M.Coins(45) == "45|cffeda55fc|r", "Coins read short, with coloured letters")
 		-- Both panels.
-		SlashCmdList.MAGEEVERYTHING("prices")
+		SlashCmdList.CLASSEVERYTHING("prices")
 		e.wait(0.4)
-		local hf, of = rawget(_G, "MageEverythingMarketHerb"), rawget(_G, "MageEverythingMarketOre")
+		local hf, of = rawget(_G, "ClassEverythingMarketHerb"), rawget(_G, "ClassEverythingMarketOre")
 		e.expect(M:Shown("herb") and M:Shown("ore") and hf:GetRight() <= of:GetLeft() + 1, "/mage prices opens both, herbs left of ore")
 		local sub = hf.meWindow.subtitle:GetText() or ""
 		e.expect(sub:find("Prices as of") and sub:find("your auction scan 12 min ago") and sub:find("TSM as of your last login"), "The subtitle says what the prices are as of: " .. sub)
@@ -738,13 +738,13 @@ add({ key = "tsmage", name = "TSM prices: reminder when newer data is probably w
 		hours(4)
 		e.expect(A:Due(), "Older than the learned gap: due again")
 		-- The price tables say so on their top line.
-		SlashCmdList.MAGEEVERYTHING("prices herbs")
+		SlashCmdList.CLASSEVERYTHING("prices herbs")
 		e.wait(0.5)
-		local sub = rawget(_G, "MageEverythingMarketHerb").meWindow.subtitle:GetText() or ""
+		local sub = rawget(_G, "ClassEverythingMarketHerb").meWindow.subtitle:GetText() or ""
 		e.expect(sub:find("TSM loaded 4 h ago, newer probably on your PC: /reload", 1, true), "The herb price table top line says newer TSM data is probably waiting: " .. sub)
 		A:Tick()
 		e.expect(e.chatHas("usually comes about every 3 h for you"), "The reminder says how often new data usually comes")
-		SlashCmdList.MAGEEVERYTHING("tsm")
+		SlashCmdList.CLASSEVERYTHING("tsm")
 		e.expect(e.chatHas("TSM prices in game first showed up 4 h ago") and e.chatHas("/reload to load it"), "/mage tsm tells how old the data is")
 		-- Turned off: quiet.
 		ME.db.tsmAge.remind = false
@@ -759,7 +759,7 @@ add({ key = "tsmage", name = "TSM prices: reminder when newer data is probably w
 		W.providerDefs.TSM(false)
 		ME.Value.ForgetPrices()
 		e.expect(A.Signature() == nil and A:Age() == nil, "Without TSM there is nothing to date")
-		SlashCmdList.MAGEEVERYTHING("tsm")
+		SlashCmdList.CLASSEVERYTHING("tsm")
 		e.expect(e.chatHas("TSM is not loaded"), "/mage tsm says TSM is not loaded")
 		W.providerDefs.TSM(true)
 		W.tsmOverride = nil

@@ -1,4 +1,4 @@
-// Mage Everything simulator page: controls, scenario list, checks, console,
+// Class Everything simulator page: controls, scenario list, checks, console,
 // chat overlay and the session log (kept in the artifact's database so
 // Claude can read what was tried).
 {

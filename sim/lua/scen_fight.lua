@@ -1,4 +1,4 @@
--- Mage Everything simulator: fight scenarios (HUD reactions, sheep tracking,
+-- Class Everything simulator: fight scenarios (HUD reactions, sheep tracking,
 -- interrupts, wards, mana). Each one proves a fix or a feature of the
 -- combat helpers in State.lua / Rotation.lua / Range.lua / SheepButton.lua.
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
@@ -148,7 +148,7 @@ add({ key = "fshield", name = "Ice Barrier left: number and fill", group = "Figh
 	end,
 	script = function(e)
 		local ME = ME()
-		local f = rawget(_G, "MageEverythingShield")
+		local f = rawget(_G, "ClassEverythingShield")
 		local function txt(fs) return tostring(UI.reveal(fs:GetText()) or "") end
 		e.expect(f and not f:IsShown(), "No shield, no icon")
 		-- The game may announce the cast before the buff is on you.
@@ -181,7 +181,7 @@ add({ key = "fshield", name = "Ice Barrier left: number and fill", group = "Figh
 			local function hit(a, b2) return math.min(a.r, b2.r) - math.max(a.l, b2.l) > 1 and math.min(a.t, b2.t) - math.max(a.b, b2.b) > 1 end
 			local me = box(f)
 			e.expect(me ~= nil, "The shield icon has a place on screen")
-			for _, name in ipairs({ "MageEverythingHUD", "MageEverythingSheep", "MageEverythingCounterspell", "MageEverythingCooldowns", "MageEverythingProcs" }) do
+			for _, name in ipairs({ "ClassEverythingHUD", "MageEverythingSheep", "MageEverythingCounterspell", "ClassEverythingCooldowns", "ClassEverythingProcs" }) do
 				local o = box(rawget(_G, name))
 				if me and o then e.expect(not hit(me, o), "The shield icon does not cover " .. name) end
 			end
@@ -211,7 +211,7 @@ local function manaShield(key, name, desc, setup, script)
 		script = function(e)
 			local ns = ME()
 			ns.root.manaShield = nil
-			local f, body = rawget(_G, "MageEverythingShield"), ns.Shield.Body()
+			local f, body = rawget(_G, "ClassEverythingShield"), ns.Shield.Body()
 			local function txt(fs) return tostring(UI.reveal(fs:GetText()) or "") end
 			local function hit(n) W.damagePlayer(n, e.SC.a) e.wait(0.4) end
 			script(e, ns, f, body, txt, hit)
@@ -1141,7 +1141,7 @@ add({ key = "fcount", name = "Arcane Power, the x4 banner, room for herbs", grou
 		ns.Shield:ApplySettings()
 		e.castWait("Mana Shield")
 		e.wait(0.5)
-		e.expect(not rawget(_G, "MageEverythingShield"):IsShown(), "Shield icon off: casting a shield does not bring it back")
+		e.expect(not rawget(_G, "ClassEverythingShield"):IsShown(), "Shield icon off: casting a shield does not bring it back")
 	end })
 
 add({ key = "fopts", name = "Options: suggestions without a target, sheep banners off", group = "Fight",

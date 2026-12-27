@@ -1,4 +1,4 @@
--- Mage Everything simulator: Bar swap (the action bars laid out for a build).
+-- Class Everything simulator: Bar swap (the action bars laid out for a build).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 
 local function ME() return SIMAPI.ns end
@@ -153,8 +153,8 @@ add({ key = "barswap", name = "Bar swap: a respec from Frost to Arcane", group =
 		-- Back to Frost: the old bars are offered and come back.
 		respec(10, 0, 41)
 		e.wait(6)
-		e.expect(BS:IsShown() and G("MageEverythingBarSwap").mode == "saved", "Back to Frost: your saved bars are offered")
-		BS:Apply(G("MageEverythingBarSwap").plan)
+		e.expect(BS:IsShown() and G("ClassEverythingBarSwap").mode == "saved", "Back to Frost: your saved bars are offered")
+		BS:Apply(G("ClassEverythingBarSwap").plan)
 		local back = true
 		for i = 1, 12 do local a = W.actions[i] if not a or a.kind .. a.id ~= frostBars[i] then back = false end end
 		e.expect(back and at(61) == "Cold Snap" and at(62) == "Evocation", "The Frost bars are back as they were: " .. row(1))
@@ -179,11 +179,11 @@ add({ key = "uibarswap", name = "Bar swap window", group = "Windows",
 		local BS = ME().BarSwap
 		e.wait(6)
 		e.expect(not BS:IsShown() and e.chatHas("not set up for Arcane yet"), "The first time: one line in chat, no window")
-		SlashCmdList.MAGEEVERYTHING("bars")
+		SlashCmdList.CLASSEVERYTHING("bars")
 		e.wait(1)
 		e.expect(BS:IsShown(), "/mage bars opens it")
-		e.expect(e.frame("MageEverythingBarSwap"):GetHeight() > 200, "The window fits its rows")
-		SlashCmdList.MAGEEVERYTHING("bars list")
+		e.expect(e.frame("ClassEverythingBarSwap"):GetHeight() > 200, "The window fits its rows")
+		SlashCmdList.CLASSEVERYTHING("bars list")
 		e.expect(e.chatHas("Ice Barrier %(not known%)"), "/mage bars list says what it reads")
 		-- A macro named by its spell counts as that spell's button.
 		local real = GetActionInfo
@@ -237,9 +237,9 @@ add({ key = "barkeep", name = "Bar swap: macros, second buttons, saved bars, Und
 		local function slotsOf(name) local n = 0 for _, a in pairs(W.actions) do if a.kind == "spell" and W.spells[a.id].name == name then n = n + 1 end end return n end
 		e.wait(6)
 		e.expect(BS.Record().layouts.ARCANE ~= nil, "Your own bars hold all the build needs: remembered")
-		SlashCmdList.MAGEEVERYTHING("bars")
+		SlashCmdList.CLASSEVERYTHING("bars")
 		e.wait(0.5)
-		local win = G("MageEverythingBarSwap")
+		local win = G("ClassEverythingBarSwap")
 		e.expect(win.mode == "best" and place(win.plan)[1] == "ArcaneBlast", "/mage bars opens on the best layout: Arcane Blast on 1")
 		for _, mode in ipairs({ "best", "swap", "saved" }) do
 			local t, poly, counter = place(BS:Plan(mode)), 0, 0

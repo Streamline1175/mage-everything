@@ -1,4 +1,4 @@
--- Mage Everything simulator: the session clock, laps, records, net worth,
+-- Class Everything simulator: the session clock, laps, records, net worth,
 -- rested XP and what counts as a mob (December 2026 review).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
 local TARREN = { "Hillsbrad Foothills", "Tarren Mill" }
@@ -287,12 +287,12 @@ add({ key = "lootforget", name = "Forget mob data: asks first, can be undone", g
 		F.Data().mobs["Old Crocolisk"] = { k = 9, l = 7, e = 0, c = 900, v = 100, x = 90, xk = 9, t = 80, tk = 9, items = {}, zone = "Durotar", seen = time() }
 		ME().LootWindow:Toggle()
 		e.wait(0.5)
-		local win = e.frame("MageEverythingLootWindow")
+		local win = e.frame("ClassEverythingLootWindow")
 		UI.Click(win.resetBtn, "LeftButton", false)
 		e.wait(0.3)
 		e.expect(F.Data().mobs["Old Crocolisk"] ~= nil, "Nothing is gone on the first click")
-		e.expect(e.shown("MageEverythingConfirm"), "It asks")
-		local box = e.frame("MageEverythingConfirm")
+		e.expect(e.shown("ClassEverythingConfirm"), "It asks")
+		local box = e.frame("ClassEverythingConfirm")
 		UI.Click(box.yes, "LeftButton", false)
 		e.wait(0.3)
 		e.expect(next(F.Data().mobs) == nil, "Yes: forgotten")
@@ -367,7 +367,7 @@ add({ key = "xpdemo", name = "Demo mode leaves no trace in your data", group = "
 		local lv = ME().root.levels[ME().charKey][P.level]
 		local xp, kills = lv and lv.xp or 0, lv and lv.kills or 0
 		local function shows(text)
-			for _, r in ipairs({ e.frame("MageEverythingXPFeed"):GetChildren() }) do
+			for _, r in ipairs({ e.frame("ClassEverythingXPFeed"):GetChildren() }) do
 				if r.label and tostring(r.label:GetText()):find(text, 1, true) then return true end
 			end
 			return false

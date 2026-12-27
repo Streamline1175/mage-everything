@@ -46,12 +46,14 @@ end, function(font, size, text, width)
 	return math.max(1, lines)
 end)
 local files = {}
-for line in io.lines("MageEverything/MageEverything.toc") do
-	local f = line:match("^([%w_]+%.lua)%s*$")
-	if f then
-		local h = assert(io.open("MageEverything/" .. f))
-		files[#files + 1] = { f, h:read("*a") }
-		h:close()
+for _, dir in ipairs({ "ClassEverything", "ClassEverything_Mage", "ClassEverything_Gathering", "ClassEverything_Windows" }) do
+	for line in io.lines(dir .. "/" .. dir .. ".toc") do
+		local f = line:match("^([%w_]+%.lua)%s*$")
+		if f then
+			local h = assert(io.open(dir .. "/" .. f))
+			files[#files + 1] = { dir .. "/" .. f, h:read("*a") }
+			h:close()
+		end
 	end
 end
 local sc = SIMSCENARIOS.byKey[key]

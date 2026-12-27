@@ -1,4 +1,4 @@
--- Mage Everything simulator: what the December 2026 review of the whole
+-- Class Everything simulator: what the December 2026 review of the whole
 -- add-on found (gear advice, nameplates, dungeon limits, settings, the
 -- loot feed, herb spots).
 local SC = SIMSCENARIOS; local W, UI = SIMWORLD, SIMUI; local P = W.player; local add = SC.add
@@ -180,7 +180,7 @@ add({ key = "setfix", name = "Settings: clicks, imports, the Interact Key and cl
 		e.expect(docked ~= nil and db.pos[key] == nil, ("A click on the '%s' handle leaves it docked"):format(key))
 		ns:SetLocked(true, true)
 		-- Settings from someone else: the HUD goes where they had it.
-		local hud = G("MageEverythingHUD")
+		local hud = G("ClassEverythingHUD")
 		local text = ns.Profiles:Export()
 		local function at() e.wait(0.1) return (hud:GetCenter()) end -- (the simulator lays frames out once a frame)
 		local x0 = at()
@@ -199,11 +199,11 @@ add({ key = "setfix", name = "Settings: clicks, imports, the Interact Key and cl
 			for _, r in ipairs({ f:GetRegions() }) do if r.spin then ring = r end end
 			for _, c in ipairs({ f:GetChildren() }) do findRing(c) end
 		end
-		findRing(G("MageEverythingHUD"))
+		findRing(G("ClassEverythingHUD"))
 		e.expect(ring == nil, "Rune ring off at login: none made")
 		db.hud.showRing = true
 		ns.HUD:ApplySettings()
-		findRing(G("MageEverythingHUD"))
+		findRing(G("ClassEverythingHUD"))
 		e.expect(ring ~= nil, "Switched on: there without a /reload")
 		-- The interact settings you had, after the profile was reset.
 		W.zone.resting = false
@@ -227,8 +227,8 @@ add({ key = "setfix", name = "Settings: clicks, imports, the Interact Key and cl
 		-- Clearing asks first.
 		local map = 1424
 		root.nodes = { [map] = { { x = 0.5, y = 0.5, n = 1, ids = { [3818] = 1 } }, { x = 0.6, y = 0.5, n = 1, ids = { [3818] = 1 } } } }
-		SlashCmdList.MAGEEVERYTHING("nodes clear")
-		local box = G("MageEverythingConfirm")
+		SlashCmdList.CLASSEVERYTHING("nodes clear")
+		local box = G("ClassEverythingConfirm")
 		e.expect(ns.HerbMap:Count() == 2 and box and box:IsShown() and box.text:GetText():find("2 herb spots", 1, true), "/mage nodes clear asks first")
 		box.yes:Click()
 		e.expect(ns.HerbMap:Count() == 0, "Yes forgets them")
@@ -238,20 +238,20 @@ add({ key = "setfix", name = "Settings: clicks, imports, the Interact Key and cl
 		ns.XPFeed:Clear()
 		local log = root.xplog[ns.charKey]
 		log[1] = { amount = 100, kind = "kill", label = "A", rested = 0, t = time(), lvl = 40, cur = 1, max = 2 }
-		SlashCmdList.MAGEEVERYTHING("xplog clear")
+		SlashCmdList.CLASSEVERYTHING("xplog clear")
 		e.expect(#log == 1 and box:IsShown(), "/mage xplog clear asks first too")
 		box.yes:Click()
 		e.expect(#log == 0, "Yes empties it")
-		SlashCmdList.MAGEEVERYTHING("undo")
+		SlashCmdList.CLASSEVERYTHING("undo")
 		e.expect(#log == 1 and log[1].amount == 100, "/mage undo brings it back")
 		-- The help names the commands that do things.
 		local n0 = #UI.chat
-		SlashCmdList.MAGEEVERYTHING("help")
+		SlashCmdList.CLASSEVERYTHING("help")
 		local help = {}
 		for i = n0 + 1, #UI.chat do help[#help + 1] = UI.chat[i].text end
 		help = table.concat(help, "\n")
 		local missing = {}
-		for _, c in ipairs({ "/mage scan", "/mage prices", "/mage tsm", "/mage picklog", "/mage hours", "/mage layer", "/mage smelt", "/mage mailherbs", "/mage addons" }) do
+		for _, c in ipairs({ "/ce scan", "/ce prices", "/ce tsm", "/ce picklog", "/ce hours", "/ce layer", "/ce smelt", "/ce mailherbs", "/ce addons" }) do
 			if not help:find(c, 1, true) then missing[#missing + 1] = c end
 		end
 		e.expect(#missing == 0, "Every command is in the help" .. (#missing > 0 and " (missing: " .. table.concat(missing, ", ") .. ")" or ""))
@@ -264,7 +264,7 @@ add({ key = "lootfeed", name = "Loot feed: clear of the herb tracker, and off me
 	player = { level = 40, herbalism = 150 },
 	script = function(e)
 		local ns = ME()
-		local bar, tracker = G("MageEverythingLoot"), G("MageEverythingHerbMini")
+		local bar, tracker = G("ClassEverythingLoot"), G("ClassEverythingHerbMini")
 		for i = 1, 6 do ns.Loot:Feed(136246, ("|cffffffff[Herb %d]|r"):format(i), 1000 * i) end
 		e.wait(1)
 		local feed
