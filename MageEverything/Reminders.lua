@@ -173,7 +173,8 @@ end
 
 -- Returns a list of reminders. Each has: key (spell key for the icon),
 -- label, and one of: nothing (click casts the spell), item = id (click uses
--- the item), info = true (not clickable). `tip` adds tooltip lines.
+-- the item), info = true (not clickable; with click = a button of the game's,
+-- a click presses that one). `tip` adds tooltip lines, `title` heads them.
 local function evaluate()
 	local db = ME.db.reminders
 	local list = {}
@@ -272,6 +273,11 @@ local function evaluate()
 		end
 	end
 	t0 = lap("reminders: trainer", t0)
+	-- A talent point waiting, and XP buffs you own but are not using.
+	if ME.TalentGuide then ME.TalentGuide:Reminder(list) end
+	t0 = lap("reminders: talents", t0)
+	if ME.XPBuffs then ME.XPBuffs:Reminders(list) end
+	t0 = lap("reminders: XP buffs", t0)
 	-- Drink / eat buttons go last so the row does not shift. This client
 	-- hides health and mana from addons even out of combat, so the buttons
 	-- are always in the row and the game fades them in only when you are low.
@@ -451,7 +457,7 @@ function Rem:Update()
 		local b = acquire(i)
 		b.info = item.info
 		b.tipLines, b.tipFn = item.tip, item.tipFn
-		b.title = item.item and item.label or (item.info and item.label or ME.SpellLabel(item.key))
+		b.title = item.title or item.item and item.label or (item.info and item.label or ME.SpellLabel(item.key))
 		b.tex:SetTexture(item.icon or (item.item and ME.SpellIcon("item:" .. item.item)) or ME.SpellIcon(item.key))
 		b.label:SetText(item.label)
 		local slot = math.max(SIZE, math.ceil(ME.Plain(b.label:GetStringWidth()) or 0) + 4)
@@ -463,7 +469,11 @@ function Rem:Update()
 		b:SetAttribute("spell", nil)
 		b:SetAttribute("item", nil)
 		b:SetAttribute("unit", nil)
-		if item.info then
+		b:SetAttribute("clickbutton", nil)
+		if item.click then
+			b:SetAttribute("type", "click")
+			b:SetAttribute("clickbutton", item.click)
+		elseif item.info then
 			b:SetAttribute("type", nil)
 		elseif item.item then
 			b:SetAttribute("type", "item")
@@ -510,6 +520,7 @@ function Rem:OnLogin()
 			Rem:Update()
 		end)
 	end
+	Rem.Queue = queue
 
 	-- Hide before combat lockdown begins (this event fires just before it).
 	ME:On("PLAYER_REGEN_DISABLED", function()

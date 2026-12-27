@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["1.48.0"] = {
+		"New: a talent guide. When a talent point is waiting, an icon in the reminder row shows which talent is next for the build you play; a click opens your talents, where that talent has a gold frame. At a level-up it is said in chat too. /mage talents shows the whole build as a tree: what is done, what comes next, and at which level. It knows eight builds from Method's mage guides (Arcane / Pyroblast among them) and picks the one your points fit; choose another in the options. It never spends a point.",
+		"New: reminders for XP buffs you own but are not using. The Cozy Sleeping Bag (up to 3% more XP for two hours, and a nudge in its last five minutes, when one minute in the bag refreshes all of it), cooked food (5% more XP from kills), and a Camp Tent (rested XP up to 5% of a level, once an hour). A click uses it. They show only while you gain XP from kills or quests, on foot and outside towns, so herb runs stay quiet, and never at 60. Each has its own switch in the options, under Reminders.",
+	},
 	["1.47.0"] = {
 		"New: the ten best herb prices, always in view below the gold bar, each with how it stands against its usual price. The small tab on the bar's lower edge opens and closes the list, as does /mage top. Right-click its heading for ore; click it for the full price table. It moves and scales with the gold bar.",
 		"Only what you can gather? 'Loot: top 10 only with what I can gather' in the options.",
@@ -1058,7 +1062,7 @@ local function buildPages()
 		"  /mage picklog           the pick log (/mage export picks, spots or legs: as CSV)",
 		"  /mage tsm               how old the TSM prices are (/mage prices: tables, /mage top: top 10)",
 		"  /mage mailherbs         mail your herbs to an alt: who gets them (or: /mage mailherbs Name, /mage mailherbs send, /mage mailherbs bags)",
-		"  /mage bars              Bar swap: lay out your action bars for your build (/mage bars keys: and set Shift, Ctrl, Alt + 1-12)",
+		"  /mage bars              Bar swap: action bars for your build (/mage bars keys: and the keys; /mage talents: talent guide)",
 		"  /mage session           everything since you logged in, ready to copy",
 		"  /mage plates            quick nameplate editor with sample plates",
 		"  /mage spec fire         force a rotation (auto, arcane, fire, frost)",

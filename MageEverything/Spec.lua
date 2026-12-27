@@ -24,6 +24,13 @@ local function activeConfigID()
 	end
 end
 
+-- The talent configuration in use and its tree (nil while not loaded).
+function ME.TalentConfig()
+	local configID = activeConfigID()
+	local config = configID and C_Traits and C_Traits.GetConfigInfo and ME.Try(C_Traits.GetConfigInfo, configID)
+	return configID, config and config.treeIDs and config.treeIDs[1]
+end
+
 local function schoolFor(info, index)
 	local n = (info.displayName or ""):lower()
 	if n:find("arcane") then return "ARCANE" end
@@ -115,6 +122,7 @@ function Spec:Update()
 		ME.spec = best
 		ME:Fire("SPEC_CHANGED", best)
 	end
+	ME:Fire("TALENTS_UPDATED")
 end
 
 function Spec:OnLogin()

@@ -109,7 +109,7 @@ local WINDOWS = {
 	MageEverythingLootWindow = true, MageEverythingLootMenu = true, MageEverythingHerbPrices = true, MageEverythingLowRank = true, MageEverythingBarSwap = true,
 	MageEverythingPlateEditor = true, MageEverythingPlateTest = true, MageEverythingWelcome = true, MageEverythingDemoPanel = true,
 	MageEverythingMenu = true, MageEverythingPortals = true, MageEverythingChanges = true, MageEverythingRouteStats = true, MageEverythingTrainers = true,
-	MageEverythingAuction = true, MageEverythingStats = true,
+	MageEverythingAuction = true, MageEverythingStats = true, MageEverythingTalents = true,
 }
 -- Never touched: the options and copy windows, this box, and the hidden
 -- key-binding helpers of the sheep button (they draw nothing).

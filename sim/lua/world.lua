@@ -164,7 +164,7 @@ function W.knows(id)
 	if not s then return false end
 	if P.known and P.known[id] ~= nil then return P.known[id] end
 	if s.kind == "racial" then return RACIALS[id] == P.race end
-	if s.kind == "proc" or s.kind == "enemy" or s.kind == "melee" then return false end
+	if s.kind == "talent" or s.kind == "buff" or s.kind == "proc" or s.kind == "enemy" or s.kind == "melee" then return false end
 	for _, t in ipairs(TALENT_SPELLS) do
 		if t[1] == id then return (P.talents[t[3]] or 0) >= t[2] end
 		-- Higher ranks of a talent spell need the talent as well.
@@ -1223,6 +1223,10 @@ function W.secureClick(f, button)
 		local it = attr("item")
 		log("click", "secure button uses item " .. tostring(it))
 		W.useItem(it)
+	elseif kind == "click" then
+		log("click", "secure button clicks a button of the game")
+		local b = attr("clickbutton")
+		if b and b.Click then b:Click() end
 	elseif kind == "target" then
 		local u = W.unit(attr("unit"))
 		if u then W.target(u) end
@@ -1328,8 +1332,9 @@ function W.pressOverride(key)
 end
 -- Mana gems: what each gives, and the cooldown they share.
 local GEM = { [5514] = { 375, 425 }, [5513] = { 550, 650 }, [8007] = { 775, 925 }, [8008] = { 1000, 1200 } }
+W.itemCDs = {} -- other items: item -> { start, dur }
 function W.itemCooldown(id)
-	local c = GEM[id or 0] and W.gemCD
+	local c = GEM[id or 0] and W.gemCD or W.itemCDs[id or 0]
 	if not c or c.start + c.dur <= W.now then return 0, 0 end
 	return c.start, c.dur
 end
@@ -1358,6 +1363,9 @@ function W.useItem(it)
 		W.removeItem(id, 1)
 		P.mana = math.min(P.manaMax, P.mana + 300 + P.level * 10)
 		W.fire("UNIT_POWER_UPDATE", "player", "MANA")
+	elseif id == 211527 then -- Cozy Sleeping Bag: an hour's cooldown, the buff grows by the minute
+		W.itemCDs[id] = { start = W.now, dur = 3600 }
+		W.fire("BAG_UPDATE_COOLDOWN")
 	elseif x.name:find("Hearthstone") then
 		W.chatEvent("CHAT_MSG_SYSTEM", "You return home.")
 		W.setZone("Undercity", "Trade Quarter")

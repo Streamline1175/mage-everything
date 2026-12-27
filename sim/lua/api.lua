@@ -446,12 +446,19 @@ A["C_Traits.GetGroupCurrencyInfo"] = function()
 	local p = P.talents
 	return { { traitNodeGroupID = 1, currencyInfos = { { spent = p[1] } } }, { traitNodeGroupID = 2, currencyInfos = { { spent = p[2] } } }, { traitNodeGroupID = 3, currencyInfos = { { spent = p[3] } } } }
 end
--- One node per talent a scenario names (player.talentRanks): node, entry
--- and definition all carry the talent's spell ID.
-A["C_Traits.GetTreeNodes"] = function() local t = {} for id in pairs(P.talentRanks or {}) do t[#t + 1] = id end table.sort(t) return t end
-A["C_Traits.GetNodeInfo"] = function(_, node) local n = (P.talentRanks or {})[node] return n and { ID = node, activeRank = n, currentRank = n, activeEntry = { entryID = node, rank = n }, entryIDs = { node } } end
-A["C_Traits.GetEntryInfo"] = function(_, entry) return (P.talentRanks or {})[entry] and { definitionID = entry } end
-A["C_Traits.GetDefinitionInfo"] = function(def) return (P.talentRanks or {})[def] and { spellID = def } end
+-- The mage tree of the client (node -> talent's spell ID), there once a
+-- scenario names its talents (player.talentRanks: spell ID -> ranks). Entry
+-- and definition carry the node's number.
+local TREE = { [105762] = 11426, [105763] = 11180, [105764] = 400647, [105765] = 11190, [105766] = 12472, [105767] = 1312002, [105768] = 11170, [105769] = 11958, [105770] = 16757, [105771] = 11185, [105772] = 11160, [105774] = 11071, [105775] = 11165, [105776] = 11175, [105777] = 11207, [105778] = 29438, [105779] = 11070, [105780] = 11189, [105781] = 11129, [105782] = 11124, [105783] = 11113, [105784] = 11115, [105785] = 29074, [105786] = 400624, [105787] = 11094, [105788] = 11095, [105789] = 11083, [105790] = 11366, [105791] = 11108, [105792] = 11103, [105793] = 11100, [105794] = 11119, [105795] = 11069, [105796] = 18459, [105797] = 11078, [105798] = 12042, [105799] = 15058, [105800] = 11232, [105801] = 12043, [105802] = 28574, [105803] = 18462, [105804] = 11255, [105805] = 11252, [105806] = 400574, [105807] = 11242, [105808] = 11247, [105809] = 400588, [105810] = 11213, [105811] = 29441, [105812] = 11210, [105813] = 11237, [105815] = 6057, [113627] = 1326079 }
+W.TALENT_TREE = TREE
+A["C_Traits.GetTreeNodes"] = function() local t = {} if P.talentRanks then for node in pairs(TREE) do t[#t + 1] = node end table.sort(t) end return t end
+A["C_Traits.GetNodeInfo"] = function(_, node)
+	if not (P.talentRanks and TREE[node]) then return nil end
+	local n = P.talentRanks[TREE[node]] or 0
+	return { ID = node, activeRank = n, currentRank = n, activeEntry = n > 0 and { entryID = node, rank = n } or nil, entryIDs = { node } }
+end
+A["C_Traits.GetEntryInfo"] = function(_, entry) return TREE[entry] and { definitionID = entry } end
+A["C_Traits.GetDefinitionInfo"] = function(def) return TREE[def] and { spellID = TREE[def] } end
 A["C_Traits.GetTreeCurrencyInfo"] = function() local p = P.talents return { { quantity = math.max(0, P.level - 9 - p[1] - p[2] - p[3]), spent = p[1] + p[2] + p[3], maxQuantity = 51 } } end
 A.GetUnspentTalentPoints = function() local p = P.talents return math.max(0, P.level - 9 - p[1] - p[2] - p[3]) end
 

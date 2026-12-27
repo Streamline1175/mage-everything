@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.MageEverything = ME
 
 ME.name = ADDON
-ME.version = "1.47.0"
+ME.version = "1.48.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -136,7 +136,9 @@ ME.defaults = {
 		hostileColor = { 0.72, 0.12, 0.1 }, neutralColor = { 0.9, 0.75, 0.15 } },
 	reminders = { enabled = true, intellect = true, armor = true, conjure = true, gem = true, drink = true, drinkAt = 0.45,
 		gemAll = true, waterLow = 10, foodLow = 10, groupStock = true, oldRank = true, evocate = true,
-		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true },
+		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true,
+		xpBag = true, xpFood = true, xpTent = true },
+	talentGuide = { remind = true, announce = true, mark = true, build = 1 }, -- build: 1 = by your talents
 	portals = { enabled = true },
 	tsmAge = { remind = true },
 	picklog = { log = true, hours = true, legs = true },

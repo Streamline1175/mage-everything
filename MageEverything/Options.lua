@@ -213,6 +213,17 @@ local function define()
 	check(db.reminders, "wand", "Remind: no wand equipped", nil)
 	check(db.reminders, "curse", "Button: Remove Lesser Curse", "Out of combat only; curses are hidden from addons during a fight.")
 	check(db.reminders, "trainer", "Remind: new spells at the trainer", "Also announces them when you level up.")
+	head("XP buffs you own")
+	check(db.reminders, "xpBag", "Remind: Cozy Sleeping Bag",
+		"When the bag in your bags is ready and its XP buff is missing, not full, or down to its last five minutes (one minute in the bag then brings back the full two hours). Like the two below: only while you gain XP from kills or quests, on foot, outside towns, and not at the level cap.")
+	check(db.reminders, "xpFood", "Remind: food with the XP bonus", "Most cooked food gives 5% more XP from kills for 15 minutes. Picks the best one for a mage from your bags.")
+	check(db.reminders, "xpTent", "Remind: camping tent", "A Camp Tent beside a campfire fills rested XP up to 5% of a level, once an hour. Shown when you carry one and have less rested XP than that.")
+	head("Talent guide")
+	button("Open the talent guide", "Your build as a tree: what is done, what comes next and at which level (/mage talents).", function() ME.TalentGuide:Open() end)
+	dropdown(db.talentGuide, "build", "Build to follow", ME.TalentGuide.CHOICES, "By my talents: the guide build your points fit best. The builds and their order are from Method's mage guides.")
+	check(db.talentGuide, "remind", "Remind: talent point to spend", "An icon with the talent that is next. A click opens your talents; you spend the point yourself.")
+	check(db.talentGuide, "announce", "Say the next talent at a level-up", nil)
+	check(db.talentGuide, "mark", "Mark the next talent in the talent window", "A gold frame round it while a point is waiting.")
 	head("Portal menu")
 	check(db.portals, "enabled", "Portal menu",
 		"The teleport and portal menu (/mage portals). It shows how many runes you carry and greys out what you cannot cast. Off: the menu stays closed.")
@@ -1638,6 +1649,11 @@ function Options:Diagnose(quiet)
 		end
 		if ME.HerbMap then p("  herb map:", ME.HerbMap:Describe()) end
 		if ME.Shield then p("  shield:", ME.Shield:Describe()) end
+		if ME.XPBuffs then p("  XP buffs:", ME.XPBuffs:Diag()) end
+		do
+			local s = ME.TalentGuide:Status()
+			p("  talent guide:", s and ("%s, %d spent, %d to spend, next %s"):format(s.build[1], s.spent, s.left, s.path[1] and ME.TalentGuide.Label(s.path[1]) or "nothing") or "talents not read")
+		end
 		if ME.Range and ME.Range.Describe then
 			p("  range:", ME.Range:Describe())
 			if UnitExists("target") then
@@ -1855,6 +1871,7 @@ local function help()
 	print("  /mage menu - quick menu of every part of the addon (also on the minimap button)")
 	print("  /mage way herb | way vendor - arrow to the nearest useful herb / a reagent vendor")
 	print("  /mage bars - Bar swap: lay out your action bars for your build (/mage bars keys: and set Shift, Ctrl and Alt + 1-12; /mage bars list says what it reads)")
+	print("  /mage talents - the talent guide: your build as a tree and where the next points go (/mage talents list: in chat)")
 	print("  /mage gems - your mana gems: what you carry, what is missing, and when the next one is ready")
 	print("  /mage ranks - action buttons on an old spell rank (/mage ranks reset forgets the ones you kept)")
 	print("  /mage plates - quick nameplate editor with sample plates")
@@ -2035,6 +2052,10 @@ local function slash(msg)
 		ME.BarSwap:Open(nil, true)
 	elseif msg == "bars list" then
 		ME.BarSwap:List()
+	elseif msg == "talents" or msg == "talent" then
+		ME.TalentGuide:Toggle()
+	elseif msg == "talents list" then
+		ME.TalentGuide:Print()
 	elseif msg == "gems" or msg == "gem" then
 		ME.Gems:Print()
 	elseif msg == "ranks" then
