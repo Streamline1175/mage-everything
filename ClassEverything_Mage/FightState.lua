@@ -344,34 +344,6 @@ function ME.ManaMissingAtLeast(amount)
 	local below = ME.ManaBelow((max - amount) / max)
 	return below
 end
--- Loss of control that Will of the Forsaken breaks (fear, charm, sleep).
--- Returns true when one of those is on you, "unknown" when you have lost
--- control but the game hides the kind, false when in control, nil when the
--- client cannot say.
-local FORSAKEN_BREAKS = { FEAR = true, FEAR_MECHANIC = true, CHARM = true, SLEEP = true, POSSESS = true }
-function ME.Controlled()
-	local L = rawget(_G, "C_LossOfControl")
-	if not (L and L.GetActiveLossOfControlDataCount and L.GetActiveLossOfControlData) then return nil end
-	local n = Plain(Try(L.GetActiveLossOfControlDataCount))
-	if type(n) ~= "number" then return nil end
-	local unknown = false
-	for i = 1, n do
-		local d = Try(L.GetActiveLossOfControlData, i)
-		if type(d) == "table" then
-			local kind = d.locType
-			if issecret(kind) then unknown = true
-			elseif FORSAKEN_BREAKS[kind or ""] then return true end
-		end
-	end
-	-- The game hides the kind. Fear and charm take your control away, a stun
-	-- or a root does not, and that much it does tell.
-	if unknown then
-		local full = Try(rawget(_G, "HasFullControl"))
-		if full ~= nil and not issecret(full) and not full then return true end
-	end
-	return unknown and "unknown" or false
-end
-
 -- The biggest mana gem in the bags that is off cooldown, as an "item:<id>"
 -- key, and how many more you carry.
 function ME.ReadyManaGem()

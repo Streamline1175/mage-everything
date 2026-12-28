@@ -11,6 +11,7 @@ local function apply()
 	if ME.HUD and ME.HUD.BuildCurves then ME.HUD:BuildCurves() end
 	if ME.Reminders then ME.Reminders:Update() end
 	if ME.Cooldowns then ME.Cooldowns:Layout() end
+	if ME.Heals then ME.Heals:ApplySettings() end
 end
 
 ---------------------------------------------------------------------------
@@ -50,40 +51,67 @@ local function define()
 
 	local db = ME.db
 
-	local FIRST = MAGE and "HUD" or "Layout"
+	local kit = ME.Fight and ME.Fight.kit
+	local FIGHTS = MAGE or kit ~= nil -- a class part with suggestions is there
+	local HEALER = kit ~= nil and kit.heals ~= nil
+	local FIRST = FIGHTS and "HUD" or "Layout"
 	tab(FIRST)
-	only(MAGE)
+	only(FIGHTS)
 	check(db.hud, "enabled", "Next-spell HUD", "Show the spell suggestion display.")
 	check(db.hud, "showQueue", "Show the next two spells", "Smaller icons to the right of the main suggestion.")
 	check(db.hud, "showReason", "Show the reason text", "A short explanation under the main icon.")
 	check(db.hud, "showKeybind", "Show keybinds on icons", "Print the key that casts the suggested spell.")
-	check(db.hud, "showBars", "Show health and mana bars", "Thin bars under the HUD.")
+	check(db.hud, "showBars", MAGE and "Show health and mana bars" or "Show health and power bars", "Thin bars under the HUD.")
 	check(db.hud, "showRing", "Animated rune ring", "Rotating ring behind the main icon.")
 	check(db.hud, "onlyWithTarget", "Only with an enemy targeted",
 		"Off: with nothing targeted the HUD still suggests buffs before a pull, and spells that need no target when enemies are right next to you.")
 	slider(db.hud, "scale", "HUD scale", nil, 0.6, 2, 0.05, "%.2f")
 	slider(db.hud, "alphaOOC", "HUD opacity out of combat", nil, 0, 1, 0.05, "%.2f")
+	only(kit ~= nil and kit.combo ~= nil)
+	check(db.hud, "combo", "Show combo points", "Five marks under the bars.")
+	only(kit ~= nil and kit.badge ~= nil)
+	check(db.hud, "badge", "Badge for spare rage or low mana",
+		"An icon left of the main one: what to spend extra rage on, or what brings mana back. The game shows it from the amount itself, which addons cannot read in a fight.")
+	only(MAGE)
 	check(db.hud, "gameProcs", "Procs drawn by the game (exact stacks in combat)",
 		"Fingers of Frost, Heating Up, Missile Barrage, Clearcasting, Arcane Blast stacks and Winter's Chill, drawn by the game's own aura display, so they are exact even while the game hides buffs from addons.")
+	only(FIGHTS)
 	head("Rotation")
+	only(MAGE or ME.class == "PRIEST" or ME.class == "WARLOCK")
 	check(db.hud, "useWand", "Suggest the wand when out of mana", "Falls back to Shoot when the filler is unaffordable.")
+	only(MAGE)
 	check(db.hud, "frostInstant", "Frost: use Fire Blast / Ice Lance between Frost Novas",
 		"They share a cooldown. On: spent as instant damage whenever Frost Nova is on cooldown. Off: saved strictly for frozen targets.")
 	check(db.hud, "fireballFiller", "Fire: Fireball filler instead of Frostfire Bolt",
 		"Frostfire Bolt is the default filler once learned. Deep Fire builds may prefer Fireball.")
+	only(FIGHTS)
 	check(db.hud, "useBlizzardAssist", "Prefer Blizzard's assistant when offered",
 		"Uses the game's own rotation assistant if this client provides one. WoW Forever currently does not.")
 	slider(db.hud, "aoeThreshold", "Enemies for AoE", "Switch to area spells at this many enemies in combat.", 2, 6, 1, "%d")
 	head("Cooldown row")
-	check(db.cooldowns, "enabled", "Cooldown row", "Icons for your main cooldowns, and your mana gems: how many you carry and their shared cooldown.")
+	check(db.cooldowns, "enabled", "Cooldown row", MAGE and "Icons for your main cooldowns, and your mana gems: how many you carry and their shared cooldown." or "Icons for your main cooldowns.")
 	slider(db.cooldowns, "scale", "Cooldown row scale", nil, 0.6, 2, 0.05, "%.2f")
 
+	only(HEALER)
+	head("Heal suggestions")
+	check(db.heals, "enabled", "Heal suggestions for my group",
+		"With a healing build, in a group: a row for you and each party member with the heal that fits how hurt they are. The game picks the icon from their health, which addons cannot read in a fight, so the rows cannot be sorted by need. For looking only, not for clicking.")
+	check(db.heals, "always", "Heal suggestions: also when I am alone", nil)
+	slider(db.heals, "scale", "Heal suggestions: scale", nil, 0.6, 2, 0.05, "%.2f")
+
+	only(FIGHTS)
 	tab("Reactions")
-	check(db.reaction, "enabled", "Reaction icon", "Interrupts, roots, shields and Evocation beside the main icon.")
-	check(db.reaction, "counterspell", "Reaction: Counterspell", "When your target or focus casts something you can interrupt and it is in range. Heals and fears come first.")
+	check(db.reaction, "enabled", "Reaction icon", MAGE and "Interrupts, roots, shields and Evocation beside the main icon." or "Interrupts, defences and big cooldowns beside the main icon.")
+	check(db.reaction, "counterspell", MAGE and "Reaction: Counterspell" or "Reaction: interrupts", "When your target or focus casts something you can interrupt and it is in range. Heals and fears come first.")
+	only(MAGE)
 	check(db.reaction, "nova", "Reaction: Frost Nova", "When an enemy has turned on you.")
-	check(db.reaction, "shields", "Reaction: Ice Barrier / Mana Shield", nil)
-	check(db.reaction, "evocation", "Reaction: Evocation", "When the filler spell is unaffordable.")
+	only(FIGHTS)
+	check(db.reaction, "shields", MAGE and "Reaction: Ice Barrier / Mana Shield" or "Reaction: defences", not MAGE and "Your shield, block or threat drop, when an enemy is on you." or nil)
+	only(kit ~= nil)
+	check(db.reaction, "burst", "Reaction: big cooldowns", "Damage cooldowns against elites or several enemies, free rage in any fight.")
+	only(MAGE or ME.class == "WARLOCK")
+	check(db.reaction, "evocation", MAGE and "Reaction: Evocation" or "Reaction: Life Tap", MAGE and "When the filler spell is unaffordable." or "When your mana runs low.")
+	only(MAGE)
 	check(db.reaction, "gem", "Reaction: mana gem", "Suggested before Evocation when out of mana, the biggest gem you carry first. All gems share a 2-minute cooldown.")
 	check(db.reaction, "gemEarly", "Reaction: mana gem early in hard fights",
 		"Against an elite, three or more enemies, and in dungeons: suggests a gem as soon as you are missing the mana it gives back, so the next one is ready sooner. Ordinary enemies: only when you run dry, because conjuring a new gem costs more mana than it gives. Off: only when you run dry, everywhere.")
@@ -94,8 +122,10 @@ local function define()
 	check(db.reaction, "polymorph", "Reaction: Polymorph", "Sheep the add when a second enemy joins (only Beasts, Humanoids and Critters), and re-sheep before the timer ends.")
 	check(db.reaction, "magicWard", "Dampen / Amplify Magic badge and prompts",
 		"A badge on the HUD for the targeted enemy: Dampen against casters, Amplify only in a group with a healer against enemies that do not cast, 'No ward' otherwise. Also prompted before a pull, and in combat against casters.")
+	only(FIGHTS)
 	check(db.reaction, "forsaken", "Reaction: Will of the Forsaken (Undead)",
 		"When you are feared, charmed or asleep and it is ready. It also leads the low-health alert then.")
+	only(MAGE)
 	dropdown(db.lowrank, "mode", "Old spell ranks on action bars", { "Auto (off while another rank checker is on)", "Always", "Off" },
 		"After training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
 	button("Check action bars for old ranks now", "Lists buttons on an old rank (/ce ranks).", function() ME:Open("LowRank", "Check") end)
@@ -112,8 +142,10 @@ local function define()
 	check(db.hud, "sheepTimer", "Polymorph timer", "Countdown from your own Polymorph cast, and the 'sheep ending' / 'sheep broke' banners. Ends early when the sheep is seen to break or die.")
 	check(db.hud, "csButton", "Counterspell button",
 		"A clickable Counterspell next to the sheep button: interrupts your focus if it is an enemy, otherwise your target, without changing targets. Lights up when one of them casts something you can interrupt. Drag it with /ce unlock.")
+	only(MAGE or ME.class == "PRIEST" or ME.class == "WARLOCK")
 	check(db.hud, "wandFinish", "Wand finisher badge", "Shows when your target is nearly dead, to save mana on the kill.")
 	slider(db.hud, "wandFinishAt", "Wand finisher threshold", "Target health at which the wand badge appears.", 0.05, 0.5, 0.05, "%.2f")
+	only(FIGHTS)
 	head("Low health and mana")
 	check(db.panic, "enabled", "Low health and low mana alerts", "Shown by the client from thresholds, even while values are hidden.")
 	slider(db.panic, "health", "Low health threshold", nil, 0.1, 0.7, 0.05, "%.2f")
@@ -200,6 +232,9 @@ local function define()
 
 	tab("Reminders")
 	check(db.reminders, "enabled", "Clickable reminders", "Out-of-combat buttons for missing buffs and supplies.")
+	only(kit ~= nil)
+	check(db.reminders, "buffs", "Remind: my own buffs",
+		"Out of a fight: a blessing, aspect, armor, form, weapon enchant or poison you are missing, and a pet that is not out.")
 	only(MAGE)
 	check(db.reminders, "intellect", "Remind: Arcane Intellect", nil)
 	check(db.reminders, "armor", "Remind: armor spell", nil)
@@ -1628,6 +1663,16 @@ function Options:Diagnose(quiet)
 	if ME.isMage then p("  mana cost readable:", yn(ME.ManaCost(ME.FirstKnown("Frostbolt", "Fireball") or "Fireball") ~= nil),
 		"Heating Up stacks:", ME.HeatingUpStacks(), "Arcane Blast stacks:", ME.ArcaneBlastStacks(),
 		"Winter's Chill:", ME.WintersChill()) end
+	if ME.Fight and ME.Fight.kit then
+		local F = ME.Fight
+		p("  talent tree in use:", tostring(ME.spec), "| form or stance:", tostring(F.form() or "none"), "| combo points:", tostring(F.combo()),
+			"| in a group:", yn(F.grouped()), "| heal rows:", yn(F.healing()))
+		p("  own effects on enemies:", ME.Track:Describe())
+		local r = ME.Rotation:Build()
+		local q = {}
+		for i, e in ipairs(r and r.queue or {}) do q[i] = ("%s (%s)"):format(tostring(e.key), tostring(e.reason)) end
+		p("  suggested now:", #q > 0 and table.concat(q, " > ") or "nothing")
+	end
 	-- Cooldown and cast-time signals the rotation depends on in combat.
 	if ME.isMage then
 		local key = ME.FirstKnown("FireBlast", "FrostNova", "Frostbolt")
@@ -1772,7 +1817,7 @@ function Options:Diagnose(quiet)
 		if ME.Known(key) then known[#known + 1] = key .. "=" .. ME.Spell(key) else missing[#missing + 1] = key end
 	end
 	table.sort(known); table.sort(missing)
-	if ME.isMage then p("  known spells:", table.concat(known, ", "))
+	if ME.isMage or ME.Fight then p("  known spells:", table.concat(known, ", "))
 	p("  not known:", table.concat(missing, ", ")) end
 	local overlays = {}
 	for k in pairs(ME.state.overlay) do overlays[#overlays + 1] = k end

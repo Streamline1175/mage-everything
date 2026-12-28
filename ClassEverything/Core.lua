@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.ClassEverything = ME -- the parts (Packs.lua) work on this same table
 
 ME.name = ADDON
-ME.version = "2.0.0"
+ME.version = "2.1.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -105,12 +105,13 @@ ME.defaults = {
 		showKeybind = true, showBars = true, showRing = true, onlyWithTarget = true,
 		aoeThreshold = 3, useBlizzardAssist = false, useWand = true, fireballFiller = false,
 		wandFinish = true, wandFinishAt = 0.2, sheepTimer = true, markSheep = true, sheepFocus = true, frostInstant = true, csButton = true,
-		shieldIcon = true,
+		shieldIcon = true, combo = true, badge = true,
 	},
 	reaction = { enabled = true, nova = true, counterspell = true, shields = true, evocation = true,
-		polymorph = true, gem = true, magicWard = true, forsaken = true, wards = true, flee = true, gemEarly = true },
+		polymorph = true, gem = true, magicWard = true, forsaken = true, wards = true, flee = true, gemEarly = true, burst = true },
 	panic = { enabled = true, health = 0.35, mana = 0.20 },
 	cooldowns = { enabled = true, scale = 1.0 },
+	heals = { enabled = true, scale = 1.0, bars = true, always = false },
 	alerts = { enabled = true, sound = true, scale = 1.0, herbs = true },
 	xp = {
 		enabled = true, hideBlizzard = true, width = 520, height = 20, showText = true, showDetail = true,
@@ -137,7 +138,7 @@ ME.defaults = {
 	reminders = { enabled = true, intellect = true, armor = true, conjure = true, gem = true, drink = true, drinkAt = 0.45,
 		gemAll = true, waterLow = 10, foodLow = 10, groupStock = true, oldRank = true, evocate = true,
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true,
-		xpBag = true, xpFood = true, xpTent = true },
+		xpBag = true, xpFood = true, xpTent = true, buffs = true },
 	talentGuide = { remind = true, announce = true, mark = true, build = 1 }, -- build: 1 = by your talents
 	portals = { enabled = true },
 	tsmAge = { remind = true },
@@ -589,7 +590,7 @@ end
 -- Which setting holds each movable part's scale: with the frames
 -- unlocked, the mouse wheel over a part resizes it.
 ME.scalers = {
-	hud = { "hud", "scale" }, cooldowns = { "cooldowns", "scale" }, alerts = { "alerts", "scale" }, xpfeed = { "xpfeed", "scale" },
+	hud = { "hud", "scale" }, cooldowns = { "cooldowns", "scale" }, heals = { "heals", "scale" }, alerts = { "alerts", "scale" }, xpfeed = { "xpfeed", "scale" },
 	herbmini = { "herbs", "miniScale" }, routearrow = { "routes", "arrowScale" }, overlay = { "overlay", "scale" }, lootbar = { "loot", "barScale" }, decurse = { "group", "barScale" },
 }
 

@@ -199,9 +199,9 @@ SIMHOST = {
 			setGlobal("SIMHOST_ATLAS", (name) => { const a = atlasNames.get(String(name)); return a ? [a[0], a[1]] : [null]; });
 			run(SHIM, "shim");
 			run(bundle.data, "data.lua");
-			for (const [name, src] of bundle.sim.slice(0, 4)) run(src, "sim/" + name);
+			for (const [name, src] of bundle.sim.slice(0, 5)) run(src, "sim/" + name);
 			run("SIMWORLD.installAPI()", "install");
-			for (const [name, src] of bundle.sim.slice(4)) run(src, "sim/" + name);
+			for (const [name, src] of bundle.sim.slice(5)) run(src, "sim/" + name);
 			run("SIMUI.SetMeasure(SIMHOST_MEASURE, SIMHOST_LINES)", "measure");
 			// The add-on's files, in TOC order, as one Lua table of {name, source}.
 			const L = E.L;

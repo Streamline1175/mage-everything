@@ -62,6 +62,7 @@ with open(out, 'w') as f:
     f.write('SIMGAME=' + lua(game) + '\n')
     f.write('SIMDOCS=' + lua({'api': api, 'events': events, 'objects': objects, 'structs': structs}) + '\n')
     f.write('SIMATLAS=' + lua(atlas) + '\n')
+    f.write('SIMCLASSES=' + lua(json.load(open(os.path.join(sim, 'data/classes.json')))) + '\n')
     mp = os.path.join(sim, 'data/mapart.json')
     f.write('SIMMAPART=' + lua(json.load(open(mp)) if os.path.exists(mp) else {}) + '\n')
 print('wrote', out, os.path.getsize(out), 'bytes')

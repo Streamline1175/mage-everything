@@ -10,6 +10,15 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["2.1.0"] = {
+		"Every class now gets next-spell suggestions, for all three talent trees: warrior, paladin, hunter, rogue, priest, shaman, warlock and druid, tanks and healers included. The same display as the mage has: the spell for now, the next two, a reason and your key",
+		"It follows your talents and what you have learned, so it works while leveling too: a spell you do not have yet is left out",
+		"Health, rage, energy and mana are hidden from add-ons in a fight. Your resource bar still shows under the icons, a badge lights up when there is rage or energy to spare, and combo points are pips",
+		"Your own effects on the enemy are followed from what you cast. If one fails to land twice on the same enemy, it is taken as immune and left out",
+		"The reaction icon calls your interrupt, a taunt when an enemy leaves you as a tank, and a defensive when your health is low. The reminder row checks blessings and auras, stances and aspects, poisons, weapon enchants, pets and class buffs",
+		"Healers in a group get a row for each member with the heal that fits their health. It cannot sort them by need: the game shows the health but does not tell the add-on",
+		"Only your own class is loaded. A mage loads nothing new. The spell orders come from MaxDPS and Method's class guides",
+	},
 	["2.0.0"] = {
 		"Mage Everything is now Class Everything, and works on every class: gold and loot, prices, routes, mail, nameplates, XP, dungeons, quests and rare mobs. Your mage keeps everything it had",
 		"It loads only what a character needs: the mage part on a mage; herbs, ore and routes with Herbalism or Mining (and at the auction house); options and other windows the first time you open one",
@@ -866,6 +875,7 @@ local function buildPages()
 					lines[1],
 					"",
 					"|cff69ccf0What it does|r",
+					"  - Suggests your next spell, calls your interrupt and defensives, and reminds you of buffs",
 					"  - Values everything you loot and tracks your gold, mobs and dungeon runs",
 					"  - Shows enemy nameplates with casts, your debuffs, threat and distance",
 					"  - Replaces the XP bar and keeps a log of your XP",
@@ -873,7 +883,7 @@ local function buildPages()
 					"  - Mails herbs, ore and cloth to an alt, sells junk, repairs",
 					"  - With Herbalism or Mining: routes, a map of the herbs round you, and prices",
 					"",
-					("Spell suggestions exist for mages only so far. This is %s, so that part is not loaded."):format(ME.AClass()),
+					("This is %s: only that class's part is loaded."):format(ME.AClass()),
 				}
 			end
 			self.body:SetText(table.concat(lines, "\n"))
@@ -915,7 +925,7 @@ local function buildPages()
 			lines[1] = ("Level |cffffffff%d|r |cff%02x%02x%02x%s|r."):format(UnitLevel("player") or 1, t.r * 255, t.g * 255, t.b * 255, ME.SpecLabel())
 			for _, tree in ipairs(ME.trees) do lines[#lines + 1] = ("  %s: |cffffffff%d|r"):format(tree.name, tree.points) end
 			lines[#lines + 1] = ""
-			lines[#lines + 1] = "Parts in use: the core" .. (ME:HasPart("Gathering") and ", herbs and ore" or "") .. ", and these windows while you use them."
+			lines[#lines + 1] = "Parts in use: the core" .. (ME:HasPart("Fights") and ", your class" or "") .. (ME:HasPart("Gathering") and ", herbs and ore" or "") .. ", and these windows while you use them."
 			if not ME.Upgrades:CanJudge() then
 				lines[#lines + 1] = ""
 				lines[#lines + 1] = "|cffffaa33Install Pawn for gear advice on this class: the add-on uses its answer.|r"
@@ -1018,8 +1028,10 @@ local function buildPages()
 		{ "Sell junk automatically at vendors (off: a Sell junk button)", db.qol, "sellJunk" },
 		{ "Repair at vendors", db.qol, "autoRepair" },
 	}
-	if not ME.isMage then
+	if not ME.isMage and not ME:HasPart("Fights") then
 		for i = #items, 1, -1 do if items[i][2] == db.hud or items[i][2] == db.cooldowns or items[i][2] == db.panic then table.remove(items, i) end end
+	end
+	if not ME.isMage then
 		table.insert(items, 1, { "Enemy nameplates", db.plates, "enabled" })
 		table.insert(items, 2, { "Gold bar", db.loot, "bar" })
 	end
@@ -1132,7 +1144,7 @@ local function buildPages()
 	p.body = paragraph(p, table.concat({
 		"|cff69ccf0What the game allows|r",
 		"  - No addon may press buttons for you: the display shows the key, you press it.",
-		not ME.isMage and "  - In combat the game hides exact health, mana and buffs from addons, so some numbers are estimates or stay away." or
+		not ME.isMage and "  - In combat the game hides exact health, rage, energy, mana and buffs from addons. Suggestions use what stays visible: cooldowns, which buttons are lit, combo points and your own casts. An effect that was resisted or cleansed can be missed for a moment." or
 			"  - In combat the game hides exact health, mana and buffs from addons. Suggestions use what "
 			.. "stays visible - cooldowns, spell costs, cast times and your own casts - so a few things "
 			.. "(Fingers of Frost, whether a root broke early) can be missed.",

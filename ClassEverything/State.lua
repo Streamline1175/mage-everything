@@ -346,8 +346,10 @@ end
 
 local rangedSlot
 function ME.HasWand()
+	if not (ME.isMage or ME.class == "PRIEST" or ME.class == "WARLOCK") then return false end
 	if rangedSlot == nil then
-		rangedSlot = (GetInventorySlotInfo and Try(GetInventorySlotInfo, "RANGEDSLOT")) or 18
+		rangedSlot = GetInventorySlotInfo and Plain((Try(GetInventorySlotInfo, "RANGEDSLOT"))) or 18
+		if rangedSlot == 0 then rangedSlot = 18 end
 	end
 	return GetInventoryItemID("player", rangedSlot) ~= nil
 end
@@ -403,6 +405,34 @@ function ME.CannibalizeCorpse()
 	if r == false then return false end
 	if hidden then return nil end
 	return true
+end
+
+-- Loss of control that Will of the Forsaken breaks (fear, charm, sleep).
+-- Returns true when one of those is on you, "unknown" when you have lost
+-- control but the game hides the kind, false when in control, nil when the
+-- client cannot say.
+local FORSAKEN_BREAKS = { FEAR = true, FEAR_MECHANIC = true, CHARM = true, SLEEP = true, POSSESS = true }
+function ME.Controlled()
+	local L = rawget(_G, "C_LossOfControl")
+	if not (L and L.GetActiveLossOfControlDataCount and L.GetActiveLossOfControlData) then return nil end
+	local n = Plain(Try(L.GetActiveLossOfControlDataCount))
+	if type(n) ~= "number" then return nil end
+	local unknown = false
+	for i = 1, n do
+		local d = Try(L.GetActiveLossOfControlData, i)
+		if type(d) == "table" then
+			local kind = d.locType
+			if issecret(kind) then unknown = true
+			elseif FORSAKEN_BREAKS[kind or ""] then return true end
+		end
+	end
+	-- The game hides the kind. Fear and charm take your control away, a stun
+	-- or a root does not, and that much it does tell.
+	if unknown then
+		local full = Try(rawget(_G, "HasFullControl"))
+		if full ~= nil and not issecret(full) and not full then return true end
+	end
+	return unknown and "unknown" or false
 end
 
 -- In a dungeon or a raid.

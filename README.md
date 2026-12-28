@@ -7,9 +7,10 @@ It was called Mage Everything up to 1.48.0.
 
 On every class it values your loot and tracks gold, draws enemy nameplates, replaces the XP
 bar, keeps herb and ore routes and prices, mails herbs, ore and cloth to an alt, tracks
-dungeon runs, and marks quest mobs, rares and gear upgrades. On a mage it also shows the best
-spell to press next, alerts you to procs, tracks cooldowns and lays out the action bars.
-Spell suggestions exist for mages only so far.
+dungeon runs, and marks quest mobs, rares and gear upgrades. It shows the best spell to press
+next for every class and all three talent trees, with cooldowns, interrupts and buff reminders;
+healers in a group also get a heal suggestion for each member. On a mage it also tracks mana
+gems and Polymorph, lays out the action bars and guides your talents.
 
 ## Install
 
@@ -19,6 +20,10 @@ Extract the zip into your Forever AddOns directory, so that it holds these folde
 World of Warcraft/_forever_/Interface/AddOns/
   ClassEverything              the core, for every class
   ClassEverything_Mage         spell suggestions and tools for mages
+  ClassEverything_Fights       spell suggestions for the other classes: the shared part
+  ClassEverything_Warrior      ... and one small folder for each class:
+  ClassEverything_Paladin      Warrior, Paladin, Hunter, Rogue, Priest, Shaman, Warlock, Druid
+  ...
   ClassEverything_Gathering    herbs, ore, routes and prices
   ClassEverything_Windows      options and the larger windows
   MageEverything               only while updating from 1.48.0 or older
@@ -36,13 +41,14 @@ Keep all the `ClassEverything` folders.
 
 | Folder | Loads | Code in memory |
 |---|---|---|
-| `ClassEverything` | at login, on every class | 1.5 MB |
-| `ClassEverything_Mage` | at login, on a mage | 0.6 MB |
+| `ClassEverything` | at login, on every class | 1.6 MB |
+| `ClassEverything_Mage` | at login, on a mage | 0.5 MB |
+| `ClassEverything_Fights` and `ClassEverything_<your class>` | at login, on any class but a mage | 0.1 MB together |
 | `ClassEverything_Gathering` | at login with Herbalism or Mining; when you learn one; when you open one of its windows; at the auction house if one of your characters gathers | 1.1 MB |
-| `ClassEverything_Windows` | the first time you open the options or a large window | 0.9 MB |
+| `ClassEverything_Windows` | the first time you open the options or a large window | 1.0 MB |
 
 Mage Everything 1.48.0 always held 4.0 MB of code. A class without a gathering profession now
-starts with 1.5 MB, a mage with Herbalism with 3.2 MB, and a mage who opens everything is back at
+starts with 1.7 MB, a mage with Herbalism with 3.2 MB, and a mage who opens everything is back at
 about 4 MB. (Measured in plain Lua; what you have recorded comes on
 top.) Processor time depends on what is on screen, mostly nameplates, and is about the same as
 before. A loaded part stays until you `/reload` or log out.
@@ -51,7 +57,7 @@ before. A loaded part stays until you `/reload` or log out.
 
 Every window shares one modern look: dark glass with a soft shadow, a slim accent line, flat buttons and tabs that fade on hover, toggle switches in the options, and windows that fade in. With Polestar installed the text uses its Inter font.
 
-The spell HUD, reactions, low-health alert, cooldown row, mana gems, proc banners, Polymorph, wand, mage reminders, portals, talent guide and Bar swap are for mages. The rest works on every class. Gear advice on other classes comes from the Pawn addon; without Pawn there is none.
+Mana gems, Polymorph, portals, talent guide and Bar swap are for mages. The rest works on every class; the spell HUD, reactions, low-health alert, cooldown row and reminders use what your class has. Gear advice on other classes comes from the Pawn addon; without Pawn there is none.
 
 | Part | What you see |
 |---|---|
@@ -127,6 +133,36 @@ when you respec or swap dual spec. `/ce spec fire` forces one.
 
 "AoE" starts at 3 enemies in combat by default (changeable in options), and is never suggested
 while your own sheep is up.
+
+### The other classes
+
+Each class has a list for each of its three talent trees; the tree with the most points is used.
+Spells you have not learned are skipped, so the same lists work while leveling. The orders come
+from MaxDPS's Forever spec pages, with details from Method's class guides.
+
+| Class | Lists |
+|---|---|
+| Warrior | Arms, Fury, Protection (Sunder Armor, threat, Taunt when an enemy leaves you) |
+| Paladin | Holy (heals), Protection, Retribution |
+| Hunter | Beast Mastery, Marksmanship, Survival (melee) |
+| Rogue | Assassination, Combat, Subtlety |
+| Priest | Discipline (heals), Holy (heals), Shadow |
+| Shaman | Elemental, Enhancement, Restoration (heals) |
+| Warlock | Affliction, Demonology, Destruction |
+| Druid | Balance, Feral (cat and bear, by the form you are in), Restoration (heals) |
+
+What it goes by, since the game hides health, rage, energy, mana and buffs from add-ons in a fight:
+
+- **Resources**: the game says whether a spell can be cast right now, not how much rage or energy
+  you have. The next spell shows greyed while you wait for it. A badge beside the HUD lights up by
+  itself when there is rage or energy to spare; combo points are shown as pips.
+- **Damage over time and debuffs**: followed from your own casts, with the time they last. One that
+  did not land is noticed and suggested again; after two misses in a row the enemy counts as immune.
+- **Healing**: in a group, a row for each member with a health bar and the heal that fits. The game
+  picks which icon is visible, so the add-on cannot say who needs it most. Heals over time that
+  still run are not asked for again. Alone, a healer gets damage suggestions.
+- **Reminders** between fights: blessings, auras, stances, aspects, poisons, weapon enchants,
+  class buffs, and a missing pet.
 
 ### Other addons it reads
 

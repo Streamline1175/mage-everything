@@ -8,6 +8,12 @@
 -- leveling list is used. All conditions use combat-readable data (see State).
 local ME = ClassEverything
 local Rotation = ME:NewModule("Rotation")
+ME.COOLDOWN_ROW = {
+	"FrostNova", "FireBlast", "IceLance", "ConeOfCold", "BlastWave", "ArcaneWrath",
+	"Counterspell", "Blink", "IceBarrier", "IceBlock", "ColdSnap",
+	"Combustion", "ArcanePower", "PresenceOfMind", "Evocation",
+	ME.ALLGEMS, -- the mana gems: their shared cooldown and how many you carry
+}
 local S = ME.state
 
 -- oom: the filler itself cannot be paid for (an unaffordable Pyroblast

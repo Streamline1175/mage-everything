@@ -43,7 +43,23 @@ local panel, ticker, bannerIndex
 local wasLocked = true
 
 -- The HUD asks for this instead of the real rotation while the demo runs.
+-- Another class: its own buttons, taken in turn.
+local function classResult()
+	local row, known = ME.COOLDOWN_ROW or {}, {}
+	for _, key in ipairs(row) do if ME.Known(key) then known[#known + 1] = key end end
+	if #known < 3 then known = row end
+	if #known == 0 then return nil end
+	local at = math.floor((GetTime() - started) / STEP_SECONDS)
+	local q = {}
+	for i = 1, 3 do q[i] = { key = known[(at + i - 1) % #known + 1], reason = i == 1 and "Sample suggestion" or "", glow = i == 1 and at % 2 == 0 } end
+	local kit = ME.Fight and ME.Fight.kit or {}
+	return { queue = q, panic = known[1], situation = "DEMO", oom = false, combo = kit.combo and at % 6 or nil,
+		badge = kit.badge and { key = known[1], at = 0.6, label = "Badge" } or nil,
+		reaction = kit.interrupts and ME.Known(kit.interrupts[1]) and { key = kit.interrupts[1], reason = "Interrupt!", glow = true } or nil }
+end
+
 function Demo:HUDResult()
+	if not ME.isMage then return classResult() end
 	local i = math.floor((GetTime() - started) / STEP_SECONDS) % #STEPS + 1
 	local s = STEPS[i]
 	return { queue = s.queue, reaction = s.reaction, panic = s.panic, situation = s.situation, oom = false }

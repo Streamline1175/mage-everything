@@ -1,17 +1,12 @@
--- ClassEverything: cooldown row for the mage toolkit.
+-- ClassEverything: the row with your main cooldowns.
 -- Swipes are driven by duration objects (allowed in combat); the "ready"
 -- flash uses the never-secret isActive flag.
 local ME = ClassEverything
 local CDs = ME:NewModule("Cooldowns")
 local FX = ME.FX
 
-local TRACKED = {
-	"FrostNova", "FireBlast", "IceLance", "ConeOfCold", "BlastWave", "ArcaneWrath",
-	"Counterspell", "Blink", "IceBarrier", "IceBlock", "ColdSnap",
-	"Combustion", "ArcanePower", "PresenceOfMind", "Evocation",
-	ME.ALLGEMS, -- the mana gems: their shared cooldown and how many you carry
-}
-
+-- What the row shows is up to the class part: ME.COOLDOWN_ROW, a list of
+-- spells (and ME.ALLGEMS, the mage's mana gems).
 local root
 local icons = {}
 local SIZE, GAP = 28, 3
@@ -39,10 +34,12 @@ function CDs:Layout()
 	if not root then return end
 	local n = 0
 	local seenShared = false
-	for _, key in ipairs(TRACKED) do
+	for _, key in ipairs(ME.COOLDOWN_ROW or {}) do
 		local gems = key == ME.ALLGEMS
 		local show = ME.Known(key) or ME.demo or (gems and #ME.Gems:List().known > 0)
 		-- Fire Blast and Ice Lance share one cooldown: show a single icon.
+		-- (Fifteen are as many as anyone reads at a glance.)
+		if n >= 15 then show = false end
 		if show and (key == "FireBlast" or key == "IceLance") then
 			if seenShared then show = false end
 			seenShared = seenShared or show

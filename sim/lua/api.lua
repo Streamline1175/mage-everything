@@ -185,7 +185,7 @@ A.UnitAffectingCombat = function(t) local u = U(t) if u == P then return P.comba
 A.UnitThreatSituation = function(a, b)
 	local x, y = U(a), U(b)
 	-- nil: you are not on that enemy's threat list (`others`: someone else's).
-	if x == P and y then return y.aggro and not y.others and 3 or nil end
+	if x == P and y then return y.aggro and not y.others and (y.threat or 3) or nil end
 	if x == P then for _, u in pairs(W.units) do if u.aggro and u.alive then return 3 end end return 0 end
 	return nil
 end

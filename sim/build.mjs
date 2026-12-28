@@ -11,7 +11,8 @@ import { createHash } from "node:crypto";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 // The core, then the parts it loads when a character needs them.
-const FOLDERS = ["ClassEverything", "ClassEverything_Mage", "ClassEverything_Gathering", "ClassEverything_Windows"];
+const FOLDERS = ["ClassEverything", "ClassEverything_Mage", "ClassEverything_Gathering", "ClassEverything_Windows", "ClassEverything_Fights",
+	...["Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Warlock", "Druid"].map((c) => "ClassEverything_" + c)];
 const dist = path.join(here, "dist");
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(path.join(dist, "art"), { recursive: true });
@@ -34,7 +35,7 @@ for (const f of FOLDERS) {
 }
 // Extra scenario files (lua/scen_*.lua, sorted) load right after scenarios.lua.
 const extra = fs.readdirSync(path.join(here, "lua")).filter((f) => /^scen_.+\.lua$/.test(f)).sort().map((f) => f.slice(0, -4));
-const simFiles = ["ui", "framexml", "world", "api", "blizzui", "scenarios", ...extra, "checks", "sim"]
+const simFiles = ["ui", "framexml", "world", "api", "classes", "blizzui", "scenarios", ...extra, "checks", "sim"]
 	.map((n) => [n + ".lua", read(path.join(here, "lua", n + ".lua"))]);
 const art = JSON.parse(read(path.join(here, "data", "art.json")));
 // The sheets on disk must be the ones the map was made with, or every icon

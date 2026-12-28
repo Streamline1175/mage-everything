@@ -89,6 +89,10 @@ game = json.load(open(os.path.join(SIM, 'data', 'game.json')))
 for s in game['spells'].values():
     if s.get('icon'):
         fids.add(str(s['icon']))
+for cl in json.load(open(os.path.join(SIM, 'data', 'classes.json'))).values():
+    for s in cl['spells'].values():
+        if s.get('icon'):
+            fids.add(str(s['icon']))
 for it in game['items'].values():
     if it.get('icon'):
         fids.add(str(it['icon']))

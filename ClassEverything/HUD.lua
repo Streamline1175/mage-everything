@@ -1,11 +1,11 @@
 -- ClassEverything: the next-spell HUD.
 --
---     [sheep]    [low health]    [wand]      status badges, each in its own column
+--     [badge]    [low health]    [wand]      status badges, each in its own column
 --                 SITUATION
 --   [reaction]    [ MAIN ]    [next][next]
 --        Spell - why it is suggested            one line, full width
 --        Reaction spell: why                    one line, full width
---              health / mana bars
+--              health and mana / rage / energy bars, combo points
 local ME = ClassEverything
 local HUD = ME:NewModule("HUD")
 local FX = ME.FX
@@ -141,7 +141,7 @@ end
 ---------------------------------------------------------------------------
 -- Construction
 ---------------------------------------------------------------------------
-local root, main, queue, react, panicFrame, bars, lowMana, wand, ward
+local root, main, queue, react, panicFrame, bars, lowMana, wand, ward, badge, pips
 local healthCurve, manaCurve, wandCurve
 
 local function makeSlot(parent, size)
@@ -166,6 +166,24 @@ local function stepCurve(threshold)
 	return c
 end
 
+-- 1 from `threshold` up, 0 under it.
+local function riseCurve(threshold)
+	if not (C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
+	local c = C_CurveUtil.CreateCurve()
+	if Enum.LuaCurveType and c.SetType then c:SetType(Enum.LuaCurveType.Step) end
+	c:AddPoint(0, 0)
+	c:AddPoint(threshold, 1)
+	c:AddPoint(1, 1)
+	return c
+end
+-- The curve for a badge, made once per threshold.
+local badgeCurves = {}
+local function badgeCurve(at, below)
+	local key = below and -at or at
+	if badgeCurves[key] == nil then badgeCurves[key] = (below and stepCurve or riseCurve)(at) or false end
+	return badgeCurves[key] or nil
+end
+
 function HUD:BuildCurves()
 	healthCurve = stepCurve(ME.db.panic.health)
 	manaCurve = stepCurve(ME.db.panic.mana)
@@ -175,7 +193,7 @@ end
 local function build()
 	root = CreateFrame("Frame", "ClassEverythingHUD", UIParent)
 	root:SetSize(320, 196)
-	ME:MakeMovable(root, "hud", "Mage HUD", "CENTER", 0, -150)
+	ME:MakeMovable(root, "hud", ME.isMage and "Mage HUD" or "Next-spell HUD", "CENTER", 0, -150)
 
 	-- Main suggestion
 	main = makeSlot(root, 60)
@@ -235,6 +253,22 @@ local function build()
 	ward.pulse = FX.Pulse(ward.icon, 1, 0.4, 0.5)
 	ward:Hide()
 
+	-- The same spot for the other classes: what to do with spare rage, or
+	-- when mana runs low. The game draws it from the amount, which stays
+	-- hidden: the badge is there or not, the add-on never learns which.
+	if not ME.isMage then
+		badge = CreateFrame("Frame", nil, root)
+		badge:SetSize(40, 40)
+		badge:SetPoint("TOP", root, "TOP", -84, -15)
+		badge:SetAlpha(0)
+		badge.icon = makeSlot(badge, 34)
+		badge.icon:SetPoint("CENTER")
+		badge.icon.cd:Hide()
+		badge.icon.border:SetColor(0.9, 0.8, 0.3, 1)
+		badge.label = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		badge.label:SetPoint("BOTTOM", badge.icon, "TOP", 0, 2)
+	end
+
 	-- Wand finisher: fades in when the target is nearly dead (shown by a
 	-- health curve, like the low-health alert), to save mana on the kill.
 	wand = CreateFrame("Frame", nil, root)
@@ -292,6 +326,24 @@ local function build()
 	lowMana:SetPoint("TOP", bars, "BOTTOM", 0, -2)
 	lowMana:SetText("|cff66aaffLOW MANA|r")
 	lowMana:SetAlpha(0)
+
+	-- Combo points.
+	pips = CreateFrame("Frame", nil, root)
+	pips:SetSize(5 * 18 - 4, 6)
+	pips:SetPoint("TOP", bars, "BOTTOM", 0, -3)
+	for i = 1, 5 do
+		local p = CreateFrame("Frame", nil, pips)
+		p:SetSize(14, 5)
+		p:SetPoint("LEFT", (i - 1) * 18, 0)
+		local bg = p:CreateTexture(nil, "BACKGROUND")
+		bg:SetPoint("TOPLEFT", -1, 1)
+		bg:SetPoint("BOTTOMRIGHT", 1, -1)
+		bg:SetColorTexture(0, 0, 0, 0.75)
+		p.fill = p:CreateTexture(nil, "ARTWORK")
+		p.fill:SetAllPoints()
+		pips[i] = p
+	end
+	pips:Hide()
 
 	HUD:ApplyTheme()
 	HUD:ApplySettings()
@@ -354,6 +406,12 @@ local function setSlot(slot, entry, isMain)
 		FX.SetSpellCooldown(slot, ME.Spell(entry.key), false)
 	end
 	if entry.glow then slot.glow:Start() else slot.glow:Stop() end
+	-- Not yet: waiting for energy or rage.
+	local wait = entry.wait and true or false
+	if slot.wait ~= wait then
+		slot.wait = wait
+		slot.tex:SetDesaturated(wait)
+	end
 	local inRange = ME.InRange(entry.key)
 	if inRange == false then
 		slot.tex:SetVertexColor(1, 0.3, 0.3)
@@ -368,9 +426,8 @@ end
 local function updateBars()
 	bars.health:SetMinMaxValues(0, UnitHealthMax("player"))
 	bars.health:SetValue(UnitHealth("player"))
-	local mana = Enum.PowerType and Enum.PowerType.Mana or 0
-	bars.mana:SetMinMaxValues(0, UnitPowerMax("player", mana))
-	bars.mana:SetValue(UnitPower("player", mana))
+	bars.mana:SetMinMaxValues(0, UnitPowerMax("player", bars.power or 0))
+	bars.mana:SetValue(UnitPower("player", bars.power or 0))
 end
 
 -- frame:SetAlpha(fn(...)), for the client's curve-evaluated percentages.
@@ -386,7 +443,18 @@ local function setText(fs, text)
 	end
 end
 
+-- What you spend: mana, rage or energy (a druid's changes with the form).
+local POWER = { [0] = { 0.25, 0.5, 1 }, [1] = { 0.85, 0.15, 0.15 }, [3] = { 1, 0.9, 0.25 } }
+local function watchPower()
+	local p = ME.Plain((ME.Try(UnitPowerType, "player"))) or 0
+	if not POWER[p] then p = 0 end
+	if bars.power == p then return end
+	bars.power = p
+	bars.mana:SetStatusBarColor(unpack(POWER[p]))
+end
+
 local function updateVitals()
+	watchPower()
 	if ME.db.hud.showBars then
 		pcall(updateBars)
 	end
@@ -394,8 +462,8 @@ local function updateVitals()
 	local p = ME.db.panic
 	if ME.demo then
 		panicFrame:SetAlpha(1)
-		lowMana:SetAlpha(1)
-		wand:SetAlpha(1)
+		lowMana:SetAlpha(bars.power == 0 and 1 or 0)
+		wand:SetAlpha((ME.isMage or ME.HasWand()) and 1 or 0)
 		return
 	end
 
@@ -428,6 +496,10 @@ local function updateVitals()
 		local hp, max = ME.Plain(UnitHealth("player")), ME.Plain(UnitHealthMax("player"))
 		panicFrame:SetAlpha((hp and max and max > 0 and hp / max <= p.health) and 1 or 0)
 	end
+	if bars.power ~= 0 then
+		lowMana:SetAlpha(0)
+		return
+	end
 	done = false
 	if manaCurve and UnitPowerPercent then
 		local mana = Enum.PowerType and Enum.PowerType.Mana or 0
@@ -439,6 +511,39 @@ local function updateVitals()
 	end
 end
 
+local function drawPips(n)
+	if not n or not ME.db.hud.combo then
+		if pips:IsShown() then pips:Hide() end
+		return
+	end
+	pips:Show()
+	if pips.n == n then return end
+	pips.n = n
+	for i = 1, 5 do
+		if i > n then pips[i].fill:SetColorTexture(0.25, 0.25, 0.25, 0.6)
+		elseif n >= 5 then pips[i].fill:SetColorTexture(1, 0.3, 0.15, 1)
+		else pips[i].fill:SetColorTexture(1, 0.82, 0.2, 1) end
+	end
+end
+
+local function drawBadge(b)
+	if not badge then return end
+	if not (b and ME.db.hud.badge and b.key and ME.Known(b.key)) then badge:SetAlpha(0) return end
+	if badge.key ~= b.key then
+		badge.key = b.key
+		badge.icon.tex:SetTexture(ME.SpellIcon(b.key))
+		badge.icon.keybind:SetText(ME.Keybind(b.key) or "")
+	end
+	setText(badge.label, b.label or "")
+	if ME.demo then badge:SetAlpha(1) return end
+	local kind = b.below and 0 or 1
+	local curve = badgeCurve(b.at, b.below)
+	if curve and UnitPowerPercent and pcall(curveAlpha, badge, UnitPowerPercent, "player", kind, false, curve) then return end
+	local v, max = ME.Plain((ME.Try(UnitPower, "player", kind))), ME.Plain((ME.Try(UnitPowerMax, "player", kind)))
+	local share = v and max and max > 0 and v / max
+	badge:SetAlpha(share and (b.below and share < b.at or not b.below and share >= b.at) and 1 or 0)
+end
+
 local function render()
 	local db = ME.db.hud
 	if ME.Bool(UnitIsDeadOrGhost("player")) or ME.Bool(UnitOnTaxi("player")) then
@@ -447,12 +552,13 @@ local function render()
 	end
 
 	local demo = ME.demo
-	local r = demo and ME.Demo:HUDResult() or ME.Rotation:Build()
+	local r = demo and ME.Demo:HUDResult() or ME.Rotation and ME.Rotation:Build()
+	if not r then root:SetAlpha(0) return end
 	-- Remembered for the session log ("did you follow the suggestion?").
-	ME.suggested = (not demo and r.queue[1] and (S.hasTarget or not db.onlyWithTarget)) and r.queue[1].key or nil
+	ME.suggested = (not demo and r.queue[1] and (r.force or S.hasTarget or not db.onlyWithTarget)) and r.queue[1].key or nil
 	ME.suggestedReaction = (not demo and r.reaction) and r.reaction.key or nil
 	local q = r.queue
-	local show = #q > 0 and (demo or S.hasTarget or not db.onlyWithTarget)
+	local show = #q > 0 and (demo or r.force or S.hasTarget or not db.onlyWithTarget)
 	root:SetAlpha((S.inCombat or demo) and 1 or db.alphaOOC)
 
 	setSlot(main, show and q[1] or nil, true)
@@ -509,8 +615,8 @@ local function render()
 	end
 
 	-- Magic ward badge
-	local wst = (ME.db.reaction.magicWard and not ME.demo) and ME.MagicWardState() or nil
-	if ME.demo then wst = { want = "DampenMagic", reason = "Caster" } end
+	local wst = (ME.db.reaction.magicWard and ME.MagicWardState and not ME.demo) and ME.MagicWardState() or nil
+	if ME.demo and ME.isMage then wst = { want = "DampenMagic", reason = "Caster" } end
 	if wst then
 		local key = wst.want or "DampenMagic"
 		local look = (not wst.want and 1) or (wst.unknown and 2) or (wst.have == wst.want and 3) or 4
@@ -563,6 +669,9 @@ local function render()
 		ward:Hide()
 	end
 
+	drawBadge(r.badge)
+	drawPips(r.combo)
+
 	if wand.icon.kb ~= true then
 		setText(wand.icon.keybind, ME.Keybind("Shoot") or "")
 	end
@@ -593,6 +702,7 @@ function HUD:OnLogin()
 			rebuildBinds()
 			main.key, queue[1].key, queue[2].key, react.key, panicFrame.icon.key = nil, nil, nil, nil, nil
 			main.reasonKey, ward.key = nil, nil
+			if badge then badge.key = nil end
 		end)
 	end
 	ME:On("UPDATE_BINDINGS", queueBinds)

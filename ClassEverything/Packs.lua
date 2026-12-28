@@ -2,6 +2,8 @@
 --
 --   ClassEverything            the core: always loaded, for every class
 --   ClassEverything_Mage       spell suggestions, bars, sheep... on a mage
+--   ClassEverything_Fights     what the suggestions of the other classes share
+--   ClassEverything_Warrior    what a warrior presses, and so on for the others
 --   ClassEverything_Gathering  herbs, ore, routes, prices: with Herbalism or
 --                              Mining, or when you open one of its windows
 --   ClassEverything_Windows    options, loot window, charts, guide: the first
@@ -14,13 +16,18 @@
 local ADDON, ME = ...
 
 ME.PARTS = {
-	Mage = { class = "MAGE", what = "the mage part", on = "a mage", modules = { "FightState", "Rotation", "HUD", "SheepButton", "Cooldowns", "Shield",
+	Mage = { class = "MAGE", what = "the mage part", on = "a mage", modules = { "FightState", "Rotation", "SheepButton", "Shield",
 		"TalentGuide", "Portals", "Training", "Reagents", "Group", "LowRank", "Gems", "BarKeys", "BarSwap", "Procs" } },
 	Gathering = { what = "the herb and ore part", modules = { "Nodes", "Herbs", "Mining", "Trainers", "HerbMap", "Terrain", "LiveNodes", "Layer",
 		"Routes", "Overlay", "RouteStats", "FarmHours", "PickLog", "HerbPrices", "Smelt", "Market", "TopPrices", "TSMAge", "Focus" } },
 	Windows = { what = "the windows", modules = { "LootWindow", "Charts", "Auction", "Stats", "Welcome", "Demo", "Options", "PlateEditor",
 		"PerfMonitor", "Profiles" } },
 }
+-- The other eight classes: a list of what to press, on the shared engine.
+for _, c in ipairs({ "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Warlock", "Druid" }) do
+	ME.PARTS[c] = { class = c:upper(), what = "the " .. c:lower() .. " part", on = "a " .. c:lower(), needs = "Fights", modules = {} }
+end
+ME.PARTS.Fights = { what = "the spell suggestions", modules = { "Track", "Heals" } }
 local PART_OF = {}
 for part, p in pairs(ME.PARTS) do for _, m in ipairs(p.modules) do PART_OF[m] = part end end
 ME.PART_OF = PART_OF
@@ -45,6 +52,10 @@ function ME:LoadPart(part, quiet)
 	if p.loaded then return true end
 	if p.class and p.class ~= ME.class then return false, "class" end
 	if p.loading then return false, "loading" end
+	if p.needs then
+		local ok, why = ME:LoadPart(p.needs, quiet)
+		if not ok then return false, why end
+	end
 	local folder, first = ADDON .. "_" .. part, #ME.modules + 1
 	local load = api("LoadAddOn")
 	p.loading, ME.loadingPart, ME.missed = true, part, ME.started and {} or nil

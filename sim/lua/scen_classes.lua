@@ -46,13 +46,16 @@ local CLASSES = {
 for _, c in ipairs(CLASSES) do
 	local name = c[1]:sub(1, 1) .. c[1]:sub(2):lower()
 	add({ key = "class" .. c[1]:lower(), name = "Every class: " .. name, group = "Classes", lazy = true,
-		desc = ("A level 40 %s without Herbalism or Mining: only the core loads. A mob is fought and looted, every command is typed, the menu and each option tab are opened. Nothing of the mage shows, and no error comes up."):format(name:lower()),
+		desc = ("A level 40 %s without Herbalism or Mining: only the core and that class load. A mob is fought and looted, every command is typed, the menu and each option tab are opened. Nothing of the mage shows, and no error comes up."):format(name:lower()),
 		zone = TARREN,
 		player = { class = c[1], level = 40, talents = c[2], herbalism = false },
 		script = function(e)
 			local M = ns()
 			e.wait(4)
-			e.expect(not has("Mage") and not has("Gathering") and not has("Windows"), "Only the core is loaded")
+			local own, others = 0, 0
+			for part, def in pairs(M.PARTS) do if def.class and has(part) then if def.class == c[1] then own = own + 1 else others = others + 1 end end end
+			e.expect(has("Fights") and own == 1 and others == 0 and not has("Gathering") and not has("Windows"), ("The core and this class are loaded, no other (%d, %d)"):format(own, others))
+			e.expect(e.shown("ClassEverythingHUD") or not M.db.hud.enabled or M.Rotation:Build() ~= nil, "It has suggestions")
 			e.expect(M.SpecLabel() == c[3], "Talents read: " .. M.SpecLabel())
 			local xp = rawget(_G, "ClassEverythingXPBar")
 			e.expect(xp and xp:IsVisible(), "The XP bar shows")
@@ -83,7 +86,7 @@ for _, c in ipairs(CLASSES) do
 			cmd("")
 			e.expect(has("Windows"), "The options load the windows part")
 			local names = tabNames()
-			e.expect(names:find("^Layout, Nameplates, XP") and not names:find("Reactions") and not names:find("Group") and not names:find("Gathering"), "Option tabs: " .. names)
+			e.expect(names:find("^HUD, Reactions, Nameplates, XP") and not names:find("Group") and not names:find("Gathering"), "Option tabs: " .. names)
 			for i in ipairs(M.Options.tabs) do M.Options:SelectTab(i) e.wait(0.05) end
 			HideUIPanel(SettingsPanel)
 			-- Everything that can be typed.
@@ -100,7 +103,7 @@ for _, c in ipairs(CLASSES) do
 			cmd("bars")
 			e.expect(chatFrom(n0):find("only loads on a mage"), "/ce bars says it is for mages")
 			local d = M.Options:Diagnose(true)
-			e.expect(d:find("class: " .. c[1], 1, true) and d:find("Mage not loaded", 1, true), "The diagnostics name the class and the parts")
+			e.expect(d:find("class: " .. c[1], 1, true) and d:find("Mage not loaded", 1, true) and d:find("talent tree in use: TREE", 1, true) and d:find("suggested now", 1, true), "The diagnostics name the class and the parts")
 			for _, f in ipairs({ "Options", "Copy", "Menu", "Perf", "Herbs", "Routes", "FarmZones", "LootWindow", "Auction", "Stats", "Welcome", "Changes", "Trainers", "PlateEditor", "Smelt", "MailOut", "HerbPrices", "RouteStats" }) do
 				local w = rawget(_G, "ClassEverything" .. f)
 				if w and w.Hide then w:Hide() end
