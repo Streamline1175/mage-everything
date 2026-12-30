@@ -142,7 +142,7 @@ add({ key = "talentbuilds", name = "Talent guide: every build", group = "Levelin
 		e.expect(s and s.left == 51 and s.build[1] == "Frost: leveling" and G.Label(s.path[1]) == "Improved Frostbolt 1/5", "No points yet: the leveling build")
 		-- Your own choice counts.
 		G:Open()
-		SIMAPI.ns.db.talentGuide.build = 3
+		SIMAPI.ns.db.talentGuide.choice.MAGE = 3
 		G:ApplySettings()
 		e.wait(0.3)
 		e.expect(G:Status().build[1] == "Pure Arcane" and not G:Status().auto, "The build you choose is used")

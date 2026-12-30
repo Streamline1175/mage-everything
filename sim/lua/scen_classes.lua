@@ -80,7 +80,7 @@ for _, c in ipairs(CLASSES) do
 			e.wait(0.5)
 			-- The quick menu.
 			local labels, menu = menuLabels()
-			e.expect(not labels:find("Bar swap") and not labels:find("Portals") and labels:find("Loot and gold") and labels:find("Options"), "The menu fits the class: " .. labels)
+			e.expect(labels:find("Bar swap") and labels:find("Talent guide") and not labels:find("Portals") and labels:find("Loot and gold") and labels:find("Options"), "The menu fits the class: " .. labels)
 			menu:Hide()
 			-- Options: every tab.
 			cmd("")
@@ -98,13 +98,13 @@ for _, c in ipairs(CLASSES) do
 			n0 = #UI.chat
 			cmd("help")
 			local help = chatFrom(n0)
-			e.expect(#help > 500 and not help:find("/ce portals") and not help:find("/ce bars") and not help:find("/ce gems"), "The help leaves the mage's commands out")
+			e.expect(#help > 500 and not help:find("/ce portals") and help:find("/ce bars") and help:find("/ce talents") and not help:find("/ce gems"), "The help leaves the mage's commands out")
 			n0 = #UI.chat
-			cmd("bars")
-			e.expect(chatFrom(n0):find("only loads on a mage"), "/ce bars says it is for mages")
+			cmd("portals")
+			e.expect(chatFrom(n0):find("only loads on a mage"), "/ce portals says it is for mages")
 			local d = M.Options:Diagnose(true)
 			e.expect(d:find("class: " .. c[1], 1, true) and d:find("Mage not loaded", 1, true) and d:find("talent tree in use: TREE", 1, true) and d:find("suggested now", 1, true), "The diagnostics name the class and the parts")
-			for _, f in ipairs({ "Options", "Copy", "Menu", "Perf", "Herbs", "Routes", "FarmZones", "LootWindow", "Auction", "Stats", "Welcome", "Changes", "Trainers", "PlateEditor", "Smelt", "MailOut", "HerbPrices", "RouteStats" }) do
+			for _, f in ipairs({ "Options", "Copy", "Menu", "Perf", "Herbs", "Routes", "FarmZones", "LootWindow", "Auction", "Stats", "Welcome", "Changes", "Trainers", "PlateEditor", "BarSwap", "Talents", "Smelt", "MailOut", "HerbPrices", "RouteStats" }) do
 				local w = rawget(_G, "ClassEverything" .. f)
 				if w and w.Hide then w:Hide() end
 			end

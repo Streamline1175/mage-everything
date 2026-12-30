@@ -1,18 +1,21 @@
--- ClassEverything: Bar swap. Your mage spells on the action bars, laid out
--- for the build you play, with one click.
+-- ClassEverything: Bar swap. Your spells on the action bars, laid out for
+-- the build you play, with one click.
 --
 -- After a respec the game leaves old talent spells on the bars and puts the
 -- new ones nowhere. This works out a layout from the same priorities the
--- HUD uses, bar by bar:
+-- HUD uses, bar by bar (what goes where comes with the class: its Bars.lua):
 --   * main bar: what you press in every fight. Its first nine places mean
---     the same in every build (main spell, second spell, instant, ...
---     Counterspell, Blink), so your fingers keep working when you change
---     trees;
+--     the same in every build of a class (main spell, second spell, ...
+--     7 interrupt, 8 control, 9 escape), so your fingers keep working when
+--     you change trees;
 --   * Bar 2: the big cooldowns, for a boss or a pull that goes wrong, then
 --     what else the build needs and the main bar has no room for;
 --   * Bar 3: only when that takes a third bar;
 --   * every bar after those: optional spells (buffs, conjures, wards), and
---     what is not a mage spell: your macros, items, professions, mounts.
+--     what is not a class spell: your macros, items, professions, mounts.
+-- A stance, a form or stealth gives the main bar other buttons. The one your
+-- build fights in is laid out as the main bar; each of the others gets what
+-- you press there, and your own buttons on it stay where they are.
 --
 -- What it never does:
 --   * change anything before you press Apply, or in combat;
@@ -26,7 +29,7 @@
 --
 -- Bars that are complete for a build are remembered per character, and
 -- offered again when you come back to that build.
-local ME = ClassEverything
+local _, ME = ...
 local BS = ME:NewModule("BarSwap")
 local FX = ME.FX
 
@@ -41,70 +44,75 @@ end
 ---------------------------------------------------------------------------
 -- What each build wants
 ---------------------------------------------------------------------------
--- { spell (or a list: the first one you know), what it is for, kind }
+-- ME.BARS, from the class: { utility, builds = { [spec] = build }, prep, pages,
+-- change = what gives the main bar other buttons ("stance") }.
+-- An entry: { spell (or a list: the first one you know), what it is for, kind }
 -- kind: nil = the build needs it; "want" = placed when there is room;
 -- "old" = only when it was on your bars already.
--- hot: only with the Heating Up talent.
---   first  with UTILITY the places 1-9: the same job in every build. When you
+-- A build:
+--   first  with utility the places 1-9: the same job in every build. When you
 --          do not know a spell for one of them, the next spell the build
 --          needs takes the place and the rest stay put
 --   pull   what else you press in fight after fight (main bar)
 --   big    cooldowns of two minutes and more, for bosses (Bar 2)
 --   more   needed, but not in every fight: the keys these leave
 --   old    not used by this build: with the optional spells
+-- Where the main bar changes, a build has base (the pages it fights in, the
+-- first one you have) in place of first and pull, and the lists are the
+-- pages': { first = slot, name, short, needs = a spell that opens it, list };
+-- build.pages[key] stands in for a page's list.
+-- prep: optional, not pressed in a fight, or hardly ever.
 local ROLES = 9
-local BOSS = { { "Berserking", "BloodFury" }, "Racial burst", "want" }
-local GEMKEY = { ME.ALLGEMS, "Mana back in a fight, conjures them out of one", "want" }
-local UTILITY = {
-	{ "FrostNova", "Root" }, { "ConeOfCold", "Close range, slows" }, { "Counterspell", "Interrupt" },
-	{ "Polymorph", "Crowd control" }, { "Blink", "Escape" },
-}
-local BUILDS = {
-	FROST = {
-		first = { { { "Frostbolt", "Fireball" }, "Main spell" }, { "IceLance", "Shatter and moving" }, { "FireBlast", "Instant" }, { "IceBarrier", "Shield" } },
-		pull = { { "Blizzard", "Area, channelled" }, { "ArcaneExplosion", "Area, close" } },
-		big = { { "ColdSnap", "Resets Frost cooldowns" }, BOSS, { "IceBlock", "Emergency" }, { "Evocation", "Mana back" }, GEMKEY },
-		more = { { "Shoot", "Wand", "want" }, { "ManaShield", "Shield", "want" } },
-		old = { { "Fireball", "Not used by this build", "old" }, { "ArcaneMissiles", "Missile Barrage", "old" }, { "Flamestrike", "Not used by this build", "old" },
-			{ "Scorch", "Not used by this build", "old" } },
-	},
-	FIRE = {
-		first = { { { "FrostfireBolt", "Fireball", "Frostbolt" }, "Main spell" }, { "Pyroblast", "Opener and Heating Up" }, { "FireBlast", "Instant" }, { "Scorch", "Short cast, Fire Vulnerability" } },
-		pull = { { "Flamestrike", "Area" }, { "BlastWave", "Area, close" }, { "ArcaneExplosion", "Area, close" } },
-		big = { { "Combustion", "Burst" }, BOSS, { "Evocation", "Mana back" }, GEMKEY, { "IceBlock", "Emergency" } },
-		more = { { "Fireball", "Second main spell", "want" }, { "Frostbolt", "Slow", "want" }, { "IceBarrier", "Shield" }, { "Shoot", "Wand", "want" },
-			{ "ManaShield", "Shield", "want" } },
-		old = { { "IceLance", "Moving", "old" }, { "ArcaneMissiles", "Missile Barrage", "old" }, { "Blizzard", "Not used by this build", "old" } },
-	},
-	ARCANE = {
-		first = { { { "ArcaneBlast", "Frostbolt", "Fireball" }, "Main spell" }, { "ArcaneMissiles", "Missile Barrage, Clearcasting" }, { "FireBlast", "Instant" }, { "ArcaneWrath", "On cooldown" } },
-		pull = { { "FireballR1", "Once your Arcane Blast stacks are up: 30 mana", "want" }, { "Pyroblast", "Opener, Presence of Mind, 3 Heating Up" }, { "ArcaneExplosion", "Area, close" } },
-		big = { { "ArcanePower", "Burst" }, { "PresenceOfMind", "Instant next cast" }, BOSS, { "Evocation", "Mana back" }, GEMKEY,
-			{ "IceBlock", "Emergency" } },
-		more = { { { "Frostbolt", "Fireball" }, "Slow, and while your stacks are up" }, { "Blizzard", "Area, channelled" }, { "IceBarrier", "Shield" },
-			{ "Shoot", "Wand", "want" }, { "ManaShield", "Shield", "want" } },
-		old = { { "IceLance", "Moving", "old" }, { "Fireball", "Not used by this build", "old" }, { "Scorch", "Not used by this build", "old" },
-			{ "Flamestrike", "Not used by this build", "old" }, { "BlastWave", "Area, close", "old" } },
-	},
-}
-BUILDS.NONE = BUILDS.FROST
--- Optional: not pressed in a fight, or hardly ever.
-local PREP = {
-	{ { "IceArmor", "FrostArmor" }, "Armor", "want" }, { "MageArmor", "Armor", "want" }, { "ArcaneIntellect", "Buff", "want" }, { "ArcaneBrilliance", "Group buff", "want" },
-	{ "ConjureWater", "Conjure", "want" }, { "ConjureFood", "Conjure", "want" },
-	{ "RemoveCurse", "Utility", "want" }, { "SlowFall", "Utility", "want" }, { "WillOfTheForsaken", "Racial", "want" }, { "Cannibalize", "Racial", "want" },
-	{ "FireWard", "Ward", "want" }, { "FrostWard", "Ward", "want" }, { "DampenMagic", "Buff", "want" },
-}
--- Each gem you can conjure: only when they are not all on one key.
-for i, g in ipairs(ME.GEMS) do table.insert(PREP, 6 + i, { g.key, "Mana gem", gem = true }) end
-BS.BUILDS = BUILDS
+local function build(spec)
+	local B = ME.BARS.builds
+	return B[spec or ME.spec] or B.NONE
+end
+
+-- The pages the main bar has for you, the one this build fights in first.
+local PLAIN = { { first = 1 } }
+local function pages(spec)
+	local defs = ME.BARS and ME.BARS.pages
+	if not defs then return PLAIN end
+	local b, out = build(spec), {}
+	local function open(k) return not defs[k].needs or ME.FirstKnown(unpack(defs[k].needs)) ~= nil end
+	local base
+	for _, k in ipairs(b.base) do if open(k) then base = k break end end
+	if not base then return PLAIN end
+	local function add(k)
+		local d = defs[k]
+		out[#out + 1] = { key = k, first = d.first, name = d.name, short = d.short, list = b.pages and b.pages[k] or d.list }
+	end
+	add(base)
+	local rest = {}
+	for k in pairs(defs) do if k ~= base and open(k) then rest[#rest + 1] = k end end
+	table.sort(rest, function(x, y) return defs[x].first < defs[y].first end)
+	for _, k in ipairs(rest) do add(k) end
+	return out
+end
+BS.Pages = pages
+
+-- The bars this works on: { first slot, key binding, page, extra }. The main
+-- bar, the other bars, then (extra) what else the main bar shows.
+local function barList()
+	local out, pg = {}, pages()
+	for _, bar in ipairs(ME.ActionBars) do
+		out[#out + 1] = bar[1] == 1 and { pg[1].first, bar[2], page = pg[1] } or bar
+	end
+	for i = 2, #pg do out[#out + 1] = { pg[i].first, ME.ActionBars[1][2], page = pg[i], extra = true } end
+	return out
+end
+-- Slots 73 to 120 are the main bar's too: what a stance, a form or stealth
+-- puts there.
+local function isMain(first) return first == 1 or (first >= 73 and first <= 120) end
 
 -- "Known" and "which spell" for the one key as well.
-local GEMS = ME.ALLGEMS
+-- (Mana gems: a mage's, ME.ALLGEMS.)
+local GEMS = "ManaGems"
 local function known(key)
-	if key == GEMS then return ME.Gems:Usable() end
+	if key == GEMS then return ME.Gems ~= nil and ME.Gems:Usable() end
 	return ME.Known(key)
 end
+local function gemsOn(slot) return ME.Gems ~= nil and ME.Gems.OnSlot(slot) end
 local function idOf(key)
 	if key == GEMS then return GEMS end
 	return ME.Spell(key)
@@ -115,8 +123,10 @@ end
 -- 3: the rest) and what is optional (tier 4).
 -- had: keys on your bars now (the "old" ones are only kept, never added).
 -- skip: spells you have told it to leave out.
-local function wantedList(spec, had, skip)
-	local b = BUILDS[spec] or BUILDS.FROST
+-- away: spells with a place on another page of the main bar; they need no
+-- second button.
+local function wantedList(spec, had, skip, away)
+	local B, b = ME.BARS, build(spec)
 	local seen = {}
 	for k in pairs(skip or {}) do seen[k] = true end
 	local oneKey = not seen[GEMS] and known(GEMS)
@@ -141,10 +151,18 @@ local function wantedList(spec, had, skip)
 		end
 		return l
 	end
-	local roles = {}
-	for i, e in ipairs(b.first) do roles[i] = pick(e) or false end
-	for i, e in ipairs(UTILITY) do roles[#b.first + i] = pick(e) or false end
-	local pull, big, more = picks(1, b.pull), picks(2, b.big), picks(3, b.more)
+	local roles, after = {}, b.pull
+	local list = pages(spec)[1].list
+	if list then
+		after = {}
+		for i, e in ipairs(list) do
+			if i <= ROLES then roles[i] = pick(e) or false else after[#after + 1] = e end
+		end
+	elseif b.first then
+		for i, e in ipairs(b.first) do roles[i] = pick(e) or false end
+		for i, e in ipairs(B.utility) do roles[#b.first + i] = pick(e) or false end
+	end
+	local pull, big, more = picks(1, after or {}), picks(2, b.big), picks(3, b.more)
 	local fight = {}
 	for i = 1, ROLES do
 		local e = roles[i]
@@ -159,16 +177,40 @@ local function wantedList(spec, had, skip)
 		if e then e.tier = 1 fight[#fight + 1] = e end
 	end
 	for _, l in ipairs({ pull, big, more }) do for _, e in ipairs(l) do fight[#fight + 1] = e end end
-	local rest = picks(4, PREP)
-	for _, e in ipairs(picks(4, b.old)) do rest[#rest + 1] = e end
+	local rest = picks(4, B.prep)
+	for _, e in ipairs(picks(4, b.old or {})) do rest[#rest + 1] = e end
 	-- Anything else of yours that was on the bars keeps a button too.
 	local others = {}
-	for k in pairs(had) do if not seen[k] and known(k) then others[#others + 1] = k end end
+	for k in pairs(had) do if not seen[k] and known(k) and not (away and away[k]) then others[#others + 1] = k end end
 	table.sort(others)
 	for _, k in ipairs(others) do rest[#rest + 1] = { key = k, label = "Was on your bars", kind = "old", tier = 4 } end
 	return fight, rest
 end
 BS.Wanted = wantedList
+
+-- What you press on another page of the main bar, in order: { key, label,
+-- kind, tier }.
+local function pageList(page, had, skip)
+	local seen, roles, after = {}, {}, {}
+	for k in pairs(skip or {}) do seen[k] = true end
+	for i, e in ipairs(page.list or {}) do
+		local x = false
+		for _, k in ipairs(type(e[1]) == "table" and e[1] or { e[1] }) do
+			if known(k) then
+				if not seen[k] and (e[3] ~= "old" or had[k]) then seen[k] = true x = { key = k, label = e[2], kind = e[3], tier = 1 } end
+				break
+			end
+		end
+		if i <= ROLES then roles[i] = x elseif x then after[#after + 1] = x end
+	end
+	local out = {}
+	for _, x in ipairs(roles) do
+		if not x then for j, a in ipairs(after) do if not a.kind then x = table.remove(after, j) break end end end
+		if x then out[#out + 1] = x end
+	end
+	for _, x in ipairs(after) do out[#out + 1] = x end
+	return out
+end
 
 ---------------------------------------------------------------------------
 -- Reading the bars
@@ -180,13 +222,20 @@ BS.Ease = ease
 -- First slot -> the bar's frame. The main bar is always there.
 local FRAMES = { [61] = "MultiBarBottomLeft", [49] = "MultiBarBottomRight", [25] = "MultiBarRight", [37] = "MultiBarLeft",
 	[145] = "MultiBar5", [157] = "MultiBar6", [169] = "MultiBar7" }
-local LABELS = { [1] = "Main bar", [61] = "Bar 2", [49] = "Bar 3", [25] = "Bar 4", [37] = "Bar 5", [145] = "Bar 6", [157] = "Bar 7", [169] = "Bar 8" }
+local NAMES = { [1] = "Main bar", [61] = "Bar 2", [49] = "Bar 3", [25] = "Bar 4", [37] = "Bar 5", [145] = "Bar 6", [157] = "Bar 7", [169] = "Bar 8" }
+local function label(first)
+	if not isMain(first) then return NAMES[first] end
+	local pg = pages()
+	for _, page in ipairs(pg) do if page.first == first and page.name and #pg > 1 then return "Main bar, " .. page.name end end
+	return NAMES[1]
+end
 -- These hold what you need in a fight, as many of them as that takes.
-local FIGHT = { [1] = true, [61] = true, [49] = true }
+local function inFights(first) return first == 61 or first == 49 or isMain(first) end
 -- How many buttons of a bar you can see (0: the bar is off).
 local function barSize(first)
-	local f = first == 1 and (G("MainActionBar") or G("MainMenuBar")) or (FRAMES[first] and G(FRAMES[first]))
-	if first ~= 1 and not (type(f) == "table" and f.IsShown and ME.Bool(ME.Try(f.IsShown, f))) then return 0 end
+	local main = isMain(first)
+	local f = main and (G("MainActionBar") or G("MainMenuBar")) or (FRAMES[first] and G(FRAMES[first]))
+	if not main and not (type(f) == "table" and f.IsShown and ME.Bool(ME.Try(f.IsShown, f))) then return 0 end
 	local n = type(f) == "table" and ME.Plain(f.numButtonsShowable)
 	return type(n) == "number" and n >= 1 and math.min(12, math.floor(n)) or 12
 end
@@ -219,13 +268,13 @@ local function signature(slot, kind, id)
 	end
 	return ("=%s:%s"):format(tostring(kind), tostring(ME.Plain(id)))
 end
--- What is on a button now, as Undo notes it: a mage spell's ID, the gem key,
+-- What is on a button now, as Undo notes it: a class spell's ID, the gem key,
 -- false for an empty one, a signature for something else.
 local function onSlot(slot)
 	local real, kind, id = ME.ActionSpellID(slot, true)
 	if kind == nil then return false end
 	if kind == "spell" and real and ME.KeyForSpell(real) then return real end
-	if kind == "macro" and ME.Gems.OnSlot(slot) then return GEMS end
+	if kind == "macro" and gemsOn(slot) then return GEMS end
 	return signature(slot, kind, kind == "spell" and real or id)
 end
 local function isThing(was) return type(was) == "string" and was:sub(1, 1) == "=" end
@@ -239,7 +288,8 @@ local function bestKey(keys)
 end
 
 -- Every button you can see:
--- { slot, bar, i, key (binding), cost, id, name, spell (catalogue key),
+-- { slot, bar, i, extra (another page of the main bar), key (binding), cost,
+--   id, name, spell (catalogue key),
 --   kind, lost,
 --   thing (not a spell to lay out, but yours: what it is; tag tells it apart),
 --   was (what is on it, as onSlot says it), locked (why it stays put) }
@@ -248,10 +298,10 @@ function BS:Read(kp)
 	local list, bySpell = {}, {}
 	local r = record()
 	local pins = r.pins
-	for order, bar in ipairs(ME.ActionBars) do
+	for order, bar in ipairs(barList()) do
 		for i = 1, barSize(bar[1]) do
 			local slot = bar[1] + i - 1
-			local s = { slot = slot, bar = bar[1], order = order, i = i }
+			local s = { slot = slot, bar = bar[1], order = order, i = i, extra = bar.extra }
 			local cmd = bar[2] .. i
 			local keys = ME.BarKeys.Keys(cmd)
 			s.key, s.cost = bestKey(keys)
@@ -270,8 +320,13 @@ function BS:Read(kp)
 				if not s.spell then s.thing, s.tag = "Other spell", signature(slot, kind, real)
 				elseif s.spell == "FireballR1" and not ME.CheapKey(real) then s.lost, s.unused = true, true
 				elseif not ME.Known(s.spell) then s.lost = true
-				else bySpell[s.spell] = bySpell[s.spell] or {} table.insert(bySpell[s.spell], s) end
-			elseif kind == "macro" and ME.Gems.OnSlot(slot) then
+				else
+					-- (Each page of the main bar by itself.)
+					local at = (s.extra and s.bar or 0) .. s.spell
+					bySpell[at] = bySpell[at] or {}
+					table.insert(bySpell[at], s)
+				end
+			elseif kind == "macro" and gemsOn(slot) then
 				s.id, s.spell, s.name = GEMS, GEMS, ME.SpellLabel(GEMS)
 			elseif kind then
 				s.thing, s.tag = kind == "macro" and "Your macro" or kind == "item" and "Item" or "Not a spell", signature(slot, kind, id)
@@ -296,8 +351,8 @@ function BS:Read(kp)
 	-- A low rank next to the full one is there on purpose (a rank 1
 	-- Frostbolt to slow), and so is one kept in the rank check.
 	local keep = ME.db.lowrank and ME.db.lowrank.keep or {}
-	for key, slots in pairs(bySpell) do
-		local best = ME.Spell(key)
+	for _, slots in pairs(bySpell) do
+		local best = ME.Spell(slots[1].spell)
 		local bestRank, full = rankOf(best), false
 		for _, s in ipairs(slots) do if s.id == best then full = true end end
 		for _, s in ipairs(slots) do
@@ -321,7 +376,7 @@ BS.MODES = {
 
 local function savedLayout() return record().layouts[ME.spec] end
 local function gemSpell(key)
-	for _, g in ipairs(ME.GEMS) do if g.key == key then return true end end
+	for _, g in ipairs(ME.GEMS or {}) do if g.key == key then return true end end
 	return false
 end
 
@@ -400,7 +455,7 @@ local function bestLayout(c, p)
 			else move[#move + 1] = t end
 		end
 	end
-	local spots = c.sorted(function(s) return fight[s.bar] and 2 or FIGHT[s.bar] and 1 or 0 end, true)
+	local spots = c.sorted(function(s) return fight[s.bar] and 2 or inFights(s.bar) and 1 or 0 end, true)
 	local spare = c.sorted(function(s) return fight[s.bar] and 1 or 0 end, true)
 	for _, t in ipairs(move) do
 		place(c.entry(t), firstOf(spots, used, function(s) return not fight[s.bar] end) or not used[t.slot] and t or firstOf(spare, used))
@@ -432,7 +487,7 @@ local function keptLayout(c, saved, skip, slots)
 	local used, placed, info = c.used, c.placed, c.info
 	local needs = c.needs
 	-- Bar 4 and up before Bar 3, 2 and the main bar, for optional spells.
-	local rest = c.sorted(function(s) return (s.cost and 0 or 10) + (FIGHT[s.bar] and 4 - s.order or 0) end)
+	local rest = c.sorted(function(s) return (s.cost and 0 or 10) + (inFights(s.bar) and 4 - s.order or 0) end)
 	-- An empty button for a spell the build needs, or else one that holds
 	-- something it can do without: a spell it does not use, a second button.
 	local function makeRoom()
@@ -502,11 +557,93 @@ local function keptLayout(c, saved, skip, slots)
 	end
 end
 
+-- Another page of the main bar: what you press there, on its easiest keys
+-- first. Your own buttons on it stay; so does a spell this does not ask for,
+-- while a button is free. slots: that page's buttons. Returns { list, placed,
+-- had, covered }.
+local layPage
+function layPage(page, slots, used, mode, saved, skip)
+	local had, covered, free, placed = {}, {}, {}, {}
+	for _, s in ipairs(slots) do
+		if s.covers then covered[s.covers] = true end
+		if not s.locked then
+			if s.thing then used[s.slot] = { key = s.tag .. "@" .. s.slot, label = s.thing, thing = s }
+			else
+				free[#free + 1] = s
+				if s.spell and not s.lost and not skip[s.spell] then had[s.spell] = true end
+			end
+		end
+	end
+	table.sort(free, function(a, b)
+		local ca, cb = a.cost or 1000 + a.i, b.cost or 1000 + b.i
+		if ca == cb then return a.i < b.i end
+		return ca < cb
+	end)
+	local list, info = pageList(page, had, skip), {}
+	for _, e in ipairs(list) do info[e.key] = e end
+	local function put(s, e) used[s.slot], placed[e.key] = e, placed[e.key] or s end
+	local function entry(key)
+		if not info[key] then
+			info[key] = { key = key, label = "Was on this bar", kind = "old", tier = 4 }
+			list[#list + 1] = info[key]
+		end
+		return info[key]
+	end
+	local function stay() -- what is there and still yours, where nothing else goes
+		for _, s in ipairs(free) do
+			if not used[s.slot] and s.spell and had[s.spell] and not s.lost and (mode == "swap" or not placed[s.spell]) then put(s, entry(s.spell)) end
+		end
+	end
+	if saved then
+		for _, s in ipairs(free) do
+			local key = saved.slots[s.slot]
+			if (key == nil or isThing(key)) and had[s.spell or ""] and not s.lost then key = s.spell end
+			if key and not isThing(key) and known(key) and not skip[key] then put(s, entry(key)) end
+		end
+	elseif mode == "swap" then stay() end
+	for _, e in ipairs({ unpack(list) }) do
+		local new = e.kind ~= "old" and (had[e.key] or not covered[e.key])
+		if saved then new = new and (not e.kind or (saved.known and not saved.known[e.key])) end
+		if new and not placed[e.key] then
+			local s = firstOf(free, used)
+			-- Full: the place of one this page does not ask for.
+			if not s and not e.kind then
+				for i = #free, 1, -1 do
+					local u = used[free[i].slot]
+					if u and u.kind == "old" then s = free[i] placed[u.key] = nil break end
+				end
+			end
+			if s then put(s, e) end
+		end
+	end
+	if mode == "best" then
+		stay()
+		for _, s in ipairs(free) do
+			local k = s.spell
+			local to = k and had[k] and not placed[k] and firstOf(free, used)
+			if to then put(to, entry(k)) end
+		end
+	end
+	-- A low rank is no use without the full one beside it: when that found no
+	-- room, its button is the spell's.
+	local again = false
+	for _, s in ipairs(slots) do
+		if s.thing and s.beside and not s.locked and not placed[s.spell] and not covered[s.spell] then s.thing, s.tag, s.beside, again = nil, nil, nil, true end
+	end
+	if again then
+		for _, s in ipairs(slots) do used[s.slot] = nil end
+		return layPage(page, slots, used, mode, saved, skip)
+	end
+	return { list = list, placed = placed, had = had, covered = covered }
+end
+
 -- One try at it: fills used (slot -> entry) and placed (key -> slot), and
 -- returns them with what they are based on. out: spells that found no room
 -- for a button of their own in the try before.
-local function layOut(p, slots, out)
+local function layOut(p, all, out)
 	local mode = p.mode
+	local slots = {} -- (without the other pages of the main bar)
+	for _, s in ipairs(all) do if not s.extra then slots[#slots + 1] = s end end
 	-- had: on a button of its own now. covered: on a macro or a pinned
 	-- button, so it need not be added; a button of its own stays all the same
 	-- (your macro may do more, or less, than cast it).
@@ -520,7 +657,12 @@ local function layOut(p, slots, out)
 		end
 	end
 	local skip = record().skip
-	local fight, rest = wantedList(ME.spec, had, skip)
+	local pg, away = pages(), nil
+	if mode == "best" then
+		away = {}
+		for i = 2, #pg do for _, e in ipairs(pageList(pg[i], {}, skip)) do away[e.key] = true end end
+	end
+	local fight, rest = wantedList(ME.spec, had, skip, away)
 	local todo, info = {}, {}
 	for _, l in ipairs({ fight, rest }) do
 		for _, e in ipairs(l) do
@@ -551,12 +693,18 @@ local function layOut(p, slots, out)
 		return l
 	end
 	-- For what you need: a key before none, Bars 1 to 3 before the others.
-	c.needs = c.sorted(function(s) return (s.cost and 0 or 2) + (FIGHT[s.bar] and 0 or 1) end)
+	c.needs = c.sorted(function(s) return (s.cost and 0 or 2) + (inFights(s.bar) and 0 or 1) end)
 	local index = {}
 	for i, s in ipairs(c.needs) do index[s.slot] = i end
 	table.sort(things, function(a, b) return index[a.slot] < index[b.slot] end)
 	p.boss, p.lane, p.fight = nil, nil, nil
 	if mode == "best" then bestLayout(c, p) else keptLayout(c, mode == "saved" and savedLayout(), skip, slots) end
+	c.own, c.pages = slots, {}
+	for i = 2, #pg do
+		local on = {}
+		for _, s in ipairs(all) do if s.extra and s.bar == pg[i].first then on[#on + 1] = s end end
+		c.pages[#c.pages + 1] = layPage(pg[i], on, used, mode, mode == "saved" and savedLayout(), skip)
+	end
 	return c
 end
 
@@ -607,9 +755,23 @@ function BS:Plan(mode, keys)
 	local slots = self:Read(kp)
 	local p = { mode = mode, spec = ME.spec, slots = slots, keys = kp, changes = {}, added = {}, removed = {}, moved = {}, missing = {}, dropped = {}, lost = {}, needs = {}, nokey = 0 }
 	local out, c = {}, nil
-	repeat c = layOut(p, slots, out) until not another(c, slots, out)
-	local used, placed, had, covered, todo, fight = c.used, c.placed, c.had, c.covered, c.todo, c.fight
-	settle(slots, used)
+	repeat c = layOut(p, slots, out) until not another(c, c.own, out)
+	settle(c.own, c.used)
+	-- From here on all pages of the main bar count together.
+	local used, placed, had, covered, todo, fight = c.used, {}, {}, {}, {}, c.fight
+	local listed = {}
+	for _, l in ipairs({ c, unpack(c.pages) }) do
+		for k, s in pairs(l.placed) do placed[k] = placed[k] or s end
+		for k in pairs(l.had) do had[k] = true end
+		for k in pairs(l.covered) do covered[k] = true end
+		for _, e in ipairs(l.todo or l.list) do
+			-- (Optional on another page: no word about it.)
+			if not listed[e.key] and (l == c or not e.kind or e.kind == "old") then listed[e.key] = true todo[#todo + 1] = e end
+		end
+	end
+	for k in pairs(c.had) do -- (left to another page)
+		if not listed[k] and not placed[k] and not record().skip[k] then listed[k] = true todo[#todo + 1] = { key = k, kind = "old" } end
+	end
 	for k in pairs(out) do if not placed[k] then p.dropped[#p.dropped + 1] = k end end
 	table.sort(p.dropped)
 
@@ -741,7 +903,7 @@ local function snapshot(slots)
 	return { slots = out, known = can, at = time() }
 end
 function BS:SaveIfComplete()
-	if busy or InCombatLockdown() or ME.spec == "NONE" or not (ME.specDetected or ME.db.specOverride ~= "AUTO") then return false end
+	if busy or not ME.BARS or InCombatLockdown() or ME.spec == "NONE" or not (ME.specDetected or ME.db.specOverride ~= "AUTO") then return false end
 	local r = record()
 	if r.spec ~= ME.spec then return false end
 	local p = self:Plan("swap")
@@ -895,7 +1057,11 @@ end
 
 function BS.SpecName(spec)
 	spec = spec or ME.spec
-	return spec == "NONE" and "no talents yet" or spec:sub(1, 1) .. spec:sub(2):lower()
+	if spec == "NONE" then return "no talents yet" end
+	if not ME.isMage then
+		for _, t in ipairs(ME.trees) do if t.key == spec then return t.name end end
+	end
+	return spec:sub(1, 1) .. spec:sub(2):lower()
 end
 
 ---------------------------------------------------------------------------
@@ -922,7 +1088,7 @@ end
 local function barNames(list, start)
 	local nums, main = {}, false
 	for _, first in ipairs(list) do
-		local n = LABELS[first]:match("%d+")
+		local n = label(first):match("%d+")
 		if n then nums[#nums + 1] = n else main = true end
 	end
 	local out = #nums > 0 and ((#nums == 1 and "Bar " or "Bars ") .. (#nums == 1 and nums[1] or table.concat(nums, ", ", 1, #nums - 1) .. " and " .. nums[#nums])) or nil
@@ -988,7 +1154,7 @@ local function cell(row, i)
 			GameTooltip:SetText(thingName(t), 1, 1, 1)
 			GameTooltip:AddLine(t.thing .. (s.label and (": " .. s.label) or ""), 0.41, 0.8, 0.94, true)
 			if s.from then
-				GameTooltip:AddLine(("Moves here from %s, button %d, as it is."):format(LABELS[t.bar], t.i), 0.85, 0.85, 0.9, true)
+				GameTooltip:AddLine(("Moves here from %s, button %d, as it is."):format(label(t.bar), t.i), 0.85, 0.85, 0.9, true)
 				GameTooltip:AddLine("Now: " .. now, 0.8, 0.8, 0.8)
 			end
 		else
@@ -1050,19 +1216,21 @@ local function build()
 	win.setKeys:SetPoint("TOPRIGHT", -12, -46)
 	win.setKeys:SetScript("OnClick", function() win.keys = not win.keys BS:Refresh() end)
 	tip(win.setKeys, "Set my keys", "Gives the bars their keys as well: the main bar's own keys (1-12) with Shift held for Bar 2, Ctrl for Bar 3 and Alt for Bar 4. Click a name on the left for another order. Nothing changes until you press Apply, and Undo gives your old keys back.")
-	win.rows = {}
-	for i, bar in ipairs(ME.ActionBars) do
+	win.rows, win.places = {}, { unpack(ME.ActionBars) }
+	for _ = 1, 3 do win.places[#win.places + 1] = { false } end
+	-- (The last three: other pages of the main bar.)
+	for i, bar in ipairs(win.places) do
 		local row = CreateFrame("Frame", nil, win)
 		row:SetSize(WIDTH - 24, SIZE)
 		row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		FX.Font(row.label, 11)
 		row.label:SetTextColor(unpack(FX.UI.dim))
-		row.label:SetText(LABELS[bar[1]])
+		row.label:SetText(NAMES[bar[1]] or NAMES[1])
 		row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		FX.Font(row.sub, 10)
 		row.sub:SetTextColor(unpack(FX.UI.dim))
 		row.sub:SetPoint("BOTTOMLEFT", 0, 2)
-		if bar[1] ~= 1 then
+		if bar[1] and bar[1] ~= 1 then
 			row.hold = FX.Button(row, "", 74, 16, { size = 10, accent = { 0.35, 0.95, 0.45 } })
 			row.hold:SetPoint("BOTTOMLEFT", 0, 0)
 			row.hold:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -1070,7 +1238,7 @@ local function build()
 				if button == "RightButton" then ME.BarKeys:SetMod(bar[1], nil) else ME.BarKeys:Turn(bar[1]) end
 				BS:Refresh()
 			end)
-			tip(row.hold, "The key you hold for " .. LABELS[bar[1]], "Click for the next one: Shift, Ctrl, Alt. The bar that had it gets this one's. Right-click: leave the keys of this bar as they are.")
+			tip(row.hold, "The key you hold for " .. NAMES[bar[1]], "Click for the next one: Shift, Ctrl, Alt. The bar that had it gets this one's. Right-click: leave the keys of this bar as they are.")
 			row.off = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 			FX.Font(row.off, 11)
 			row.off:SetTextColor(unpack(FX.UI.dim))
@@ -1125,14 +1293,24 @@ function BS.Sizes()
 	return n
 end
 
+-- "Arms 12 / Fury 5 / Protection 0"
+local function pointsText()
+	local out = {}
+	if ME.isMage then
+		local pts = ME.specPoints
+		return ("Arcane %d / Fire %d / Frost %d"):format(pts.ARCANE or 0, pts.FIRE or 0, pts.FROST or 0)
+	end
+	for i, t in ipairs(ME.trees) do out[i] = ("%s %d"):format(t.name, t.points) end
+	return #out > 0 and table.concat(out, " / ") or "No talents yet"
+end
+
 function BS:Refresh()
 	if not (win and win:IsShown()) then return end
 	local p = self:Plan(win.mode, win.keys)
 	local kp = p.keys
 	win.plan, win.mode, win.sizes = p, p.mode, BS.Sizes()
-	local pts = ME.specPoints
 	win.title:SetText("Bar swap: " .. self.SpecName())
-	win.subtitle:SetText(("Arcane %d / Fire %d / Frost %d. A preview: nothing changes until you press Apply."):format(pts.ARCANE or 0, pts.FIRE or 0, pts.FROST or 0))
+	win.subtitle:SetText(pointsText() .. ". A preview: nothing changes until you press Apply.")
 	for i, m in ipairs(self.MODES) do
 		win.modes[i]:SetSelected(m[1] == p.mode)
 		win.modes[i]:SetEnabled(m[1] ~= "saved" or savedLayout() ~= nil)
@@ -1146,11 +1324,20 @@ function BS:Refresh()
 	for _, first in ipairs(kp and kp.off or {}) do off[first] = true end
 	if #p.missing > 0 or #p.dropped > 0 then
 		for _, bar in ipairs(ME.ActionBars) do
-			if (FIGHT[bar[1]] or bar[1] == 25) and barSize(bar[1]) == 0 then off[bar[1]] = true break end
+			if (inFights(bar[1]) or bar[1] == 25) and barSize(bar[1]) == 0 then off[bar[1]] = true break end
 		end
 	end
 	local y = -78
-	for _, row in ipairs(win.rows) do
+	-- The main bar, its other pages below it, then the other bars.
+	local pg, rows = pages(), { win.rows[1] }
+	win.rows[1].first, win.rows[1].page = pg[1].first, pg[1]
+	for i = 1, 3 do
+		local row = win.rows[#ME.ActionBars + i]
+		row.first, row.page = pg[i + 1] and pg[i + 1].first or -99, pg[i + 1]
+		rows[#rows + 1] = row
+	end
+	for i = 2, #ME.ActionBars do rows[#rows + 1] = win.rows[i] end
+	for _, row in ipairs(rows) do
 		local any = off[row.first] or false
 		if row.off then
 			row.off:SetShown(any)
@@ -1162,6 +1349,7 @@ function BS:Refresh()
 		end
 		-- What the bar is for, in the best layout.
 		local use = p.fight and (row.first == p.lane and "every fight" or row.first == p.boss and "big cooldowns" or p.fight[row.first] and "needed" or "the rest") or ""
+		if row.page and row.page.short then use = row.page.short end
 		if any or (kp and row.hold) then use = "" end
 		row.sub:SetText(use)
 		row.label:ClearAllPoints()
@@ -1205,14 +1393,20 @@ function BS:Refresh()
 	end
 	if p.fight then
 		local needed, rest = {}, {}
-		for _, bar in ipairs(ME.ActionBars) do
-			if barSize(bar[1]) > 0 then table.insert(p.fight[bar[1]] and needed or rest, bar[1]) end
+		for _, bar in ipairs(barList()) do
+			if not bar.extra and barSize(bar[1]) > 0 then table.insert(p.fight[bar[1]] and needed or rest, bar[1]) end
 		end
-		lines[#lines + 1] = ("|cff69ccf0%s:|r what you need in a fight%s."):format(barNames(needed, true), p.boss and p.boss ~= p.lane and (", big cooldowns first on " .. barNames({ p.boss })) or "")
-			.. (#rest > 0 and (" |cff69ccf0%s:|r optional spells and what is not a mage spell."):format(barNames(rest, true)) or "")
+		lines[#lines + 1] = ("|cff69ccf0%s:|r what you need in a fight%s."):format(barNames(needed, true) .. (pg[2] and pg[1].name and pg[1].first ~= 1 and " in " .. pg[1].name or ""), p.boss and p.boss ~= p.lane and (", big cooldowns first on " .. barNames({ p.boss })) or "")
+			.. (#rest > 0 and (" |cff69ccf0%s:|r optional spells and what is not a %s spell."):format(barNames(rest, true), (ME.className or "class"):lower()) or "")
+	end
+	if pg[2] then
+		local l = {}
+		for i = 2, #pg do l[#l + 1] = pg[i].name end
+		lines[#lines + 1] = ("|cff69ccf0The main bar changes with your %s:|r with %s it shows other buttons, on the same keys. %s what you press there; macros and items on %s stay where they are."):format(
+			ME.BARS.change, #l == 1 and l[1] or table.concat(l, ", ", 1, #l - 1) .. " and " .. l[#l], #l == 1 and "It gets" or "Each gets", #l == 1 and "it" or "them")
 	end
 	if kp then
-		for _, line in ipairs(ME.BarKeys:Lines(kp, function(first) return LABELS[first] end)) do lines[#lines + 1] = line end
+		for _, line in ipairs(ME.BarKeys:Lines(kp, function(first) return NAMES[first] end)) do lines[#lines + 1] = line end
 		-- "[mod:shift]" in a macro: the bars take that key first now.
 		local look, seen = {}, {}
 		for _, s in ipairs(next(kp.lists) and p.slots or {}) do
@@ -1263,6 +1457,7 @@ end
 function BS:IsShown() return win ~= nil and win:IsShown() and true or false end
 -- keys: with "Set my keys" switched on.
 function BS:Open(mode, keys)
+	if not ME.BARS then ME:Print("Bar swap needs the part of your class: copy every folder of the download into AddOns.") return end
 	if not win then build() end
 	win.mode, win.keys = mode or self:DefaultMode(), keys and true or false
 	win:Show()
@@ -1274,6 +1469,7 @@ end
 
 -- /ce bars list: what it reads, in chat.
 function BS:List()
+	if not ME.BARS then return end
 	local p = self:Plan()
 	ME:Print(("Bar swap: %s, layout '%s', %d buttons seen, %d change%s."):format(self.SpecName(), p.mode, #p.slots, #p.changes, #p.changes == 1 and "" or "s"))
 	if #p.changes == 0 then ME:Print("  Nothing to do: your bars match.") end
@@ -1298,7 +1494,7 @@ end
 -- Once the talents have settled: a new build opens the window (it still
 -- changes nothing by itself); the first time only a line in chat.
 function BS:CheckBuild()
-	if ME.spec == "NONE" or not ME.specDetected then return end
+	if not ME.BARS or ME.spec == "NONE" or not ME.specDetected then return end
 	local r = record()
 	local old = r.spec
 	r.spec = ME.spec

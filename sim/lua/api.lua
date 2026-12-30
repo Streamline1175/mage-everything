@@ -325,7 +325,13 @@ A["C_Secrets.HasSecretRestrictions"] = function() return W.restricted("any") end
 ---------------------------------------------------------------------------
 local function S(x) return W.spell(reveal(x)) end
 A["C_Spell.GetSpellName"] = function(id) local s = S(id) return s and s.name or W.gatheringName(reveal(id)) end
-A["C_Spell.GetSpellTexture"] = function(id) local s = S(id) return s and (s.icon or 136243), s and (s.icon or 136243) end
+A["C_Spell.GetSpellTexture"] = function(id)
+	local s = S(id)
+	local c = not s and SIMCLASSES and SIMCLASSES[P.class]
+	local t = c and (c.talents[reveal(id)] or c.talents[tostring(reveal(id))])
+	local icon = s and (s.icon or 136243) or t and t[4]
+	return icon, icon
+end
 A["C_Spell.GetSpellInfo"] = function(id)
 	local s = S(id)
 	if not s then return nil end

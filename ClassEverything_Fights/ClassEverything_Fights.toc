@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Class|r Everything: Fights
 ## Notes: Loads by itself with a class part: the engine behind the spell suggestions, and the heal suggestions.
 ## Author: Personal use
-## Version: 2.1.0
+## Version: 2.2.0
 ## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
 ## LoadOnDemand: 1
 ## Dependencies: ClassEverything

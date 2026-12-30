@@ -1,103 +1,58 @@
 -- ClassEverything: the talent guide. Where your next talent point goes for
 -- the build you play, said when a point is waiting and shown as a tree
--- (/ce talents). The builds and the order of their points are Method's
--- guides for this version. It only shows: points are always spent by you.
-local ME = ClassEverything
+-- (/ce talents). The talents and the builds, with the order of their points,
+-- come with the class (its Talents.lua): from the guides of Method and MaxDPS
+-- for this version. It only shows: points are always spent by you.
+local _, ME = ...
 local G = ME:NewModule("TalentGuide")
 local FX = ME.FX
 
 local function db() return ME.db.talentGuide end
 local function global(name) return rawget(_G, name) end
 
--- Every mage talent (1.60.1 client data): tree (1 Arcane, 2 Fire, 3 Frost),
--- row, column, ranks, the talent it needs in full, name. A row opens with
--- five points in its tree for every row above it.
-local T = {
-	[6057] = { 1, 1, 1, 2, nil, "Wand Specialization" },
-	[11237] = { 1, 1, 2, 5, nil, "Improved Channeling" },
-	[28574] = { 1, 1, 3, 3, nil, "Arcane Resilience" },
-	[11210] = { 1, 2, 1, 2, nil, "Arcane Subtlety" },
-	[29441] = { 1, 2, 2, 2, nil, "Magic Absorption" },
-	[11213] = { 1, 2, 3, 5, nil, "Arcane Concentration" },
-	[400588] = { 1, 2, 4, 2, nil, "Missile Barrage" },
-	[11247] = { 1, 3, 1, 2, nil, "Arcane Geometry" },
-	[11242] = { 1, 3, 2, 3, nil, "Arcane Impact" },
-	[400574] = { 1, 3, 4, 1, nil, "Arcane Blast" },
-	[11252] = { 1, 4, 1, 2, nil, "Arcane Shielding" },
-	[11255] = { 1, 4, 2, 2, nil, "Improved Counterspell" },
-	[18462] = { 1, 4, 3, 3, 11213, "Arcane Meditation" },
-	[1326079] = { 1, 4, 4, 1, 400574, "Arcane Wrath" },
-	[12043] = { 1, 5, 2, 1, nil, "Presence of Mind" },
-	[11232] = { 1, 5, 3, 5, nil, "Arcane Mind" },
-	[15058] = { 1, 6, 3, 3, nil, "Arcane Instability" },
-	[12042] = { 1, 7, 2, 1, 12043, "Arcane Power" },
-	[18459] = { 2, 1, 2, 5, nil, "Incineration" },
-	[11069] = { 2, 1, 3, 5, nil, "Accelerant" },
-	[11119] = { 2, 2, 1, 5, nil, "Ignite" },
-	[11100] = { 2, 2, 2, 2, nil, "Flame Throwing" },
-	[11103] = { 2, 2, 3, 3, nil, "Impact" },
-	[11083] = { 2, 3, 1, 3, nil, "Burning Soul" },
-	[11108] = { 2, 3, 2, 3, nil, "Improved Flamestrike" },
-	[11366] = { 2, 3, 3, 1, nil, "Pyroblast" },
-	[11078] = { 2, 3, 4, 2, nil, "Improved Fire Blast" },
-	[11095] = { 2, 4, 1, 3, nil, "Improved Scorch" },
-	[11094] = { 2, 4, 2, 2, nil, "Improved Fire Ward" },
-	[400624] = { 2, 4, 3, 1, 11366, "Heating Up" },
-	[29074] = { 2, 4, 4, 3, nil, "Master of Elements" },
-	[11115] = { 2, 5, 2, 3, nil, "Critical Mass" },
-	[11113] = { 2, 5, 3, 1, nil, "Blast Wave" },
-	[11124] = { 2, 6, 3, 3, nil, "Fire Power" },
-	[11129] = { 2, 7, 2, 1, 11115, "Combustion" },
-	[11189] = { 3, 1, 1, 2, nil, "Frost Warding" },
-	[11070] = { 3, 1, 2, 5, nil, "Improved Frostbolt" },
-	[29438] = { 3, 1, 3, 3, nil, "Precision" },
-	[11207] = { 3, 2, 1, 5, nil, "Ice Shards" },
-	[11071] = { 3, 2, 2, 3, nil, "Frostbite" },
-	[11165] = { 3, 2, 3, 2, nil, "Improved Frost Nova" },
-	[11175] = { 3, 2, 4, 3, nil, "Permafrost" },
-	[11160] = { 3, 3, 1, 3, nil, "Frost Channeling" },
-	[11185] = { 3, 3, 2, 3, nil, "Improved Blizzard" },
-	[1312002] = { 3, 3, 3, 1, nil, "Ice Lance" },
-	[16757] = { 3, 4, 1, 2, nil, "Arctic Reach" },
-	[11958] = { 3, 4, 2, 1, nil, "Ice Block" },
-	[11170] = { 3, 4, 4, 3, nil, "Shatter" },
-	[11190] = { 3, 5, 1, 3, nil, "Improved Cone of Cold" },
-	[12472] = { 3, 5, 2, 1, nil, "Cold Snap" },
-	[400647] = { 3, 5, 3, 2, 1312002, "Fingers of Frost" },
-	[11180] = { 3, 6, 3, 5, nil, "Winter's Chill" },
-	[11426] = { 3, 7, 2, 1, 12472, "Ice Barrier" },
-}
-G.TALENTS = T
-
--- The builds, 51 points each, as talent, points, talent, points ... in the
--- order to spend them.
-G.BUILDS = {
-	{ "Arcane / Pyroblast", { 11237, 5, 11210, 2, 11213, 5, 400588, 2, 400574, 1, 1326079, 1, 18462, 3, 11242, 3, 12043, 1, 11232, 5, 15058, 3, 12042, 1, 11069, 1, 18459, 5, 11069, 1, 11119, 5, 11366, 1, 11078, 2, 400624, 1, 29438, 3 } }, -- 32/16/3
-	{ "Pure Arcane", { 29438, 3, 11237, 5, 18459, 5, 11069, 5, 11210, 2, 11213, 5, 400588, 2, 11247, 2, 11242, 3, 400574, 1, 18462, 3, 1326079, 1, 12043, 1, 11232, 5, 15058, 3, 12042, 1, 6057, 2, 11255, 2 } }, -- 38/10/3
-	{ "Fireball / Arcane", { 29438, 3, 18459, 5, 11069, 5, 11119, 5, 11366, 1, 11078, 2, 29074, 2, 400624, 1, 11115, 3, 11095, 3, 11124, 3, 11129, 1, 11237, 5, 11210, 2, 11213, 5, 400588, 2, 400574, 1, 18462, 1, 29074, 1 } }, -- 16/32/3
-	{ "Frostfire and Shatter", { 18459, 5, 11069, 5, 11119, 5, 11366, 1, 11078, 2, 400624, 1, 29074, 1, 11095, 3, 11115, 3, 11124, 3, 11189, 2, 29438, 3, 11207, 5, 11071, 2, 11160, 3, 1312002, 1, 11958, 1, 11170, 3, 400647, 2 } }, -- 0/29/22
-	{ "Frost: dungeons", { 11237, 5, 11210, 2, 400588, 2, 29438, 3, 11070, 5, 11207, 5, 11160, 3, 11185, 3, 1312002, 1, 11958, 1, 11170, 3, 11165, 1, 11190, 3, 12472, 1, 400647, 2, 11180, 5, 11426, 1, 18459, 5 } }, -- 9/5/37
-	{ "Frost: one target", { 11237, 5, 11210, 2, 11213, 2, 400588, 2, 11213, 3, 18459, 5, 11070, 5, 29438, 3, 11207, 5, 1312002, 1, 11160, 3, 11958, 1, 11170, 3, 12472, 1, 400647, 2, 11165, 2, 11180, 5, 11426, 1 } }, -- 14/5/32
-	{ "Frost: raids", { 11070, 5, 29438, 3, 11207, 5, 1312002, 1, 11185, 1, 16757, 2, 11958, 1, 11170, 3, 11190, 3, 12472, 1, 400647, 2, 11180, 5, 11426, 1, 6057, 2, 28574, 3, 11210, 2, 29441, 2, 11213, 5, 11247, 1, 18462, 3 } }, -- 18/0/33
-	{ "Frost: leveling", { 11070, 5, 29438, 3, 11071, 2, 1312002, 1, 11071, 1, 11207, 3, 11958, 1, 11170, 3, 11207, 1, 400647, 2, 11190, 2, 12472, 1, 11180, 5, 11426, 1, 11190, 1, 11207, 1, 11237, 5, 11213, 5, 400588, 2, 11210, 2, 400574, 1, 18462, 3 } }, -- 18/0/33
-}
-local LEVELING = #G.BUILDS
-
+-- Of the class, once its part has loaded (see ready):
+--   T[spell] = { tree, row, column, ranks, the talent or talents it needs in
+--              full, name }. A row opens with five points in its tree for
+--              every row above it
+--   BUILDS   { name, { talent, points, ... in the order to spend them }, src,
+--              lv = a leveling build, upto, done }
+--   TREES    { name, colour }
+local T, BUILDS, TREES
 -- The choices of the option: 1 is by your talents, then the builds.
 G.CHOICES = { "By my talents" }
-for i, b in ipairs(G.BUILDS) do
-	G.CHOICES[i + 1] = b[1]
-	b.target = {}
-	local order = b[2]
-	for k = 1, #order, 2 do b.target[order[k]] = (b.target[order[k]] or 0) + order[k + 1] end
+
+local function ready()
+	if T then return true end
+	local D = ME.TALENT_GUIDE
+	if not D then return false end
+	for i, b in ipairs(D.builds) do
+		G.CHOICES[i + 1] = b[1]
+		b.target = {}
+		local order = b[2]
+		for k = 1, #order, 2 do b.target[order[k]] = (b.target[order[k]] or 0) + order[k + 1] end
+	end
+	T, BUILDS, TREES = D.talents, D.builds, D.trees
+	G.TALENTS, G.BUILDS = T, BUILDS
+	return true
 end
+G.Ready = ready
+
+-- What you picked, for each class: 1, or a build's number + 1.
+local function chosen()
+	local d, c = db(), ME.class or "MAGE"
+	-- (Up to 2.1.0 only the mage had this.)
+	if d.build then d.choice.MAGE, d.build = tonumber(d.build) or 1, nil end
+	return tonumber(d.choice[c]) or 1
+end
+G.Choice = chosen
+local function choose(n) chosen() db().choice[ME.class or "MAGE"] = n end
 
 local names = {}
 function G.Name(id)
 	if not names[id] then
 		local S = global("C_Spell")
 		local n = S and S.GetSpellName and ME.Plain((ME.Try(S.GetSpellName, id)))
-		if type(n) ~= "string" or n == "" then return T[id] and T[id][6] or tostring(id) end
+		if type(n) ~= "string" or n == "" then return T and T[id] and T[id][6] or tostring(id) end
 		names[id] = n
 	end
 	return names[id]
@@ -129,21 +84,34 @@ local function fit(build, ranks, spent)
 	return outside, early
 end
 
--- The build with the fewest points outside it (index). With no point spent
--- yet: the leveling build.
-function G:Pick(ranks, spent)
-	if spent == 0 then return LEVELING end
-	local best, bestOut, bestEarly
-	for i, b in ipairs(G.BUILDS) do
-		local out, early = fit(b, ranks, spent)
-		if not best or out < bestOut or (out == bestOut and early > bestEarly) then best, bestOut, bestEarly = i, out, early end
+-- The build with the fewest points outside it (index); where two fit the
+-- same, one for leveling on the way up. With no point spent yet: the first
+-- leveling build.
+function G:Pick(ranks, spent, level)
+	local best, bestOut, bestEarly, bestLv
+	for i, b in ipairs(BUILDS) do
+		if not b.upto or (level or 60) <= b.upto then
+			if spent == 0 then
+				if b.lv then return i end
+			else
+				local out, early = fit(b, ranks, spent)
+				local lv = b.lv and (level or 60) < 60 or false
+				if not best or out < bestOut or (out == bestOut and (early > bestEarly or (early == bestEarly and lv and not bestLv))) then
+					best, bestOut, bestEarly, bestLv = i, out, early, lv
+				end
+			end
+		end
 	end
-	return best
+	return best or 1
 end
 
 local function openFor(id, ranks, points)
 	local t = T[id]
 	if points[t[1]] < 5 * (t[2] - 1) then return false end
+	if type(t[5]) == "table" then
+		for _, n in ipairs(t[5]) do if (ranks[n] or 0) < T[n][4] then return false end end
+		return true
+	end
 	return not t[5] or (ranks[t[5]] or 0) >= T[t[5]][4]
 end
 
@@ -191,16 +159,16 @@ function G:Status()
 	if cached ~= nil then return cached or nil end
 	cached = false
 	local level = tonumber((ME.Plain((UnitLevel("player"))))) or 0
-	if not ME.talentsRead or level < 10 then return nil end
+	if not ready() or not ME.talentsRead or level < 10 then return nil end
 	local ranks, spent = {}, 0
 	for id, r in pairs(ME.talents) do
 		if T[id] then ranks[id] = r spent = spent + r end
 	end
-	local chosen = (tonumber(db().build) or 1) - 1
-	local index = G.BUILDS[chosen] and chosen or self:Pick(ranks, spent)
-	local build = G.BUILDS[index]
+	local mine = chosen() - 1
+	local index = BUILDS[mine] and mine or self:Pick(ranks, spent, level)
+	local build = BUILDS[index]
 	local left = pointsLeft()
-	local s = { build = build, index = index, auto = not G.BUILDS[chosen], ranks = ranks, spent = spent, left = left, level = level, outside = {} }
+	local s = { build = build, index = index, auto = not BUILDS[mine], ranks = ranks, spent = spent, left = left, level = level, outside = {} }
 	s.path = self:Path(build, ranks, math.max(0, left + math.max(0, 60 - level)))
 	for i, p in ipairs(s.path) do p.level = i > left and level + i - left or nil end
 	for id, r in pairs(ranks) do
@@ -254,7 +222,7 @@ function G:Reminder(list)
 	local s = self:Status()
 	local p = s and s.left > 0 and s.path[1]
 	if not p then return end
-	list[#list + 1] = { key = "ArcaneIntellect", label = s.left > 1 and ("Talents (%d)"):format(s.left) or "Talent", icon = iconOf(p.id),
+	list[#list + 1] = { key = "Talents", label = s.left > 1 and ("Talents (%d)"):format(s.left) or "Talent", icon = iconOf(p.id),
 		title = "Next talent point: " .. G.Label(p), click = global("TalentMicroButton") or global("PlayerSpellsMicroButton"), info = true,
 		tipFn = function()
 			local tip = { "Build: " .. s.build[1] }
@@ -341,7 +309,6 @@ local win
 local CELL, STEP, TOP, LEFT = 36, 46, 86, 16
 local TREE_W = 4 * STEP + 14
 local WIDTH = LEFT * 2 + 3 * TREE_W - 14 - (STEP - CELL)
-local TREES = { { "Arcane", 0.41, 0.8, 0.94 }, { "Fire", 1, 0.5, 0.25 }, { "Frost", 0.5, 0.75, 1 } }
 
 local function cell(id)
 	local t = T[id]
@@ -389,7 +356,7 @@ local function build()
 	win.title, win.subtitle = chrome.title, chrome.subtitle
 	local function step(by)
 		local n = #G.CHOICES
-		db().build = ((tonumber(db().build) or 1) - 1 + by) % n + 1
+		choose((chosen() - 1 + by) % n + 1)
 		G.Forget()
 		ME:Fire("TALENTS_UPDATED")
 	end
@@ -427,7 +394,7 @@ end
 function G:Refresh()
 	if not (win and win:IsShown()) then return end
 	local s = self:Status()
-	win.choice:SetText(G.CHOICES[tonumber(db().build) or 1] or G.CHOICES[1])
+	win.choice:SetText(G.CHOICES[chosen()] or G.CHOICES[1])
 	if not s then
 		win.subtitle:SetText("Your talents cannot be read right now (they start at level 10).")
 		win.info:SetText("")
@@ -475,16 +442,17 @@ function G:Refresh()
 		list[#list + 1] = runText(r)
 	end
 	lines[1] = #list > 0 and "|cffffd100What comes next.|r " .. table.concat(list, "  |cff666666/|r  ")
-		or (s.left > 0 and "The build is complete: this point is yours to place." or "The build is complete.")
+		or s.build.done or (s.left > 0 and "The build is complete: this point is yours to place." or "The build is complete.")
 	local o = outsideText(s)
 	if o then lines[#lines + 1] = "|cffff7766" .. o .. "|r" end
-	lines[#lines + 1] = "|cff888888The numbers on the icons: the level at which that talent's next point comes. Green: done. Red: not in the build. Builds and order: Method's mage guides. They are made for level 60; the arrows at the top show the others.|r"
+	lines[#lines + 1] = ("|cff888888The numbers on the icons: the level at which that talent's next point comes. Green: done. Red: not in the build. Build and order: %s's %s guide. The arrows at the top show the others.|r"):format(s.build.src or "Method", (ME.className or "class"):lower())
 	win.info:SetText(table.concat(lines, "\n"))
 	win:SetHeight(TOP + 7 * STEP + 2 + FX.TextHeight(win.info) + 14)
 end
 
 function G:IsShown() return win ~= nil and win:IsShown() and true or false end
 function G:Open()
+	if not ready() then ME:Print("The talent guide needs the part of your class: copy every folder of the download into AddOns.") return end
 	if not win then build() end
 	G.Forget()
 	win:Show()
@@ -500,7 +468,7 @@ function G:Print()
 	if not s then ME:Print("Your talents cannot be read right now (they start at level 10).") return end
 	ME:Print(("Talent guide: %s%s, %d points spent, %d to spend."):format(s.build[1], s.auto and " (picked by your talents)" or "", s.spent, s.left))
 	for _, r in ipairs(self:Runs(s.path)) do ME:Print("  " .. runText(r)) end
-	if #s.path == 0 then ME:Print("  The build is complete.") end
+	if #s.path == 0 then ME:Print("  " .. (s.build.done or "The build is complete.")) end
 	local o = outsideText(s)
 	if o then ME:Print("  " .. o) end
 end

@@ -100,9 +100,9 @@ for i = 1, 12 do
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	b.text:SetPoint("BOTTOM", 0, 2)
 	b.slot = i
-	b:SetScript("OnClick", function(self) B.UseAction(self.slot) end)
+	b:SetScript("OnClick", function(self) B.UseAction(B.first() + self.slot - 1) end)
 	b:SetScript("OnEnter", function(self)
-		local a = W.actions[self.slot]
+		local a = W.actions[B.first() + self.slot - 1]
 		if not a then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		local kind, id = a.kind, a.id
@@ -112,6 +112,14 @@ for i = 1, 12 do
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	B.buttons[i] = b
 end
+-- The first slot the main bar shows: another one in a stance, a form, stealth.
+local shown
+function B.first()
+	local n = W.bonusBar and W.bonusBar() or 0
+	if shown ~= nil and shown ~= n then shown = n W.fire("UPDATE_BONUS_ACTIONBAR") end
+	shown = n
+	return n > 0 and 61 + 12 * n or 1
+end
 function B.UseAction(slot)
 	local a = W.actions[slot]
 	if not a then return end
@@ -120,8 +128,9 @@ function B.UseAction(slot)
 	else W.useItem(a.id) end
 end
 function B.RefreshBar()
+	local first = B.first()
 	for i, b in ipairs(B.buttons) do
-		local a = W.actions[i]
+		local a = W.actions[first + i - 1]
 		if a then
 			local s = a.kind == "spell" and W.spells[a.id]
 			local it = a.kind == "item" and W.item(a.id)

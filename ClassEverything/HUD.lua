@@ -88,10 +88,27 @@ local function slotName(slot)
 end
 ME.ActionBars, ME.ActionName, ME.ShortKey = BARS, slotName, shortKey
 
+-- The main bar shows other slots in a stance, a form or stealth. First what
+-- it shows now, then the other bars, then what it shows in the others (so a
+-- spell that needs another stance has its key as well).
+local function barsNow()
+	local C = rawget(_G, "C_ActionBar")
+	local n = ME.Plain((ME.Try(type(C) == "table" and C.GetBonusBarOffset or rawget(_G, "GetBonusBarOffset"))))
+	local now = type(n) == "number" and n >= 1 and n <= 4 and 61 + 12 * n or 1
+	local pages = ME.BARS and ME.BARS.pages
+	if now == 1 and not pages then return BARS end
+	local out, more = { { now, BARS[1][2] } }, {}
+	for i = 2, #BARS do out[i] = BARS[i] end
+	for _, p in pairs(pages or {}) do if p.first ~= now then more[#more + 1] = p.first end end
+	table.sort(more)
+	for _, first in ipairs(more) do out[#out + 1] = { first, BARS[1][2] } end
+	return out
+end
+
 local function rebuildBinds()
 	wipe(binds) wipe(exact) wipe(onBar)
 	local low, gems = {}, nil
-	for _, bar in ipairs(BARS) do
+	for _, bar in ipairs(barsNow()) do
 		local shown = not ME.BarSize or ME.BarSize(bar[1]) > 0
 		for i = 1, 12 do
 			local slot = bar[1] + i - 1
@@ -694,10 +711,10 @@ function HUD:OnLogin()
 	end))
 
 	local bindPending
-	local function queueBinds()
+	local function readKeys(wait)
 		if bindPending then return end
 		bindPending = true
-		ME.After(0.5, function()
+		ME.After(wait, function()
 			bindPending = false
 			rebuildBinds()
 			main.key, queue[1].key, queue[2].key, react.key, panicFrame.icon.key = nil, nil, nil, nil, nil
@@ -705,6 +722,9 @@ function HUD:OnLogin()
 			if badge then badge.key = nil end
 		end)
 	end
+	local function queueBinds() readKeys(0.5) end
+	-- A stance, a form or stealth: other buttons on the main bar.
+	ME:On("UPDATE_BONUS_ACTIONBAR", function() readKeys(0.1) end)
 	ME:On("UPDATE_BINDINGS", queueBinds)
 	ME:On("ACTIONBAR_SLOT_CHANGED", queueBinds)
 	ME:On("PLAYER_ENTERING_WORLD", queueBinds)

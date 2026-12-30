@@ -224,7 +224,7 @@ function SIM.Key(key, char)
 	if UI.focus then return true end
 	if W.pressOverride(key) then return true end
 	for i, k in ipairs(SIMBLIZZ.KEYS) do
-		if key == k then W.withHardware(SIMBLIZZ.UseAction, i) return true end
+		if key == k then W.withHardware(SIMBLIZZ.UseAction, SIMBLIZZ.first() + i - 1) return true end
 	end
 	if key == "TAB" then SIM.TargetNearest() return true end
 	if key == "ESCAPE" then

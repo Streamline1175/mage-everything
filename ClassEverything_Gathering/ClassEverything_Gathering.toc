@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Class|r Everything: Gathering
 ## Notes: Loads by itself with Herbalism or Mining, or when you open one of its windows.
 ## Author: Personal use
-## Version: 2.1.0
+## Version: 2.2.0
 ## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
 ## LoadOnDemand: 1
 ## Dependencies: ClassEverything

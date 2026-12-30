@@ -15,7 +15,7 @@ local function G(name) return rawget(_G, name) end
 ME.ICON = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Icon"
 
 -- Everything the menu offers: { icon, label, what it does, hint }.
-local MAGE_ONLY = { ["Bar swap"] = true, ["Talent guide"] = true, ["Portals and teleports"] = true, ["Arrow: reagent vendor"] = true }
+local MAGE_ONLY = { ["Portals and teleports"] = true, ["Arrow: reagent vendor"] = true }
 local function entries()
 	local list = {
 		{ ME.ICON, "Options", function() ME:Open("Options", "Open") end, "Every setting, in tabs" },

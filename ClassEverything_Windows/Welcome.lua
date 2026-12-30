@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["2.2.0"] = {
+		"Bar swap (/ce bars) now works for every class and all three talent trees: what you press in every fight on 1 to 12, big cooldowns on Bar 2, the rest after that. Keys can be set too (/ce bars keys). Nothing changes until you press Apply, and Undo puts it back",
+		"Warriors get a main bar for each stance, druids for cat and bear, rogues for stealth: the game swaps the main bar there, so all of them are laid out. Interrupt, crowd control and charge or escape sit on 7, 8 and 9 throughout",
+		"The talent guide (/ce talents) now covers every class: leveling and level 60 builds from Method and MaxDPS as a tree, with the next talent, its level, and a reminder icon while a point is waiting. The build you choose is kept for each class",
+		"Fixed: the spell display showed no key, or the wrong one, for warriors in a stance and druids in a form",
+	},
 	["2.1.0"] = {
 		"Every class now gets next-spell suggestions, for all three talent trees: warrior, paladin, hunter, rogue, priest, shaman, warlock and druid, tanks and healers included. The same display as the mage has: the spell for now, the next two, a reason and your key",
 		"It follows your talents and what you have learned, so it works while leveling too: a spell you do not have yet is left out",
@@ -1133,7 +1139,7 @@ local function buildPages()
 	if not ME.isMage then
 		for i = #commands, 1, -1 do
 			local c = commands[i]:match("^  /%a+ (%a+)")
-			if c == "portals" or c == "bars" or c == "spec" then table.remove(commands, i) end
+			if c == "portals" or c == "spec" then table.remove(commands, i) end
 		end
 	end
 	p.body = paragraph(p, table.concat(commands, "\n"))

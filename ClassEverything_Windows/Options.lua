@@ -129,10 +129,12 @@ local function define()
 	dropdown(db.lowrank, "mode", "Old spell ranks on action bars", { "Auto (off while another rank checker is on)", "Always", "Off" },
 		"After training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
 	button("Check action bars for old ranks now", "Lists buttons on an old rank (/ce ranks).", function() ME:Open("LowRank", "Check") end)
+	only(ME.BARS ~= nil)
 	button("Bar swap: lay out my bars for this build", "Shows your action bars laid out for your talents: what you press in every fight on the main bar, big cooldowns on Bar 2, optional spells, macros and items after that. One click applies it, one undoes it (/ce bars).", function() ME:Open("BarSwap", "Open") end)
 	button("Bar swap: set my keys too", "The same window with 'Set my keys' on: Shift + 1-12 for Bar 2, Ctrl + 1-12 for Bar 3, Alt + 1-12 for Bar 4, or another order you pick there (/ce bars keys).", function() ME:Open("BarSwap", "Open", nil, true) end)
 	check(db.barswap, "offer", "Offer Bar swap after a respec",
 		"Opens the Bar swap window when your main talent tree changes. It only shows the plan: your bars stay as they are until you press Apply.")
+	only(MAGE)
 	head("Polymorph and wand")
 	check(db.hud, "sheepFocus", "Polymorph always sets focus",
 		"The keys that cast Polymorph from your action bars also make the sheep your focus, so the sheep button re-sheeps the right mob. Clicking the action button with the mouse casts it as before.")
@@ -272,13 +274,15 @@ local function define()
 		"When the bag in your bags is ready and its XP buff is missing, not full, or down to its last five minutes (one minute in the bag then brings back the full two hours). Like the two below: only while you gain XP from kills or quests, on foot, outside towns, and not at the level cap.")
 	check(db.reminders, "xpFood", "Remind: food with the XP bonus", "Most cooked food gives 5% more XP from kills for 15 minutes. Picks the best one for a mage from your bags.")
 	check(db.reminders, "xpTent", "Remind: camping tent", "A Camp Tent beside a campfire fills rested XP up to 5% of a level, once an hour. Shown when you carry one and have less rested XP than that.")
-	only(MAGE)
+	only(ME.TalentGuide ~= nil and ME.TalentGuide.Ready())
 	head("Talent guide")
 	button("Open the talent guide", "Your build as a tree: what is done, what comes next and at which level (/ce talents).", function() ME:Open("TalentGuide", "Open") end)
-	dropdown(db.talentGuide, "build", "Build to follow", ME.TalentGuide and ME.TalentGuide.CHOICES or {}, "By my talents: the guide build your points fit best. The builds and their order are from Method's mage guides.")
+	if ME.TalentGuide then ME.TalentGuide.Choice() end
+	dropdown(db.talentGuide.choice, ME.class or "MAGE", "Build to follow", ME.TalentGuide and ME.TalentGuide.CHOICES or {}, "By my talents: the guide build your points fit best. The builds and their order are from the guides of Method and MaxDPS. Kept for each class.")
 	check(db.talentGuide, "remind", "Remind: talent point to spend", "An icon with the talent that is next. A click opens your talents; you spend the point yourself.")
 	check(db.talentGuide, "announce", "Say the next talent at a level-up", nil)
 	check(db.talentGuide, "mark", "Mark the next talent in the talent window", "A gold frame round it while a point is waiting.")
+	only(MAGE)
 	head("Portal menu")
 	check(db.portals, "enabled", "Portal menu",
 		"The teleport and portal menu (/ce portals). It shows how many runes you carry and greys out what you cannot cast. Off: the menu stays closed.")
@@ -1917,7 +1921,7 @@ end
 ---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
-local MAGE_CMD = { portals = true, spec = true, bars = true, talents = true, gems = true, ranks = true, restock = true, fct = true }
+local MAGE_CMD = { portals = true, spec = true, gems = true, ranks = true, restock = true, fct = true }
 local function help()
 	ME:Print("commands:")
 	-- Only what this character can use.

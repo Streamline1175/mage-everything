@@ -109,7 +109,7 @@ for cl, (mask, treeID) in CLASSES.items():
             ids.append(s)
         cat.append((key(n), n, ids[0]))
     # Passive talents (for ME.TalentRank in the simulator).
-    sim[cl] = {'spells': out, 'talents': {s: [name[s], v[0], v[1]] for s, v in tree.items() if s in name}}
+    sim[cl] = {'spells': out, 'talents': {s: [name[s], v[0], v[1], int((misc.get(s) or {}).get('SpellIconFileDataID') or 0)] for s, v in tree.items() if s in name}}
     folder = f'{ROOT}/ClassEverything_{cl[0] + cl[1:].lower()}'
     os.makedirs(folder, exist_ok=True)
     w = max(len(k) for k, _, _ in cat)

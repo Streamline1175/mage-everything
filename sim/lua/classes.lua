@@ -383,6 +383,14 @@ A.GetShapeshiftFormInfo = function(i)
 		if id then n = n + 1 if n == i then return W.spells[id].icon, f == P.form, true, id end end
 	end
 end
+-- The main bar's other pages (SpellShapeshiftForm.BonusActionBar).
+local BONUS = { ["Battle Stance"] = 1, ["Defensive Stance"] = 2, ["Berserker Stance"] = 3, ["Cat Form"] = 1, ["Bear Form"] = 3, ["Dire Bear Form"] = 3 }
+function W.bonusBar()
+	if P.class == "ROGUE" then return stealthed() and 1 or 0 end
+	return (P.class == "WARRIOR" or P.class == "DRUID") and BONUS[P.form or ""] or 0
+end
+A["C_ActionBar.GetBonusBarOffset"] = function() return W.bonusBar() end
+A["C_ActionBar.GetBonusBarIndex"] = function() local n = W.bonusBar() return n > 0 and 6 + n or 0 end
 A.GetNumShapeshiftForms = function() local n = 0 for _, f in ipairs(FORMS[P.class] or {}) do if W.highest(f) then n = n + 1 end end return n end
 A.GetWeaponEnchantInfo = function()
 	local e = P.enchant or {}

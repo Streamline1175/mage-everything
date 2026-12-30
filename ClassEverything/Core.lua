@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.ClassEverything = ME -- the parts (Packs.lua) work on this same table
 
 ME.name = ADDON
-ME.version = "2.1.0"
+ME.version = "2.2.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -139,7 +139,9 @@ ME.defaults = {
 		gemAll = true, waterLow = 10, foodLow = 10, groupStock = true, oldRank = true, evocate = true,
 		eat = true, eatAt = 0.6, cannibalize = true, healWindow = 30, wand = true, curse = true, trainer = true, nameplates = true,
 		xpBag = true, xpFood = true, xpTent = true, buffs = true },
-	talentGuide = { remind = true, announce = true, mark = true, build = 1 }, -- build: 1 = by your talents
+	talentGuide = { remind = true, announce = true, mark = true,
+		-- The build of each class: 1 = by your talents.
+		choice = { WARRIOR = 1, PALADIN = 1, HUNTER = 1, ROGUE = 1, PRIEST = 1, SHAMAN = 1, MAGE = 1, WARLOCK = 1, DRUID = 1 } },
 	portals = { enabled = true },
 	tsmAge = { remind = true },
 	picklog = { log = true, hours = true, legs = true },

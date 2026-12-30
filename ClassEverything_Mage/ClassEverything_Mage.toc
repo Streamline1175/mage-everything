@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Class|r Everything: Mage
 ## Notes: Loads by itself on a mage: spell suggestions, bar swap, sheep, gems, portals.
 ## Author: Personal use
-## Version: 2.1.0
+## Version: 2.2.0
 ## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
 ## LoadOnDemand: 1
 ## Dependencies: ClassEverything
@@ -13,7 +13,7 @@ Rotation.lua
 SheepButton.lua
 Shield.lua
 MageAlerts.lua
-TalentGuide.lua
+Talents.lua
 MageReminders.lua
 Portals.lua
 Training.lua
@@ -21,6 +21,5 @@ Reagents.lua
 Group.lua
 LowRank.lua
 Gems.lua
-BarKeys.lua
-BarSwap.lua
+Bars.lua
 Procs.lua

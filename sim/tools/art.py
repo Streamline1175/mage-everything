@@ -93,6 +93,9 @@ for cl in json.load(open(os.path.join(SIM, 'data', 'classes.json'))).values():
     for s in cl['spells'].values():
         if s.get('icon'):
             fids.add(str(s['icon']))
+    for s in cl['talents'].values():
+        if len(s) > 3 and s[3]:
+            fids.add(str(s[3]))
 for it in game['items'].values():
     if it.get('icon'):
         fids.add(str(it['icon']))

@@ -12,7 +12,7 @@
 -- are pet buttons). Alt is the game's self-cast key as well: held down, a
 -- spell goes on you and not on your target ("Invalid target" for an attack),
 -- so that is switched off when a bar gets Alt.
-local ME = ClassEverything
+local _, ME = ...
 local BK = ME:NewModule("BarKeys")
 
 local function G(name) return rawget(_G, name) end
