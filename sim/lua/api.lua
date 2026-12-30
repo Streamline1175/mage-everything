@@ -235,6 +235,19 @@ A["C_CombatText.GetCurrentEventInfo"] = function()
 	local i = W.combatTextInfo or {}
 	return i[1], i[2], i[3]
 end
+A["C_StringUtil.RoundToNearestString"] = function(v)
+	local s = tostring(math.floor(reveal(v) + 0.5))
+	return UI.issecret(v) and Secret(s) or s
+end
+-- The game's damage meter: absorbs of this fight by spell. W.meterAbsorbs: {}
+-- where it counts them.
+A["C_DamageMeter.IsDamageMeterAvailable"] = function() return true, "" end
+A["C_DamageMeter.GetCombatSessionSourceFromType"] = function(session, kind)
+	local list, sum = {}, 0
+	local function s(v) return P.combat and W.mode.secrets ~= "off" and Secret(v) or v end
+	for id, n in pairs(kind == 4 and W.meterAbsorbs or {}) do list[#list + 1] = { spellID = s(id), totalAmount = s(n) } sum = sum + n end
+	return { combatSpells = list, maxAmount = s(sum), totalAmount = s(sum) }
+end
 A.UnitGetDetailedHealPrediction = function(t, healer, calc) return calc end
 A.CreateUnitHealPredictionCalculator = function()
 	local c = {}
@@ -679,10 +692,8 @@ local function auraData(a, u)
 		duration = a.duration, expirationTime = a.duration > 0 and (a.start + a.duration) or 0, icon = a.icon, isBossAura = false,
 		isFromPlayerOrPlayerPet = a.mine, isHarmful = a.harmful, isHelpful = not a.harmful, isNameplateOnly = false, isRaid = false,
 		isStealable = false, maxCharges = 0, name = a.name, nameplateShowAll = false, nameplateShowPersonal = a.mine,
-		-- Mana Shield: the amount, and the mana a point costs. W.pointsFixed: a
-		-- client that does not count the amount down.
-		points = a.absorb and { W.restricted("aura") and Secret(W.pointsFixed and a.absorbMax or a.absorb) or W.pointsFixed and a.absorbMax or a.absorb,
-			W.restricted("aura") and Secret(2) or 2 } or {},
+		-- (The shields' amounts: not in Mana Shield's, whose spell lacks the flag.)
+		points = a.absorb and a.name ~= "Mana Shield" and { W.restricted("aura") and Secret(a.absorb) or a.absorb } or {},
 		sourceUnit = a.mine and "player" or nil, spellId = a.spellId, timeMod = 1,
 	}
 end

@@ -354,6 +354,25 @@ resolve = function(st)
 	return rect or nil
 end
 UI.resolve = resolve
+-- A region whose place or size comes from a secret value (a status bar's fill,
+-- or anything anchored to one): what it says about its size is secret too.
+local function anchoringSecret(st, seen)
+	seen = seen or {}
+	if not st or seen[st] then return false end
+	seen[st] = true
+	local bs = st.isBar and st.frame and ST[st.frame]
+	if bs and bs.bar == st.obj then return bs.valueSecret or bs.minMaxSecret or anchoringSecret(bs, seen) end
+	for _, p in ipairs(st.points or {}) do
+		if rawtype(p[2]) == "table" and anchoringSecret(ST[p[2]], seen) then return true end
+	end
+	return false
+end
+local function sized(self, ...)
+	if not anchoringSecret(ST[self]) then return ... end
+	local t = { ... }
+	for i = 1, #t do t[i] = UI.Secret(t[i]) end
+	return unpack(t)
+end
 function UI.NewPass() frameNo = frameNo + 1; rects = {}; resolving = {} end
 function UI.Rect(obj) local st = ST[obj] return st and resolve(st) end
 
@@ -466,31 +485,31 @@ class("ScriptRegion", "Object", { "SimpleScriptRegionAPI", "SimpleScriptRegionRe
 	GetWidth = function(self)
 		local st = S(self)
 		local r = resolve(st)
-		if r then return (r[3] - r[1]) / escale(st) end
+		if r then return sized(self, (r[3] - r[1]) / escale(st)) end
 		if st.kind == "FontString" and (st.w or 0) == 0 then return (textSize(st)) end
 		return st.w or 0
 	end,
 	GetHeight = function(self)
 		local st = S(self)
 		local r = resolve(st)
-		if r then return (r[4] - r[2]) / escale(st) end
+		if r then return sized(self, (r[4] - r[2]) / escale(st)) end
 		return st.h or 0
 	end,
-	GetLeft = function(self) local r = resolve(S(self)) return r and r[1] / escale(S(self)) end,
-	GetRight = function(self) local r = resolve(S(self)) return r and r[3] / escale(S(self)) end,
-	GetBottom = function(self) local r = resolve(S(self)) return r and r[2] / escale(S(self)) end,
-	GetTop = function(self) local r = resolve(S(self)) return r and r[4] / escale(S(self)) end,
+	GetLeft = function(self) local r = resolve(S(self)) return sized(self, r and r[1] / escale(S(self))) end,
+	GetRight = function(self) local r = resolve(S(self)) return sized(self, r and r[3] / escale(S(self))) end,
+	GetBottom = function(self) local r = resolve(S(self)) return sized(self, r and r[2] / escale(S(self))) end,
+	GetTop = function(self) local r = resolve(S(self)) return sized(self, r and r[4] / escale(S(self))) end,
 	GetCenter = function(self)
 		local st = S(self) local r = resolve(st)
 		if not r then return nil end
 		local e = escale(st)
-		return (r[1] + r[3]) / 2 / e, (r[2] + r[4]) / 2 / e
+		return sized(self, (r[1] + r[3]) / 2 / e, (r[2] + r[4]) / 2 / e)
 	end,
 	GetRect = function(self)
 		local st = S(self) local r = resolve(st)
 		if not r then return nil end
 		local e = escale(st)
-		return r[1] / e, r[2] / e, (r[3] - r[1]) / e, (r[4] - r[2]) / e
+		return sized(self, r[1] / e, r[2] / e, (r[3] - r[1]) / e, (r[4] - r[2]) / e)
 	end,
 	GetScaledRect = function(self)
 		local r = resolve(S(self))

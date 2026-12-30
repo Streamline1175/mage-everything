@@ -418,6 +418,7 @@ local function enterCombat()
 	P.combat = true
 	-- As in the client: handlers of PLAYER_REGEN_DISABLED still run before
 	-- the lockdown starts (the last chance to show/hide secure frames).
+	if W.meterAbsorbs then W.meterAbsorbs = {} end -- (a new fight for the damage meter)
 	W.fire("PLAYER_REGEN_DISABLED")
 	P.lockdown = true
 	log("world", "entered combat")
@@ -524,6 +525,7 @@ end
 function W.damagePlayer(amount, from)
 	if not P.alive then return end
 	if W.findAura(P, "Ice Block") then return end
+	-- (Ice Barrier takes a blow first.)
 	local barrier = W.findAura(P, "Ice Barrier") or W.findAura(P, "Mana Shield")
 	if barrier and (barrier.absorb or 0) > 0 then
 		local take = math.min(barrier.absorb, amount)
@@ -532,7 +534,8 @@ function W.damagePlayer(amount, from)
 		-- The game's combat text (damage left, absorbed) and the hit number on
 		-- the portrait. W.noAbsorbAmount: it does not say how much.
 		W.combatTextInfo = { amount, not W.noAbsorbAmount and take or nil }
-		W.fire("COMBAT_TEXT_UPDATE", "ABSORB")
+		if W.meterAbsorbs then W.meterAbsorbs[barrier.spellId] = (W.meterAbsorbs[barrier.spellId] or 0) + take end
+		if not W.noCombatText then W.fire("COMBAT_TEXT_UPDATE", "ABSORB") end
 		W.fire("UNIT_COMBAT", "player", "WOUND", "ABSORB", UI.Secret(amount), 1)
 		if barrier.absorb <= 0 then W.removeAura(P, barrier) end
 		W.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")

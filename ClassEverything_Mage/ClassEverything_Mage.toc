@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Class|r Everything: Mage
 ## Notes: Loads by itself on a mage: spell suggestions, bar swap, sheep, gems, portals.
 ## Author: Personal use
-## Version: 2.2.0
+## Version: 2.2.1
 ## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
 ## LoadOnDemand: 1
 ## Dependencies: ClassEverything

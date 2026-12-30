@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Class|r Everything: Paladin
 ## Notes: Loads by itself on a paladin: what to press, for all three talent trees.
 ## Author: Personal use
-## Version: 2.2.0
+## Version: 2.2.1
 ## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
 ## LoadOnDemand: 1
 ## Dependencies: ClassEverything, ClassEverything_Fights

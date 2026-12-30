@@ -7,14 +7,19 @@
 -- (UnitGetTotalAbsorbs). In combat it is secret: the add-on may show it but
 -- not read it, so it goes straight into the text and the fill.
 --
--- Mana Shield is not in that total: it reads 0 however much is left. Its
--- amount may be in the buff itself (aura.points), which an add-on can also
--- show in combat without reading it. Whether the game counts that number
--- down is checked out of combat, where it can be read: once after a fight
--- in which the shield took a hit, and remembered. Until then, or where it
--- does not count down, the number is only shown while the shield is
--- untouched; after that the icon counts the hits it took, and the fill
--- drains by the absorbed amounts of the game's own combat text.
+-- Mana Shield is not in that total, and nothing else says what is left of
+-- it: of all the shields it is the only one whose spell lacks the flag by
+-- which the game sends the amount in the buff (attribute 8, 0x1000), and its
+-- buff text names no number. So what is left is worked out here:
+--   * The game's combat text says how much of each blow was absorbed, as a
+--     secret number. Secret numbers cannot be added in Lua, but bars can: a
+--     hidden ruler, one unit high for each point the shield can take, gets a
+--     bar for every blow, each starting where the one before ends. What is
+--     free below the last one is what is left, and its height (secret too)
+--     goes into the text and the fill.
+--   * Where the combat text names no amounts: the game's damage meter, once
+--     it was seen to count Mana Shield (it can be read after a fight).
+--   * Neither: the icon counts the blows.
 --
 -- A buff's instance number is never secret, so a shield that breaks in a
 -- fight takes its icon with it.
@@ -34,8 +39,8 @@ local BASE = {
 local COLOR = { IceBarrier = { 0.45, 0.8, 1 }, ManaShield = { 0.75, 0.55, 1 } }
 
 local root, body
--- key -> { at = cast time, max = full absorb, id = aura instance, first =
--- the amount in the buff when it went on, hits = blows it took }
+-- key -> { at = cast time, max = full absorb, id = aura instance, hits =
+-- blows it took, bars = those on the ruler }
 local shields = {}
 
 -- The full absorb of the rank just cast, from its description.
@@ -54,11 +59,13 @@ local function now() return GetTime() end
 -- a cast, "no buff" is not taken to mean the shield is gone.
 local GRACE = 3
 
--- What is known about Mana Shield's own number: { counts = true / false,
--- index = which of the buff's numbers it is, hits = blows seen at all }.
+-- What is known about this client: { hits = blows seen at all, meter =
+-- whether the damage meter counts Mana Shield }.
 local function known()
-	ME.root.manaShield = ME.root.manaShield or {}
-	return ME.root.manaShield
+	local k = ME.root.manaShield or {}
+	ME.root.manaShield = k
+	k.counts, k.index = nil, nil -- (up to 2.2.0)
+	return k
 end
 
 -- Your buffs by instance number (set), or nil when they cannot be read.
@@ -89,37 +96,6 @@ local function findID(key, s)
 	return id
 end
 
--- The numbers of a buff, by instance number.
-local function points(id)
-	local f = id and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID
-	local aura = f and Try(f, "player", id)
-	local list = aura and aura.points
-	if type(list) ~= "table" or ME.issecret(list) then return nil end
-	return list
-end
-local function manaAmount(s)
-	local list = points(s.id)
-	return list and list[known().index or 1]
-end
-
--- Out of combat: note the number a fresh shield starts with, and see
--- whether it has gone down once the shield has been hit.
-local function learn(s)
-	local list = points(s.id)
-	if not list or ME.issecret(list[1]) then return end
-	local k = known()
-	if not s.first then
-		if s.hits > 0 then return end
-		for i, v in ipairs(list) do
-			-- (another of its numbers is the mana it costs)
-			if type(v) == "number" and v >= 50 then k.index, s.first = i, v break end
-		end
-		if s.first then s.max = s.first end
-	elseif s.hits > 0 and k.counts == nil then
-		k.counts = (list[k.index or 1] or s.first) < s.first
-	end
-end
-
 -- Shields still up, as far as can be told: within their minute, and not
 -- seen gone.
 local function active()
@@ -134,7 +110,6 @@ local function active()
 			shields[key] = nil
 		else
 			list[#list + 1] = key
-			if key == "ManaShield" and s.id then Try(learn, s) end
 		end
 	end
 	table.sort(list, function(a, b) return shields[a].at > shields[b].at end)
@@ -149,57 +124,167 @@ local function short(v)
 	return v
 end
 
--- The part of Mana Shield that is gone, as dark bars from the top down: one
--- a blow, each starting where the last one ends, so the game adds up the
--- secret amounts by itself.
-local SPENT_MAX = 14
-local spent = {}
-local function clearSpent() for _, b in ipairs(spent) do b:Hide() end end
-local function addSpent(s, amount)
-	local i = #s.spent + 1
-	if i > SPENT_MAX then return end
-	s.spent[i] = true
-	local b = spent[i]
-	if not b then
-		b = CreateFrame("StatusBar", nil, body.clip)
-		b:SetOrientation("VERTICAL")
-		b:SetReverseFill(true)
-		b:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
-		b:SetStatusBarColor(0, 0, 0, 0.7)
-		b:SetSize(body.clip:GetWidth(), body.clip:GetHeight())
-		if i == 1 then b:SetPoint("TOP", body.clip, "TOP")
-		else b:SetPoint("TOP", spent[i - 1]:GetStatusBarTexture(), "BOTTOM") end
-		spent[i] = b
-	end
-	b:SetMinMaxValues(0, math.max(1, s.max or 1))
-	b:SetValue(amount)
+---------------------------------------------------------------------------
+-- Mana Shield: the ruler
+---------------------------------------------------------------------------
+local BARS_MAX = 60    -- blows on one shield
+local METER_SPAN = 20  -- the damage meter's bars: this many shields long
+local ruler, blows, meterBars, gap = nil, {}, {}, nil
+
+local function newBar()
+	local b = CreateFrame("StatusBar", nil, ruler)
+	b:SetOrientation("VERTICAL")
+	b:SetReverseFill(true) -- from the top down
+	b:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+	b:SetWidth(1)
+	return b
+end
+local function setBar(b, size, value)
+	b:SetHeight(size)
+	b:SetMinMaxValues(0, size)
+	b:SetValue(value)
 	b:Show()
 end
+local function clearRuler()
+	for _, b in ipairs(blows) do b:Hide() end
+end
+local function makeRuler()
+	if ruler then return end
+	ruler = CreateFrame("Frame", nil, body)
+	ruler:SetPoint("TOP", body, "TOP")
+	ruler:SetSize(1, 1)
+	ruler:SetAlpha(0)
+	gap = CreateFrame("Frame", nil, ruler)
+	gap:SetWidth(1)
+end
 
+-- One blow more; amount: secret as a rule.
+local function addBlow(s, amount)
+	makeRuler()
+	local i = s.bars + 1
+	if i > BARS_MAX then error("too many blows") end
+	local b = blows[i]
+	if not b then
+		b = newBar()
+		if i == 1 then b:SetPoint("TOP", ruler, "TOP")
+		else b:SetPoint("TOP", blows[i - 1]:GetStatusBarTexture(), "BOTTOM") end
+		blows[i] = b
+	end
+	setBar(b, s.max, amount)
+	s.bars = i
+end
+
+-- The height between a bar's end and a point below another region's edge.
+local function measure(from, to, edge, below)
+	gap:ClearAllPoints()
+	gap:SetPoint("TOP", from, "BOTTOM")
+	gap:SetPoint("BOTTOM", to, edge, 0, -below)
+	return gap:GetHeight()
+end
+local function leftByBlows(s)
+	return measure(blows[s.bars]:GetStatusBarTexture(), ruler, "TOP", s.max)
+end
+
+---------------------------------------------------------------------------
+-- Mana Shield: the game's damage meter
+---------------------------------------------------------------------------
+-- What Mana Shield absorbed in this fight (may be secret), or nil.
+local function metered()
+	local f = type(C_DamageMeter) == "table" and C_DamageMeter.GetCombatSessionSourceFromType
+	local E = Enum or {}
+	local src = f and Try(f, E.DamageMeterSessionType and E.DamageMeterSessionType.Current or 1, E.DamageMeterType and E.DamageMeterType.Absorbs or 4, Plain(UnitGUID("player")))
+	local list = type(src) == "table" and not ME.issecret(src) and src.combatSpells
+	if type(list) ~= "table" or ME.issecret(list) then return nil end
+	for _, x in ipairs(list) do
+		local id = Plain(x.spellID)
+		-- (One hidden name in the list can only be it.)
+		if id and ME.KeyForSpell(id) == "ManaShield" or (not id and #list == 1) then return x.totalAmount end
+	end
+	for _, x in ipairs(list) do if ME.issecret(x.spellID) then return nil end end
+	return 0
+end
+-- s.base: the meter's number when the shield went on. s.prior: what earlier
+-- fights took of it.
+local function leftByMeter(s)
+	if s.noMeter or not known().meter then return nil end
+	if s.settled then return math.max(0, s.max - (s.prior or 0)) end
+	local total = metered()
+	if type(total) == "nil" then return nil end
+	makeRuler()
+	for i = 1, 2 do
+		if not meterBars[i] then
+			meterBars[i] = newBar()
+			meterBars[i]:SetPoint("TOP", ruler, "TOP")
+		end
+		setBar(meterBars[i], s.max * METER_SPAN, i == 1 and total or s.base)
+	end
+	return measure(meterBars[1]:GetStatusBarTexture(), meterBars[2]:GetStatusBarTexture(), "BOTTOM", s.max - (s.prior or 0))
+end
+
+-- After a fight the meter can be read: does it count Mana Shield, and what
+-- did this fight take of one that is still up?
+local fightHits = 0
+local function settle()
+	if InCombatLockdown() then return end
+	local total, s = Plain(metered()), shields.ManaShield
+	if fightHits > 0 and type(total) == "number" then known().meter = total > 0 end
+	fightHits = 0
+	if s and not s.settled and type(total) == "number" and type(Plain(s.base)) == "number" then
+		s.prior, s.base, s.settled = (s.prior or 0) + math.max(0, total - s.base), 0, true
+	end
+end
+local function fightStarts()
+	fightHits = 0
+	local s = shields.ManaShield
+	if not s then return end
+	if s.fought and not s.settled then s.noMeter = true end
+	s.base, s.settled, s.fought = 0, nil, true
+end
+
+---------------------------------------------------------------------------
+-- Mana Shield: blows
+---------------------------------------------------------------------------
+local function warded() return ME.Remembered("FireWard") or ME.Remembered("FrostWard") end
 -- A blow landed on the shield; amount: what it took of it, if known.
 local function onHit(source, amount)
 	local s = shields.ManaShield
-	if not s then return end
+	-- (Ice Barrier takes a blow first.)
+	if not s or shields.IceBarrier then return end
 	-- Two events tell of the same blow: count each kind, take the larger.
-	s.seen = s.seen or {}
 	s.seen[source] = (s.seen[source] or 0) + 1
 	s.hits = math.max(s.hits, s.seen[source])
 	known().hits = (known().hits or 0) + 1
+	fightHits = fightHits + 1
 	if source == "text" then
-		if type(amount) == "nil" or not pcall(addSpent, s, amount) then s.blind = true end
-	end
+		if type(amount) == "nil" or not pcall(addBlow, s, amount) then s.blind = true end
+	else s.portraitAt = now() end
+end
+-- Blows whose amounts are not known: named without one, or not at all.
+local function blind(s)
+	if not s.blind and (s.seen.portrait or 0) > (s.seen.text or 0) and now() - (s.portraitAt or 0) > 0.5 then s.blind = true end
+	return s.blind or s.bars == 0
 end
 
 -- Mana Shield: the number to show (may be secret), and the line below it.
 local function manaText(s)
-	local k = known()
-	local amount = manaAmount(s)
-	if k.counts and type(amount) ~= "nil" then return amount end
 	-- Untouched: still its full size. In combat only once blows are known to
 	-- be reported here at all.
-	if s.hits == 0 and (k.hits or not InCombatLockdown()) then return s.max end
-	if s.hits == 0 then return nil, "" end
+	if s.hits == 0 then
+		if known().hits or not InCombatLockdown() then return s.max end
+		return nil, ""
+	end
+	local amount
+	if blind(s) then amount = Try(leftByMeter, s) else amount = Try(leftByBlows, s) end
+	if type(amount) ~= "nil" then return amount, ("of %d"):format(s.max) end
 	return nil, ("%d hit%s"):format(s.hits, s.hits == 1 and "" or "s")
+end
+
+-- A number without decimals, secret or not.
+local function whole(v)
+	local f = C_StringUtil and C_StringUtil.RoundToNearestString
+	local text = f and Try(f, v)
+	if type(text) ~= "nil" then return "%s", text end
+	return "%.0f", v
 end
 
 local adopt
@@ -227,20 +312,19 @@ local function render()
 	local none = type(amount) == "nil"
 	if not none then
 		body.fill:SetValue(amount)
-		body.value:SetFormattedText("%s", short(amount))
+		if key == "ManaShield" then body.value:SetFormattedText(whole(amount))
+		else body.value:SetFormattedText("%s", short(amount)) end
 		-- The percent only where the number can be read: the game no longer
 		-- works it out for add-ons.
 		local plain = Plain(amount)
-		note = type(plain) == "number" and ("%d%%"):format(math.min(100, plain / max * 100 + 0.5)) or ""
+		note = type(plain) == "number" and ("%d%%"):format(math.min(100, plain / max * 100 + 0.5)) or note or ""
 	else
 		body.fill:SetValue(max)
 		body.value:SetText(key == "ManaShield" and "" or "?")
 	end
 	body.pct:SetText(note or "")
-	-- Blows without a number: the fill drains by them, or is left out.
-	local drain = key == "ManaShield" and not demo and none
-	body.clip:SetShown(drain and not s.blind)
-	body.fill:SetStatusBarColor(c[1], c[2], c[3], drain and (s.blind or s.hits == 0) and 0.15 or 0.55)
+	-- Blows without a number: no fill that says full.
+	body.fill:SetStatusBarColor(c[1], c[2], c[3], key == "ManaShield" and none and 0.15 or 0.55)
 	local left = s and (s.at + DURATION - now()) or 42
 	body.time:SetText(left > 0 and ("%ds"):format(left + 0.5) or "")
 end
@@ -248,8 +332,16 @@ Shield.Render = render
 function Shield.Body() return body end
 
 local function start(key, at, max, id)
-	if key == "ManaShield" then clearSpent() end
-	shields[key] = { at = at, max = max or 1, id = id, hits = 0, spent = {} }
+	local s = { at = at, max = max or 1, id = id, hits = 0, bars = 0, seen = {}, base = 0 }
+	if key == "ManaShield" then
+		clearRuler()
+		s.fought = InCombatLockdown() and true or nil
+		if s.fought then
+			local base = metered()
+			if type(base) == "nil" then s.noMeter = true else s.base = base end
+		end
+	end
+	shields[key] = s
 end
 
 -- Your own cast: start following it.
@@ -280,11 +372,9 @@ function Shield:Describe()
 	local k = known()
 	local s = shields.ManaShield
 	local function show(v) if type(v) == "nil" then return "-" end return ME.issecret(v) and "hidden" or tostring(v) end
-	local list, nums = s and points(s.id), {}
-	for i = 1, list and #list or 0 do nums[i] = show(list[i]) end
-	return ("Mana Shield %s; number in the buff counts down: %s; hits reported: %d; now: total %s, buff %s, hits %s, amounts %s"):format(
-		s and ("up, full size " .. show(s.max)) or "not up", k.counts == nil and "not known yet" or k.counts and "yes" or "no", k.hits or 0,
-		show(Try(UnitGetTotalAbsorbs, "player")), #nums > 0 and table.concat(nums, "/") or "-", s and s.hits or "-", s and (s.blind and "missing" or #s.spent) or "-")
+	return ("Mana Shield %s; blows reported so far: %d; damage meter counts it: %s (now %s); this one: blows %s by combat text, %s by the portrait, amounts %s, left %s; the game's own total: %s"):format(
+		s and ("up, full size " .. show(s.max)) or "not up", k.hits or 0, k.meter == nil and "not known yet" or k.meter and "yes" or "no", show(metered()),
+		s and s.seen.text or "-", s and s.seen.portrait or "-", s and (s.blind and "missing" or s.bars) or "-", s and show((manaText(s))) or "-", show(Try(UnitGetTotalAbsorbs, "player")))
 end
 
 function Shield:ApplySettings()
@@ -309,12 +399,6 @@ function Shield:OnLogin()
 	fill:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
 	fill:SetFrameLevel(body:GetFrameLevel() + 1)
 	body.fill = fill
-	body.clip = CreateFrame("Frame", nil, body)
-	body.clip:SetSize(SIZE, SIZE)
-	body.clip:SetPoint("CENTER", body.tex)
-	body.clip:SetClipsChildren(true)
-	body.clip:SetFrameLevel(fill:GetFrameLevel() + 1)
-	body.clip:Hide()
 	local top = CreateFrame("Frame", nil, body)
 	top:SetAllPoints()
 	top:SetFrameLevel(fill:GetFrameLevel() + 3)
@@ -342,13 +426,15 @@ function Shield:OnLogin()
 	-- number say so; the amounts are secret.
 	ME:On("COMBAT_TEXT_UPDATE", function(kind)
 		if not shields.ManaShield or ME.issecret(kind) or (kind ~= "ABSORB" and kind ~= "SPELL_ABSORB") then return end
+		-- (A spell on a ward is not Mana Shield's: that takes physical blows.)
+		if kind == "SPELL_ABSORB" and warded() then return end
 		local f = C_CombatText and C_CombatText.GetCurrentEventInfo
 		local _, absorbed = Try(f)
 		onHit("text", absorbed)
 		render()
 	end)
 	ME:On("UNIT_COMBAT", function(unit, _, flag)
-		if unit ~= "player" or not shields.ManaShield or ME.issecret(flag) or flag ~= "ABSORB" then return end
+		if unit ~= "player" or not shields.ManaShield or ME.issecret(flag) or flag ~= "ABSORB" or warded() then return end
 		onHit("portrait")
 		render()
 	end)
@@ -362,7 +448,11 @@ function Shield:OnLogin()
 	-- Read the buffs afresh (the shared buff answer may still be from just
 	-- before the shield went on).
 	ME:On("UNIT_AURA", function(unit) if unit == "player" then ME.ForgetBuffs() update() end end)
-	ME:On("PLAYER_REGEN_ENABLED", update)
+	ME:On("PLAYER_REGEN_DISABLED", fightStarts)
+	ME:On("PLAYER_REGEN_ENABLED", function()
+		update()
+		ME.After(1, function() Try(settle) update() end)
+	end)
 	ME:Listen("DEMO", update)
 	ME:Listen("LOCK_CHANGED", update)
 	-- Seconds left: ticks only while the icon shows.

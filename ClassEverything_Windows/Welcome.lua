@@ -10,6 +10,10 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["2.2.1"] = {
+		"Mana Shield icon: it now shows how much the shield can still take, like Ice Barrier, instead of counting hits. The game does not say what is left of Mana Shield, so the add-on adds up what each blow took of it",
+		"If your client leaves those amounts out, the icon learns from the game's damage meter after a fight, and counts hits until then. /ce diag has a line on it",
+	},
 	["2.2.0"] = {
 		"Bar swap (/ce bars) now works for every class and all three talent trees: what you press in every fight on 1 to 12, big cooldowns on Bar 2, the rest after that. Keys can be set too (/ce bars keys). Nothing changes until you press Apply, and Undo puts it back",
 		"Warriors get a main bar for each stance, druids for cat and bear, rogues for stealth: the game swaps the main bar there, so all of them are laid out. Interrupt, crowd control and charge or escape sit on 7, 8 and 9 throughout",

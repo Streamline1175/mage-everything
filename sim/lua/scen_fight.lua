@@ -217,72 +217,101 @@ local function manaShield(key, name, desc, setup, script)
 			script(e, ns, f, body, txt, hit)
 			e.killAll()
 			e.expect(ns.Errors:Count() == 0, "No errors (" .. ns.Errors:Count() .. ")")
-			W.mode.secrets, W.pointsFixed, W.noAbsorbAmount = "off", nil, nil
+			W.mode.secrets, W.noCombatText, W.noAbsorbAmount, W.meterAbsorbs = "off", nil, nil, nil
 		end })
 end
 
-manaShield("fmanashield", "Mana Shield left: the buff's own number", "Mana Shield is not in the game's absorb total (that says 0). Its amount is in the buff. First fight: the icon counts the hits; after it the add-on sees that the buff's number went down, and from then on it is shown in fights too. A shield that breaks takes the icon with it.",
+manaShield("fmanashield", "Mana Shield left: added up from the blows", "The game says nowhere what is left of Mana Shield (its total of absorbs says 0). Its combat text names what each blow took, as a secret number: hidden bars add those up, and the icon shows what is left, as with Ice Barrier. A new cast starts full, and a shield that breaks takes the icon with it.",
 	nil, function(e, ns, f, body, txt, hit)
+		local function shows(n) return txt(body.value) == tostring(n) end
+		local function fill() return UI.reveal(body.fill:GetValue()) end
 		e.castWait("Mana Shield")
 		e.wait(0.4)
-		e.expect(f:IsShown() and txt(body.value) == "712" and txt(body.pct) == "100%", ("Cast: its full size, not 0 (%s, %s)"):format(txt(body.value), txt(body.pct)))
+		e.expect(f:IsShown() and shows(712) and txt(body.pct) == "100%", ("Cast: its full size (%s, %s)"):format(txt(body.value), txt(body.pct)))
 		e.expect(UI.reveal(UnitGetTotalAbsorbs("player")) == 0, "(the game's total says 0)")
 		W.aggro(e.SC.a)
 		e.wait(0.3)
 		hit(200)
-		e.expect(txt(body.value) == "" and txt(body.pct) == "1 hit" and body.clip:IsShown(), ("First fight ever: hits counted, no number made up (%s, %s)"):format(txt(body.value), txt(body.pct)))
-		W.kill(e.SC.a)
-		e.until_(function() return not P.combat end, 8)
-		e.wait(0.6)
-		e.expect(ns.root.manaShield.counts == true and txt(body.value) == "512", ("After it: the buff's number has gone down, so it is used (%s)"):format(txt(body.value)))
-		local b = SC.spawn("footman", { dist = 20, angle = 0.2, hp = 60000 })
-		W.aggro(b) b.rooted = true
-		e.wait(0.3)
-		hit(112)
-		e.expect(P.combat and txt(body.value) == "400" and not body.clip:IsShown(), "Next fight: what is left, live: " .. txt(body.value))
+		e.expect(P.combat and shows(512) and txt(body.pct) == "of 712" and math.abs(fill() - 512) < 0.01, ("The very first blow: %s %s left, the fill at %d"):format(txt(body.value), txt(body.pct), fill()))
+		e.expect(UI.issecret(body.value:GetText()), "The number is shown without the add-on knowing it")
+		hit(37)
+		for _ = 1, 5 do hit(11) end
+		e.expect(shows(420), "Seven blows: " .. txt(body.value))
 		-- Renewed in the fight.
 		P.cds = {}
 		e.castWait("Mana Shield")
 		e.wait(0.6)
-		e.expect(f:IsShown() and txt(body.value) == "712", "Cast again in the fight: full: " .. txt(body.value))
-		hit(712)
+		e.expect(f:IsShown() and shows(712), "Cast again in the fight: full: " .. txt(body.value))
+		hit(12)
+		e.expect(shows(700), "And counts from there: " .. txt(body.value))
+		W.kill(e.SC.a)
+		e.until_(function() return not P.combat end, 8)
+		e.wait(1.6)
+		e.expect(shows(700), "After the fight: still " .. txt(body.value))
+		local b = SC.spawn("footman", { dist = 20, angle = 0.2, hp = 60000 })
+		W.aggro(b) b.rooted = true
+		e.wait(0.3)
+		hit(100)
+		e.expect(P.combat and shows(600), "The same shield in the next fight: " .. txt(body.value))
+		hit(600)
 		e.expect(P.combat and not f:IsShown(), "Broken in the fight: the icon is gone")
 		-- A new one, still in the fight (the buff is hidden: found by its number).
+		P.cds = {}
 		e.castWait("Mana Shield")
 		e.wait(0.6)
 		hit(12)
-		e.expect(f:IsShown() and txt(body.value) == "700", "Put on in the fight: " .. txt(body.value))
-		e.expect(ns.Shield:Describe():find("counts down: yes") ~= nil, "/mage diag says so")
+		e.expect(f:IsShown() and shows(700), "Put on in the fight: " .. txt(body.value))
+		for _ = 1, 65 do W.damagePlayer(2, b) end
+		e.wait(0.4)
+		e.expect(txt(body.value) == "" and txt(body.pct) == "66 hits", "More blows than bars: the hits are counted (" .. txt(body.pct) .. ")")
+		e.expect(ns.Shield:Describe():find("amounts missing") ~= nil, "/ce diag says so: " .. ns.Shield:Describe())
 	end)
 
-manaShield("fmanafixed", "Mana Shield left: a client that does not say", "The buff's number does not go down: it is not shown once the shield was hit (it would always say full). The hits are counted and the fill drains by what the game's combat text says each one took.",
-	function() W.pointsFixed = true end, function(e, ns, f, body, txt, hit)
+manaShield("fmanafixed", "Mana Shield left: from the damage meter, or only hits", "A client whose combat text names no amounts. First fight: the hits are counted. After it the game's damage meter can be read; when it counted Mana Shield, the next fights show what is left by it. Without that, hits it stays.",
+	function() W.noAbsorbAmount = true W.meterAbsorbs = {} end, function(e, ns, f, body, txt, hit)
+		local function fight(angle)
+			local b = SC.spawn("footman", { dist = 20, angle = angle, hp = 60000 })
+			W.aggro(b) b.rooted = true
+			e.wait(0.3)
+			return b
+		end
+		local function done(u) W.kill(u) e.until_(function() return not P.combat end, 8) e.wait(1.6) end
 		e.castWait("Mana Shield")
 		W.aggro(e.SC.a)
 		e.wait(0.3)
 		hit(100)
 		hit(100)
-		e.expect(txt(body.value) == "" and txt(body.pct) == "2 hits", ("Two hits (%s, %s)"):format(txt(body.value), txt(body.pct)))
-		local bars = { body.clip:GetChildren() }
-		e.expect(#bars == 2 and bars[1]:IsShown() and UI.reveal(bars[2]:GetValue()) == 100, "The fill drains by both")
-		W.kill(e.SC.a)
-		e.until_(function() return not P.combat end, 8)
+		e.expect(txt(body.value) == "" and txt(body.pct) == "2 hits", ("First fight: two hits (%s, %s)"):format(txt(body.value), txt(body.pct)))
+		done(e.SC.a)
+		e.expect(ns.root.manaShield.meter == true and txt(body.value) == "512", "After it: the meter counted them: " .. txt(body.value))
+		local b = fight(0.2)
+		e.wait(0.2)
+		hit(112)
+		e.expect(P.combat and txt(body.value) == "400" and txt(body.pct) == "of 712", ("Next fight, same shield: %s %s"):format(txt(body.value), txt(body.pct)))
+		P.cds = {}
+		e.castWait("Mana Shield")
 		e.wait(0.6)
-		e.expect(ns.root.manaShield.counts == false and txt(body.value) == "", "After the fight: the number has not moved, so it is never shown as what is left (" .. txt(body.value) .. ")")
+		hit(50)
+		e.expect(txt(body.value) == "662", "Cast again in the fight: " .. txt(body.value))
+		done(b)
+		-- Only the portrait tells of blows, and no meter.
 		W.removeAura(P, "Mana Shield")
 		e.wait(4)
 		e.expect(not f:IsShown(), "Shield gone: icon gone")
+		W.noCombatText, W.meterAbsorbs = true, nil
+		P.cds = {}
 		e.castWait("Mana Shield")
 		e.wait(0.5)
-		e.expect(txt(body.value) == "712" and not bars[1]:IsShown(), "A new one is full again: " .. txt(body.value))
-		-- Not even amounts.
-		W.noAbsorbAmount = true
-		local b = SC.spawn("footman", { dist = 20, angle = 0.2, hp = 60000 })
-		W.aggro(b) b.rooted = true
-		e.wait(0.3)
+		e.expect(txt(body.value) == "712", "A new one is full again: " .. txt(body.value))
+		b = fight(0.4)
 		hit(50)
-		e.expect(txt(body.pct) == "1 hit" and not body.clip:IsShown(), "No amounts either: only the hits, no fill that says full")
+		done(b)
+		e.expect(ns.root.manaShield.meter == false, "The meter did not count it: not used any more")
+		b = fight(0.6)
+		hit(50)
+		e.expect(txt(body.pct) == "2 hits" and txt(body.value) == "", "Only the hits, no number made up (" .. txt(body.pct) .. ")")
 	end)
+
 
 add({ key = "fchannel", name = "Interrupts: channels, new targets, heals, range", group = "Fight",
 	desc = "A channelled cast keeps the Counterspell prompt; a target already casting when you click it gets one; an uninterruptible cast and one out of range get none; a heal on your focus comes before a plain bolt.",
