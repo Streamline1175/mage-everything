@@ -24,9 +24,6 @@ local function crowd()
 		if F.near(3) then add("Hellfire", "They are all around you") end
 	end
 end
-local function shards() -- dying: a shard for the bag
-	if F.debuff("Shadowburn") > 0 then return end
-end
 
 local function affliction()
 	nightfall()
@@ -36,6 +33,9 @@ local function affliction()
 	keep("SiphonLife", "Heals you as it ticks")
 	crowd()
 	if not ME.Known("Wrack") then keep("Immolate", "Keep it on the target") end
+	-- Soul Siphon, before Wrack: by yourself the drain hits nearly as hard as
+	-- the bolt, and gives you the health for Life Tap.
+	if not ME.Known("Wrack") and F.talent(17804) > 0 and not F.grouped() and F.debuff("Corruption") > 0 then F.filler("DrainLife", "Filler - and it heals you") end
 	F.filler(ME.FirstKnown("Wrack", "ShadowBolt"), "Filler")
 end
 
@@ -56,7 +56,12 @@ local function destruction()
 	curse()
 	crowd()
 	keep("Immolate", "First: Conflagrate and Incinerate need it")
-	if F.debuff("Immolate") > 0 then add("Conflagrate", "On cooldown", nil, "now") end
+	-- It uses up your Immolate, until Shadow and Flame leaves it there.
+	local burns = F.debuff("Immolate")
+	if burns > 0 then
+		if F.talent(426316) >= 5 then add("Conflagrate", "On cooldown", nil, "now")
+		elseif burns < 4 then add("Conflagrate", "Your Immolate runs out - use it up", nil, "now") end
+	end
 	if F.long() or S.moving then add("Shadowburn", "On cooldown - costs a shard", nil, "now") end
 	keep("Corruption", "Keep it on the target")
 	bane()
@@ -66,7 +71,7 @@ end
 F.Kit({
 	lists = { TREE1 = affliction, TREE2 = demonology, TREE3 = destruction, NONE = destruction },
 	buffs = { DemonArmor = 1800, DemonSkin = 1800, AmplifyCurse = 30, ShadowWard = 30, SoulLink = 1e6 },
-	debuffs = { Corruption = 18, BaneOfAgony = 24, BaneOfDoom = 60, BaneOfHavoc = 300, CurseOfTheElements = 300, SiphonLife = 30, Immolate = 15, Shadowburn = 8,
+	debuffs = { Corruption = { 12, 15, 18 }, BaneOfAgony = 24, BaneOfDoom = 60, BaneOfHavoc = 300, CurseOfTheElements = 300, SiphonLife = 30, Immolate = 15, Shadowburn = 8,
 		CurseOfWeakness = 120, CurseOfRecklessness = 120, CurseOfTongues = 30 },
 	chans = { Wrack = "clip", -- six seconds; the others are worth finishing
 		 DrainLife = true, DrainMana = true, DrainSoul = true, RainOfFire = true, Hellfire = true, HealthFunnel = true },

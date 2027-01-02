@@ -11,7 +11,7 @@ local function play(e, seconds, o)
 	o = o or {}
 	local M = ns()
 	math.randomseed(C.seed or 7) -- the same luck in every run
-	local r = { fails = {}, nfail = 0, wn = 0, idle = 0, wait = 0, n = 0, up = {}, first = {}, said = {} }
+	local r = { fails = {}, nfail = 0, wn = 0, idle = 0, wait = 0, n = 0, up = {}, first = {}, said = {}, pressed = {} }
 	local t1, from = W.now + seconds, W.now + (o.from or 0)
 	while W.now < t1 do
 		e.wait(0.1)
@@ -38,6 +38,7 @@ local function play(e, seconds, o)
 			if free then
 				if q and not q.wait then
 					local ok, why = W.cast(M.Spell(q.key))
+					if ok then r.pressed[q.key] = (r.pressed[q.key] or 0) + 1 end
 					if not ok then r.nfail = r.nfail + 1 r.fails[q.key .. ": " .. tostring(why)] = true end
 					if #r.first < 12 then r.first[#r.first + 1] = q.key end
 				elseif not q then r.idle = r.idle + 1

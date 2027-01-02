@@ -5,7 +5,7 @@ local ME = ClassEverything
 local F, S = ME.Fight, ME.state
 local add, keep = F.add, F.keep
 
-local function tanking() return F.points() == 3 or F.form() == "DefensiveStance" end
+local function tanking() return F.points() == 3 or F.form() == "DefensiveStance" or F.role() == "TANK" end
 
 local function opener()
 	if not S.inCombat then
@@ -46,7 +46,10 @@ local function fury()
 	add("Execute", "Below 20% health", true, "now")
 	add("Overpower", "It dodged", true, "now")
 	add("VictoryRush", "Free, and heals you", true, "now")
-	if F.many(2) and F.near(2) then add("Whirlwind", "Several enemies", nil, "now") end
+	if F.many(2) and F.near(2) then
+		add("Whirlwind", "Several enemies", nil, "now")
+		if not ME.Known("Whirlwind") then keep("ThunderClap", "Several enemies", 3) end
+	end
 	add("Bloodthirst", "On cooldown")
 	add("Whirlwind", "On cooldown", nil, "now")
 	-- Rend and Whirlwind want different stances.
@@ -75,7 +78,7 @@ local function protection()
 end
 
 F.Kit({
-	melee = "Rend",
+	melee = { "Rend", "HeroicStrike" },
 	lists = {
 		TREE1 = function() if F.form() == "DefensiveStance" then protection() else arms() end end,
 		TREE2 = function() if F.form() == "DefensiveStance" then protection() else fury() end end,
@@ -83,7 +86,7 @@ F.Kit({
 	},
 	idle = shout,
 	buffs = { BattleShout = 180, ShieldBlock = 7, SweepingStrikes = 20, DeathWish = 30, RecklessSwings = 8, BerserkerRage = 10 },
-	debuffs = { Rend = 21, SunderArmor = 30, ThunderClap = 30, DemoralizingShout = 45, MortalStrike = 10, Hamstring = 15 },
+	debuffs = { Rend = { 9, 12, 15, 18, 21 }, SunderArmor = 30, ThunderClap = { 10, 14, 18, 22, 26, 30 }, DemoralizingShout = 45, MortalStrike = 10, Hamstring = 15 },
 	stacks = { SunderArmor = 5 },
 	interrupts = { "Pummel", "ShieldBash", "ConcussionBlow" },
 	cooldowns = { "Charge", "Intercept", "Pummel", "ShieldBash", "MortalStrike", "Bloodthirst", "ShieldSlam", "Bloodrage", "BerserkerRage",
@@ -110,7 +113,7 @@ F.Kit({
 		end
 	end,
 	remind = {
-		{ keys = { "DefensiveStance" }, label = "Stance", when = function() return F.points() == 3 end,
+		{ keys = { "DefensiveStance" }, label = "Stance", when = function() return F.points() == 3 or F.role() == "TANK" end,
 			gone = function() return F.form() ~= nil and F.form() ~= "DefensiveStance" end, tip = "You tank best in Defensive Stance." },
 	},
 })

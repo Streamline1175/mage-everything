@@ -75,7 +75,8 @@ local function iconFor(r, n)
 end
 
 -- The heal for one band on one unit: the first of its list that is known,
--- ready when it has to be, and not already running.
+-- ready when it has to be, and not already running. without: stands in for
+-- a spell you have not learned yet.
 local function pick(list, unit)
 	for i = 3, #list do
 		local e = list[i]
@@ -83,6 +84,7 @@ local function pick(list, unit)
 		if ME.Known(key) then
 			local fine = true
 			if type(e) == "table" then
+				if e.without and ME.Known(e.without) then fine = false end
 				if e.hot and F.on(unit, key) > 1.5 then fine = false end
 				if fine and e.over then
 					fine = false
@@ -177,7 +179,7 @@ end
 function Heals:Update()
 	if not root then return end
 	local kit, db = F.kit, ME.db.heals
-	local bands = kit and kit.heals and (kit.heals[ME.spec] or (ME.demo and select(2, next(kit.heals))))
+	local bands = kit and F.bands()
 	local show = db.enabled and bands and (ME.demo or (F.healing() or db.always) and not Bool(UnitIsDeadOrGhost("player")))
 	if not show then
 		if root:IsShown() then root:Hide() end

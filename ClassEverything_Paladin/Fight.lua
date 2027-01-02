@@ -30,7 +30,15 @@ local function damageSeal() return chosen and ME.Known(chosen) and chosen or ME.
 local evil = function() return F.isType(3, 6) end
 local function consecrate(reason) if F.near(1) and not F.lowMana(0.35) then add("Consecration", reason) end end
 
+-- Tanking, whatever your talents are: the group says so, or Righteous Fury
+-- is on and there is somebody to keep safe, or a shield to do it with.
+local function tanking()
+	return F.role() == "TANK" or (F.buff("RighteousFury") or 0) > 0 and (F.grouped() or ME.Known("HolyShield"))
+end
+local protection
+
 local function retribution()
+	if tanking() then protection() return end
 	add("HammerOfWrath", "Below 20% health", true, "now")
 	seal(damageSeal(), "Your seal is gone")
 	if F.many() then consecrate("Several enemies") end
@@ -42,15 +50,17 @@ local function retribution()
 	consecrate("With mana to spare")
 end
 
-local function protection()
+function protection()
 	if S.aggro or S.enemies >= 2 then add("HolyShield", "Block, and damage back") end
 	F.keepBuff("RighteousFury", "Threat", 0)
 	seal(F.grouped() and ME.FirstKnown("SealOfFury", "SealOfRighteousness") or damageSeal(), "Your seal is gone")
 	if F.many(2) then consecrate("Threat on all of them") end
 	if F.lost() and F.anyBuff("SealOfFury") then add("Judgement", "It is on someone else - this taunts", true, "now") end
+	if F.many() then add("HammerOfTheRighteous", "Hits four of them", nil, "now") end
 	add("HolyStrike", "On cooldown")
 	add("HammerOfTheRighteous", "On cooldown", nil, "now")
 	add("Judgement", "On cooldown", nil, "now")
+	add("HolyShock", "On cooldown")
 	add("HammerOfWrath", "Below 20% health", nil, "now")
 	if evil() then add("Exorcism", "Undead or demon", nil, "now") end
 	consecrate("With mana to spare")
@@ -65,6 +75,7 @@ local function holy(heal)
 		end
 		return
 	end
+	if tanking() then protection() return end
 	add("HammerOfWrath", "Below 20% health", true, "now")
 	seal(damageSeal(), "Your seal is gone")
 	add("Judgement", "On cooldown", nil, "now")
@@ -79,7 +90,7 @@ for _, k in ipairs(SEALS) do buffs[k] = 30 end
 for _, k in ipairs(BLESSINGS) do buffs[k] = 3600 end
 
 F.Kit({
-	melee = "HolyStrike",
+	melee = { "HolyStrike" },
 	lists = { TREE1 = holy, TREE2 = protection, TREE3 = retribution, NONE = retribution },
 	idle = function() seal(damageSeal(), "Before the pull") end,
 	buffs = buffs, oneOf = { isSeal },
@@ -100,10 +111,12 @@ F.Kit({
 	remind = {
 		{ keys = BLESSINGS, label = "Blessing", tip = "No blessing on you." },
 		{ keys = AURAS, label = "Aura", gone = function() return F.form() == nil and F.anyBuff(unpack(AURAS)) == false end, tip = "No aura is on." },
-		{ keys = { "RighteousFury" }, label = "Threat", when = function() return F.points() == 2 end, tip = "Righteous Fury: more threat, for tanking." },
+		{ keys = { "RighteousFury" }, label = "Threat", when = function() return F.points() == 2 or F.role() == "TANK" end, tip = "Righteous Fury: more threat, for tanking." },
 	},
+	tanking = tanking,
+	healAs = "TREE1",
 	heals = { TREE1 = {
-		{ 0.55, 0.92, "FlashOfLight" },
+		{ 0.55, 0.92, "FlashOfLight", { "HolyLight", without = "FlashOfLight" } },
 		{ 0.25, 0.55, "HolyLight", "FlashOfLight" },
 		{ 0, 0.25, { "HolyShock", ready = true }, { "LayOnHands", ready = true }, "FlashOfLight", "HolyLight" },
 		quick = { "Infusion", "HolyLight" },

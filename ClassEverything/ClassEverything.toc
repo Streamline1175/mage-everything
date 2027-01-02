@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Class|r Everything
 ## Notes: Loot and gold, XP bar, nameplates, gathering routes, reminders, dungeon runs and spell suggestions for every class. WoW Forever.
 ## Author: Personal use
-## Version: 2.2.1
+## Version: 2.3.0
 ## Category: Combat
 ## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
 ## SavedVariables: ClassEverythingDB
@@ -28,6 +28,7 @@ HUD.lua
 Cooldowns.lua
 BarKeys.lua
 BarSwap.lua
+LowRank.lua
 QoL.lua
 Value.lua
 Loot.lua

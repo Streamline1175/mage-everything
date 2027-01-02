@@ -95,8 +95,8 @@ local function define()
 	only(HEALER)
 	head("Heal suggestions")
 	check(db.heals, "enabled", "Heal suggestions for my group",
-		"With a healing build, in a group: a row for you and each party member with the heal that fits how hurt they are. The game picks the icon from their health, which addons cannot read in a fight, so the rows cannot be sorted by need. For looking only, not for clicking.")
-	check(db.heals, "always", "Heal suggestions: also when I am alone", nil)
+		"With a healing build, or with the healer role, in a group: a row for you and each party member with the heal that fits how hurt they are. The game picks the icon from their health, which addons cannot read in a fight, so the rows cannot be sorted by need. For looking only, not for clicking.")
+	check(db.heals, "always", "Heal suggestions: always show the rows", "Also alone, as a tank, and with a build that is not for healing.")
 	slider(db.heals, "scale", "Heal suggestions: scale", nil, 0.6, 2, 0.05, "%.2f")
 
 	only(FIGHTS)
@@ -125,9 +125,9 @@ local function define()
 	only(FIGHTS)
 	check(db.reaction, "forsaken", "Reaction: Will of the Forsaken (Undead)",
 		"When you are feared, charmed or asleep and it is ready. It also leads the low-health alert then.")
-	only(MAGE)
+	only(true)
 	dropdown(db.lowrank, "mode", "Old spell ranks on action bars", { "Auto (off while another rank checker is on)", "Always", "Off" },
-		"After training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
+		"Every class: after training, offers to move action buttons to your newest rank. Nothing changes until you click Update. Auto stays off while OneForAll's low-rank check or Nova Spell Rank Checker is on.")
 	button("Check action bars for old ranks now", "Lists buttons on an old rank (/ce ranks).", function() ME:Open("LowRank", "Check") end)
 	only(ME.BARS ~= nil)
 	button("Bar swap: lay out my bars for this build", "Shows your action bars laid out for your talents: what you press in every fight on the main bar, big cooldowns on Bar 2, optional spells, macros and items after that. One click applies it, one undoes it (/ce bars).", function() ME:Open("BarSwap", "Open") end)
@@ -1670,7 +1670,7 @@ function Options:Diagnose(quiet)
 	if ME.Fight and ME.Fight.kit then
 		local F = ME.Fight
 		p("  talent tree in use:", tostring(ME.spec), "| form or stance:", tostring(F.form() or "none"), "| combo points:", tostring(F.combo()),
-			"| in a group:", yn(F.grouped()), "| heal rows:", yn(F.healing()))
+			"| in a group:", yn(F.grouped()), "| role:", tostring(F.role() or "none"), "| heal rows:", yn(F.healing()))
 		p("  own effects on enemies:", ME.Track:Describe())
 		local r = ME.Rotation:Build()
 		local q = {}
@@ -1921,7 +1921,7 @@ end
 ---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
-local MAGE_CMD = { portals = true, spec = true, gems = true, ranks = true, restock = true, fct = true }
+local MAGE_CMD = { portals = true, spec = true, gems = true, restock = true, fct = true }
 local function help()
 	ME:Print("commands:")
 	-- Only what this character can use.

@@ -22,6 +22,7 @@ const opt = (name, def) => { const i = args.indexOf(name); if (i < 0) return def
 const flag = (name) => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true; };
 const outDir = path.resolve(opt("--out", path.join(here, "out")));
 const secrets = opt("--secrets", undefined);
+const LIMIT = Number(opt("--seconds", 240));
 const live = +opt("--live", 0);
 const strict = flag("--strict");
 fs.mkdirSync(outDir, { recursive: true });
@@ -60,9 +61,11 @@ let failed = 0, errors = 0, warnings = 0;
 for (const key of keys) {
 	if (!all.includes(key)) { console.log(`?    ${key}: no such scenario (have: ${all.join(", ")})`); failed++; continue; }
 	const t = Date.now();
-	const r = await page.evaluate(([k, s]) => window.SIMAPP.run(k, 90, s ? { secrets: s } : {}), [key, secrets]);
+	const r = await page.evaluate(([k, s, LIMIT]) => window.SIMAPP.run(k, LIMIT, s ? { secrets: s } : {}), [key, secrets, LIMIT]);
 	const shot = path.join(outDir, key + ".png");
 	await page.locator("#game").screenshot({ path: shot });
+	// Cut off by the clock: the checks after that point never ran.
+	if (r.simSeconds >= LIMIT - 0.05) r.results.push({ ok: false, text: `not finished after ${LIMIT} seconds of game time` });
 	const fails = r.results.filter((x) => !x.ok);
 	const errs = r.checks.filter((c) => c.sev === "error");
 	const warns = r.checks.filter((c) => c.sev === "warn");

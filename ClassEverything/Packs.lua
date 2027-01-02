@@ -17,7 +17,7 @@ local ADDON, ME = ...
 
 ME.PARTS = {
 	Mage = { class = "MAGE", what = "the mage part", on = "a mage", modules = { "FightState", "Rotation", "SheepButton", "Shield",
-		"Portals", "Training", "Reagents", "Group", "LowRank", "Gems", "Procs" } },
+		"Portals", "Training", "Reagents", "Group", "Gems", "Procs" } },
 	Gathering = { what = "the herb and ore part", modules = { "Nodes", "Herbs", "Mining", "Trainers", "HerbMap", "Terrain", "LiveNodes", "Layer",
 		"Routes", "Overlay", "RouteStats", "FarmHours", "PickLog", "HerbPrices", "Smelt", "Market", "TopPrices", "TSMAge", "Focus" } },
 	Windows = { what = "the windows", modules = { "LootWindow", "Charts", "Auction", "Stats", "Welcome", "Demo", "Options", "PlateEditor",

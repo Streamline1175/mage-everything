@@ -137,7 +137,10 @@ while your own sheep is up.
 ### The other classes
 
 Each class has a list for each of its three talent trees; the tree with the most points is used.
-Spells you have not learned are skipped, so the same lists work while leveling. The orders come
+Spells you have not learned are skipped and the best rank you know is used, so the same lists work
+from level 1 to 60; where a level range plays differently (a bear before Cat Form, Wrath before 24,
+Thunder Clap before Whirlwind) the list changes by itself. In a group your role counts too: a healer
+gets the heal rows whatever the talents are, a tank does not. The orders come
 from MaxDPS's Forever spec pages, with details from Method's class guides.
 
 | Class | Lists |

@@ -56,6 +56,20 @@ function F.points() -- the talent tree with the most points: 1, 2, 3 or nil
 	return tonumber((ME.spec or ""):match("^TREE(%d)$"))
 end
 function F.talent(id) return ME.TalentRank(id, 0) end
+-- The role the group gave you: "TANK", "HEALER", "DAMAGER", nil: none.
+function F.role()
+	if not F.grouped() then return nil end
+	local r = Plain((Try(rawget(_G, "UnitGroupRolesAssigned"), "player")))
+	return r ~= "NONE" and type(r) == "string" and r or nil
+end
+-- Seconds an effect lasts: a number, one for each rank { 9, 12, 15 } (the
+-- last stands for every higher one), or a function that says.
+function F.lasts(d, key)
+	if type(d) == "function" then d = d() end
+	if type(d) ~= "table" then return d end
+	local rank = ME.SpellRank(key)
+	return rank > 0 and d[math.min(rank, #d)] or d[#d]
+end
 function F.many(n) return S.enemies >= (n or ME.db.hud.aoeThreshold or 3) end
 -- n enemies within ten yards. When no range check answers, a melee class is
 -- taken to stand in the middle of them.
@@ -63,14 +77,16 @@ function F.near(n)
 	if S.closeKnown then return (S.close or 0) >= n end
 	return F.kit.melee ~= nil and S.enemies >= n
 end
-function F.melee()
-	local key = F.kit.melee
-	return key ~= nil and ME.InRange(key) == true
+-- In reach of your weapon, by the first melee ability of the kit's list you
+-- have learned. Before the first one: an enemy within ten yards or not.
+local function inReach()
+	local list = F.kit.melee
+	if not list then return nil end
+	for _, key in ipairs(list) do if ME.Known(key) then return ME.InRange(key) end end
+	if S.closeKnown and S.enemies == 1 then return (S.close or 0) > 0 end
 end
-function F.far()
-	local key = F.kit.melee
-	return key ~= nil and ME.InRange(key) == false
-end
+function F.melee() return inReach() == true end
+function F.far() return inReach() == false end
 -- Worth a long cooldown: an elite, or two enemies and more.
 function F.big() return S.inCombat and (S.targetElite or S.enemies >= 2) end
 function F.long() return S.targetElite or F.grouped() end
@@ -280,9 +296,23 @@ local function readPoints()
 end
 
 local result, badge = { queue = out }, {}
+-- Healing the group: with a healer's talents, or as the group's healer
+-- whatever your talents are; not when you are there to tank.
 function F.healing()
 	local kit = F.kit
-	return kit.heals ~= nil and kit.heals[ME.spec] ~= nil and F.grouped()
+	if kit.heals == nil or not F.grouped() then return false end
+	local role = F.role()
+	if role == "HEALER" then return true end
+	return kit.heals[ME.spec] ~= nil and role ~= "TANK" and not (kit.tanking and kit.tanking())
+end
+-- What to heal with: your tree's rows, or those of the tree that heals best.
+function F.bands()
+	local kit = F.kit
+	return kit.heals and (kit.heals[ME.spec] or kit.heals[kit.healAs])
+end
+local function listNow(heal)
+	local kit = F.kit
+	return kit.lists[heal and not kit.heals[ME.spec] and kit.healAs or ME.spec] or kit.lists.TREE1
 end
 
 function Rotation:Build()
@@ -301,7 +331,7 @@ function Rotation:Build()
 		-- A long channel used as filler gives way when an effect has run out.
 		local cut
 		if kit.chans[S.channeling] == "clip" and S.hasTarget then
-			(kit.lists[ME.spec] or kit.lists.TREE1)(heal)
+			listNow(heal)(heal)
 			for i = 1, #out do
 				local e = out[i]
 				if e.dot and not cut then cut = e end
@@ -327,8 +357,7 @@ function Rotation:Build()
 			used = key and add(key, "Blizzard assistant")
 		end
 		if not used then
-			local list = kit.lists[ME.spec] or kit.lists.TREE1
-			list(heal)
+			listNow(heal)(heal)
 		end
 		if #out == 0 and short then out[1] = entry(1, short[1], short[2] .. " (needs rage)", nil, true) end
 	elseif ME.db.hud.onlyWithTarget == false and kit.idle then
@@ -366,11 +395,11 @@ local function onCast(key)
 	local kit = F.kit
 	local d = kit.debuffs[key]
 	if d and Bool(UnitExists("target")) then
-		F.Track:Note("target", key, type(d) == "function" and d() or d, kit.stacks[key], kit.travel and kit.travel[key])
+		F.Track:Note("target", key, F.lasts(d, key), kit.stacks[key], kit.travel and kit.travel[key])
 	end
 	d = kit.buffs[key]
 	if d then
-		F.Track:Note("player", key, type(d) == "function" and d() or d)
+		F.Track:Note("player", key, F.lasts(d, key))
 		-- One of a kind: the new one takes the place of the old.
 		for _, set in ipairs(kit.oneOf or {}) do
 			if set[key] then for other in pairs(set) do if other ~= key then F.Track:Drop("player", other) end end end

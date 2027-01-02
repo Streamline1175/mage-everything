@@ -45,14 +45,15 @@ end
 local function enhancement()
 	if not S.inCombat then add("LightningBolt", "Pull with it") end
 	fireTotem()
-	add("Stormstrike", "On cooldown")
+	if not F.far() then add("Stormstrike", "On cooldown") end
 	if ME.Proc("Maelstrom") then add("LightningBolt", "Maelstrom Weapon - instant", true) end
 	if F.many(2) and (F.totem("SearingTotem") > 0 or F.totem("MagmaTotem") > 0) then add("FireNova", "Several enemies") end
 	if not ME.Known("Stormstrike") and F.long() then keep("FlameShock", "Keep it on the target") end
 	add("EarthShock", "On cooldown")
 	group("WindfuryTotem", "StrengthOfEarthTotem", "ManaSpringTotem")
 	if not ME.Known("WindfuryTotem") then group("GraceOfAirTotem") end
-	if not ME.Known("EarthShock") then F.filler("LightningBolt", "Filler") end
+	-- Out of reach, and while your weapon is all else you have, lightning.
+	if F.far() or not ME.Known("EarthShock") or (UnitLevel("player") or 60) < 18 and not F.lowMana(0.5) then F.filler("LightningBolt", F.far() and "Out of reach of your weapon" or "Filler") end
 end
 
 local function restoration(heal)
@@ -61,7 +62,7 @@ local function restoration(heal)
 end
 
 F.Kit({
-	melee = "Stormstrike",
+	melee = { "Stormstrike" },
 	lists = { TREE1 = elemental, TREE2 = enhancement, TREE3 = restoration, NONE = enhancement },
 	buffs = { LightningShield = 600, WaterShield = 600 }, oneOf = { { LightningShield = true, WaterShield = true } },
 	debuffs = { FlameShock = function() return 12 + 3 * F.talent(16038) end, Stormstrike = 12, FrostShock = 8 },
@@ -94,8 +95,9 @@ F.Kit({
 			gone = function() return F.weapon() and F.enchanted() == false end, tip = "No enchant on your weapon." },
 	},
 	tend = function() end,
+	healAs = "TREE3",
 	heals = { TREE3 = {
-		{ 0.7, 0.95, { "Riptide", hot = true, ready = true } },
+		{ 0.7, 0.95, { "Riptide", hot = true, ready = true }, { "HealingWave", without = "Riptide" } },
 		{ 0.35, 0.7, "HealingWave" },
 		{ 0, 0.35, { "NaturesSwiftness", ready = true }, "LesserHealingWave", "HealingWave" },
 	} },

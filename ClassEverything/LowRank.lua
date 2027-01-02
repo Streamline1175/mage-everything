@@ -13,7 +13,7 @@
 --            OneForAll's low-rank check, Nova Spell Rank Checker
 --   Always   checks even then
 --   Off
-local ME = ClassEverything
+local _, ME = ...
 local LR = ME:NewModule("LowRank")
 local FX = ME.FX
 

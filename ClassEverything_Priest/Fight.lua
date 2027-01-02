@@ -55,14 +55,15 @@ F.Kit({
 	tend = function()
 		if S.inCombat then add("PrayerOfMending", "On the tank") end
 	end,
+	healAs = "TREE2",
 	heals = {
 		TREE1 = {
-			{ 0.75, 0.95, { "PowerWordShield", hot = true }, { "Renew", hot = true } },
+			{ 0.75, 0.95, { "PowerWordShield", hot = true }, { "Renew", hot = true }, { "LesserHeal", without = "PowerWordShield" } },
 			{ 0.35, 0.75, { "Penance", ready = true }, "GreaterHeal", "Heal", "LesserHeal" },
 			{ 0, 0.35, { "PowerWordShield", hot = true, ready = true }, { "Penance", ready = true }, "FlashHeal", "GreaterHeal", "LesserHeal" },
 		},
 		TREE2 = {
-			{ 0.7, 0.93, { "Renew", hot = true } },
+			{ 0.7, 0.93, { "Renew", hot = true }, { "LesserHeal", without = "Renew" } },
 			{ 0.35, 0.7, "GreaterHeal", "Heal", "LesserHeal" },
 			{ 0, 0.35, "FlashHeal", "GreaterHeal", "LesserHeal" },
 		},

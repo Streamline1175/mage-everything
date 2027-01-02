@@ -10,6 +10,14 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["2.3.0"] = {
+		"Every class and talent tree reviewed at every level from 1 to 60, with the spells, ranks and talents a character has by then. What to press follows your level, what you have learned and the rank you know, and changes by itself when you train or respec.",
+		"Ranks: effects now last as long as the rank you know. Rend, Thunder Clap, Corruption and Moonfire were counted as their top rank, so a low-level one was put back too late.",
+		"Low levels: shamans get Lightning Bolt between shocks (and when out of reach), druids change from bear to cat when they learn Cat Form and use Maul on one enemy, balance druids stay with Wrath until 24, fury warriors get Thunder Clap before Whirlwind, survival hunters a trap before Strider Kick.",
+		"Also: Conflagrate waits for the last seconds of Immolate until Shadow and Flame keeps it there, affliction drains when questing alone once it has Soul Siphon, Hemorrhage is used in any build that has it, and a paladin who tanks with a holy build gets the tank's list.",
+		"Healing: the heal rows also show when your group role is healer, whatever your talents are, and every level has a heal for each row. With the tank role they stay away. Options > HUD has a switch to show them always.",
+		"The check for old spell ranks on your action bars, with its one-click update, now works for every class (/ce ranks).",
+	},
 	["2.2.1"] = {
 		"Mana Shield icon: it now shows how much the shield can still take, like Ice Barrier, instead of counting hits. The game does not say what is left of Mana Shield, so the add-on adds up what each blow took of it",
 		"If your client leaves those amounts out, the icon learns from the game's damage meter after a fight, and counts hits until then. /ce diag has a line on it",

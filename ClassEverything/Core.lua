@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.ClassEverything = ME -- the parts (Packs.lua) work on this same table
 
 ME.name = ADDON
-ME.version = "2.2.1"
+ME.version = "2.3.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------

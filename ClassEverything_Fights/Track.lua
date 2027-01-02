@@ -199,7 +199,7 @@ function F.buff(key)
 	-- The game never said, and you have not cast it: a short one can be taken
 	-- as missing (casting it again costs little), a long one stays unknown.
 	local d = F.kit.buffs[key]
-	if type(d) == "function" or d and d <= 180 then return 0 end
+	if type(d) ~= "number" and d or d and d <= 180 then return 0 end
 	return nil
 end
 -- true when one of these is on you, false when none is, nil when unknown.

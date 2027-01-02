@@ -15,7 +15,7 @@ local function stealth()
 	add("SinisterStrike", "Open")
 end
 
-local BUILD = { { "Mutilate", "Backstab", "SinisterStrike" }, { "SinisterStrike" }, { "Hemorrhage", "SinisterStrike" } }
+local BUILD = { { "Mutilate", "Backstab", "Hemorrhage", "SinisterStrike" }, { "Hemorrhage", "SinisterStrike" }, { "Hemorrhage", "Backstab", "SinisterStrike" } }
 -- Usable apart from energy: Mutilate wants two daggers.
 local function can(key)
 	if not ME.Known(key) then return false end
@@ -58,16 +58,17 @@ local function fight()
 	add(build, "Combo points", nil, "again")
 end
 
-local function finisher(base, per) return function() return base + per * F.spent() end end
+-- (Blood Splatter: Rupture lasts 6 seconds longer, Garrote 9.)
+local function splatter(more) return F.talent(1329256) > 0 and more or 0 end
 
 F.Kit({
-	melee = "SinisterStrike",
+	melee = { "SinisterStrike" },
 	lists = { TREE1 = fight, TREE2 = fight, TREE3 = fight, NONE = fight },
 	combo = function() return true end,
 	-- (Improved Slice and Dice: 15% longer a rank. The game's own list of
 	-- your buffs has the last word on when it ends.)
 	buffs = { SliceAndDice = function() return (6 + 3 * F.spent()) * (1 + 0.15 * F.talent(14165)) end, BladeFlurry = 15, AdrenalineRush = 15, Evasion = 15, ColdBlood = 1e6 },
-	debuffs = { Rupture = finisher(6, 2), Garrote = 18, DeathMark = 10, Hemorrhage = 15, ExposeArmor = 30 },
+	debuffs = { Rupture = function() return 6 + 2 * F.spent() + splatter(6) end, Garrote = function() return 18 + splatter(9) end, DeathMark = 6, Hemorrhage = 15, ExposeArmor = 30 },
 	builders = { SinisterStrike = 1, Backstab = 1, Hemorrhage = 1, GhostlyStrike = 1, Mutilate = 2, Ambush = 1, Garrote = 1, CheapShot = 2, Gouge = 1, Premeditation = 2 },
 	finishers = { Eviscerate = true, SliceAndDice = true, Rupture = true, DeathMark = true, ExposeArmor = true, KidneyShot = true },
 	interrupts = { "Kick", "Gouge", "KidneyShot", "Blind" },

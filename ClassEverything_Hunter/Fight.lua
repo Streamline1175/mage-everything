@@ -42,8 +42,9 @@ end
 local function survival()
 	if not F.melee() then shots() return end
 	keep("HuntersMark", "Lets Mongoose Bite light up", 5)
-	if F.many(2) then add("ExplosiveTrap", "Several enemies", nil, "now")
-	elseif F.long() then add("ImmolationTrap", "On cooldown", nil, "now") end
+	-- Until Strider Kick and Lacerate (30) a trap is half of what you have.
+	if F.many(2) and ME.Known("ExplosiveTrap") then add("ExplosiveTrap", "Several enemies", nil, "now")
+	elseif F.long() or not ME.FirstKnown("StriderKick", "Lacerate") then add("ImmolationTrap", "On cooldown", nil, "now") end
 	add("RaptorStrike", "On cooldown")
 	add("StriderKick", "On cooldown")
 	close()
@@ -52,7 +53,7 @@ local function survival()
 end
 
 F.Kit({
-	melee = "RaptorStrike",
+	melee = { "RaptorStrike" },
 	lists = { TREE1 = ranged, TREE2 = ranged, TREE3 = survival, NONE = ranged },
 	buffs = { TrueshotAura = 1800, RapidFire = 15, BestialWrath = 18 },
 	debuffs = { HuntersMark = 120, SerpentSting = 15, Lacerate = 21, WingClip = 10, ScorpidSting = 20, BlackArrow = 30 },

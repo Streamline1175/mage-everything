@@ -29,6 +29,7 @@ local book = {}        -- localised name -> { id = highest-rank spellID, rank = 
 local resolved = {}    -- key -> spellID
 local nameToKey = {}   -- localised (and English) name -> key
 local localName = {}   -- key -> localised name
+local rankNow = {}     -- key -> the rank you know (0: has none, or unknown)
 
 local function spellName(id)
 	if C_Spell and C_Spell.GetSpellName then
@@ -85,7 +86,7 @@ local function resolveDef(def)
 	end
 	for _, n in ipairs(names) do
 		local hit = book[n]
-		if hit then return hit.id, n, names end
+		if hit then return hit.id, n, names, hit.rank end
 	end
 	for i = 2, #def do
 		if isKnownID(def[i]) then return def[i], spellName(def[i]) or def[1], names end
@@ -113,11 +114,11 @@ end
 function Spells:Rebuild()
 	scanBook()
 	local before = self.built and CopyTable(resolved) or nil
-	wipe(resolved)
+	wipe(resolved) wipe(rankNow)
 	for key, def in pairs(DEFS) do
 		if not def.rank then
-			local id, name, names = resolveDef(def)
-			resolved[key] = id
+			local id, name, names, rank = resolveDef(def)
+			resolved[key], rankNow[key] = id, rank
 			if before and id and not before[key] then
 				ME:Fire("NEW_SPELL", key)
 			end
@@ -161,6 +162,7 @@ ME.ItemID = itemID
 -- Public accessors ---------------------------------------------------------
 function ME.Spell(key) return resolved[key] end
 function ME.Known(key) return resolved[key] ~= nil end
+function ME.SpellRank(key) return rankNow[key] or 0 end
 function ME.SpellLabel(key)
 	local item = itemID(key)
 	if item then
