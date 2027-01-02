@@ -1269,8 +1269,9 @@ add({ key = "gatherpicklog", name = "Pick log: every pick kept, spots by time of
 			e.wait(0.2)
 			return st
 		end
-		local a = pickAt()
-		local b = f.route[f.idx]
+		pickAt()
+		-- The last stop passed (a stop close by can go with the one picked).
+		local a, b = f.route[(f.idx - 2) % #f.route + 1], f.route[f.idx]
 		local yards = math.sqrt(((b.x - a.x) * f.w) ^ 2 + ((b.y - a.y) * f.h) ^ 2)
 		e.wait(yards / speed + 3)
 		pickAt()
@@ -1325,4 +1326,126 @@ add({ key = "gatherpicklog", name = "Pick log: every pick kept, spots by time of
 		SlashCmdList.CLASSEVERYTHING("picklog")
 		e.expect(e.chatHas("Pick log: %d+ picks kept"), "/mage picklog sums it up")
 		e.expect(ME.Errors:Count() == 0, "No errors (" .. ME.Errors:Count() .. ")")
+	end })
+
+---------------------------------------------------------------------------
+-- Long empty rides between hotspots (routes.emptyRide)
+---------------------------------------------------------------------------
+local function hotspots(map, groups, seed)
+	local function rnd() seed = (seed * 1103515245 + 12345) % 2147483648 return seed / 2147483648 end
+	local herbs, list = { 3358, 3821, 3818, 3357 }, {}
+	for _, g in ipairs(groups) do
+		for _ = 1, g[3] do
+			local a, q = rnd() * 6.283, math.sqrt(rnd()) * g[4]
+			list[#list + 1] = { x = g[1] + math.cos(a) * q, y = g[2] + math.sin(a) * q * 1.5, n = 2, ids = { [herbs[#list % #herbs + 1]] = 2 } }
+		end
+	end
+	local ME = SIMAPI.ns
+	ME.root.nodes = ME.root.nodes or {}
+	ME.root.nodes[map] = list
+	rawset(_G, "GatherMate2HerbDB", nil)
+	return list
+end
+add({ key = "gathergaps", name = "Herb route: no long empty rides between hotspots", group = "Gathering",
+	desc = "Hotspots with long empty stretches between them. The loop must stay among its spots instead of riding from hotspot to hotspot, for no less gold; with the setting at 0 it rides over as before. A hotspot that clearly pays is still visited, the limit grows where spots are sparse, a saved loop stays as it was made, and the window names the longest ride.",
+	zone = { "Badlands", "" },
+	player = { level = 51, herbalism = 250 },
+	script = function(e)
+		W.providerDefs.TSM(true)
+		W.zone.mapID = 1418
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		R.Speed = function() return 11.2, "mounted" end
+		local function plan(ride)
+			ME.db.routes.emptyRide = ride
+			R:Plan(1418)
+			e.until_(function() local p = R.plan return p and p.z and not p.busy end, 30)
+			return R.plan.variants[1]
+		end
+		local function groupsOn(v, groups)
+			local n = 0
+			for _, g in ipairs(groups) do
+				for _, s in ipairs(v.route) do
+					if not s.via and math.abs(s.x - g[1]) <= g[4] + 0.001 and math.abs(s.y - g[2]) <= g[4] * 1.5 + 0.001 then n = n + 1 break end
+				end
+			end
+			return n
+		end
+		-- Three big hotspots, far apart.
+		local G3 = { { 0.2, 0.3, 50, 0.1 }, { 0.75, 0.25, 48, 0.1 }, { 0.5, 0.82, 40, 0.09 } }
+		hotspots(1418, G3, 77)
+		ME.db.routes.loopMinutes = 15
+		local off = plan(0)
+		local offRide, offG, offN = R.GAP.longest(off.route), off.gph, groupsOn(off, G3)
+		local on = plan(350)
+		local ride = R.GAP.longest(on.route)
+		e.expect(offN >= 2 and offRide > 500, ("Setting at 0: the loop rides between hotspots (%d of them, longest ride %d yd)"):format(offN, offRide))
+		e.expect(groupsOn(on, G3) == 1 and ride <= 350, ("On: it stays in one (longest ride %d yd)"):format(ride))
+		e.expect(on.gph >= offG * 0.85, ("For about the gold: %.1fg -> %.1fg an hour"):format(offG / 10000, on.gph / 10000))
+		e.expect(#R.plan.variants >= 2, ("The other hotspots are loops of their own (%d on offer)"):format(#R.plan.variants))
+		for _, v in ipairs(R.plan.variants) do
+			e.expect(v.wide or R.GAP.longest(v.route) <= 350, ("%s: longest ride %d yd"):format(v.name, R.GAP.longest(v.route)))
+			e.expect(not v.wide or (v.name == "Long rides" and v.gph > on.gph), "A loop with long rides is offered only as such, and only for more gold")
+		end
+		local seen, twice = {}, false
+		for _, s in ipairs(on.route) do local k = s.x .. ":" .. s.y if seen[k] then twice = true end seen[k] = true end
+		e.expect(not twice, "No spot is on the loop twice")
+		-- The window says it.
+		R:Toggle()
+		e.until_(function() local p = R.plan return p and p.z and not p.busy end, 30)
+		e.wait(0.2)
+		e.expect((rawget(_G, "ClassEverythingRoutes").note:GetText() or ""):find("Longest ride without a spot: %d+ yd") ~= nil, "The window names the longest ride")
+		R:ToggleDetails()
+		e.wait(0.2)
+		e.expect(rawget(_G, "ClassEverythingRouteDetails"):IsShown(), "The details open with it")
+		R:ToggleDetails()
+		-- Small hotspots are picked clean before they grow back: riding on pays.
+		local S3 = { { 0.2, 0.3, 24, 0.07 }, { 0.75, 0.25, 22, 0.07 }, { 0.5, 0.85, 11, 0.04 } }
+		hotspots(1418, S3, 77)
+		local far = plan(350)
+		local tight
+		for _, v in ipairs(R.plan.variants) do if not v.wide and (not tight or v.gph > tight.gph) then tight = v end end
+		e.expect(groupsOn(far, S3) >= 2 and far.wide and far.less, "Small hotspots: the long ride clearly pays, so that loop comes first")
+		e.expect(tight and R.GAP.longest(tight.route) <= 350 and tight.gph < far.gph * 0.85, ("A loop without it is on offer too (%.1fg against %.1fg an hour)"):format(tight and tight.gph / 10000 or 0, far.gph / 10000))
+		-- Few spots, far apart: the limit grows, the loop is not cut to bits.
+		seedSpots(1418, 16, { 3358, 3821 }, 9, 0.05, 0.95, 0.05, 0.95)
+		local few = plan(100)
+		e.expect(R.plan.z.gap > 300 and R.HerbStops(few.route) >= 6, ("Sparse zone: the limit grows to %d yd, %d stops"):format(R.plan.z.gap, R.HerbStops(few.route)))
+		-- A loop you saved is yours.
+		hotspots(1418, G3, 77)
+		plan(0)
+		R:SaveLoop()
+		local was = keysOf(R.plan.route)
+		plan(350)
+		local sv = R.plan.variants[1]
+		e.expect(sv.saved and keysOf(sv.route) == was, "A saved loop keeps its stops")
+		R:ForgetSaved()
+		e.wait(0.3)
+	end })
+
+add({ key = "gathergapsore", name = "Mining route: no long empty rides, on the real walks", group = "Gathering",
+	desc = "Veins in hotspots, with walks from Polestar: the loop mined has no long empty ride once the walks are known, and nothing is left half worked out.",
+	zone = { "Badlands", "" },
+	player = { level = 51, herbalism = 250 },
+	setup = function(e) polestar(e, 0.01) P.mapX, P.mapY = 0.2, 0.3 end,
+	script = function(e)
+		W.providerDefs.TSM(true)
+		W.zone.mapID = 1418
+		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
+		local list = hotspots(1418, { { 0.2, 0.3, 24, 0.07 }, { 0.75, 0.25, 22, 0.07 }, { 0.5, 0.85, 11, 0.04 } }, 31)
+		ME.Gather.Learned = function(k) return k == "ore" end
+		ME.Mining.Skill = function() return 250 end
+		local ores = { 2772, 3858 }
+		for i, n in ipairs(list) do n.ids = { [ores[i % 2 + 1]] = 2 } end
+		ME.root.oreNodes = { [1418] = list }
+		R:Toggle()
+		local function settled()
+			local p = R.plan
+			local v = p and p.variants and p.variants[p.pick]
+			return v and v.legs and not v.groundBusy and not (v.refine and v.refine.trial) and v or nil
+		end
+		e.until_(settled, 60)
+		local v = settled()
+		e.expect(v and R.plan.z.kind == "ore" and R.HerbStops(v.route) >= 8, ("A mining loop (%d veins)"):format(v and R.HerbStops(v.route) or 0))
+		e.expect(v and R.GAP.longest(v.route, v.legs) <= 350, ("Longest ride as walked: %d yd"):format(v and R.GAP.longest(v.route, v.legs) or 0))
+		e.wait(0.3)
 	end })

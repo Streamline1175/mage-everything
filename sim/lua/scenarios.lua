@@ -687,6 +687,7 @@ add({ key = "routesground", name = "Herb route walks round a mountain", group = 
 		e.SC.MW, e.SC.MH = MW, MH
 	end,
 	script = function(e)
+		SIMAPI.ns.db.routes.emptyRide = 0 -- the loop has to pass the mountain
 		W.providerDefs.TSM(true)
 		local ME, R = SIMAPI.ns, SIMAPI.ns.Routes
 		local MW, MH = e.SC.MW, e.SC.MH
@@ -1184,6 +1185,7 @@ add({ key = "gatheroverlay", name = "Gathering overlay and herb prices", group =
 	script = function(e)
 		W.providerDefs.TSM(true)
 		local ME, R, O = SIMAPI.ns, SIMAPI.ns.Routes, SIMAPI.ns.Overlay
+		ME.db.routes.emptyRide = 0 -- the loop this was laid out for
 		local map = W.zone.mapID or 1424
 		local herbs = { 3818, 3821, 3358, 3357 }
 		local seed = 3

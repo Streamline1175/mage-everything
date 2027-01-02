@@ -8,7 +8,8 @@
 --   * the best loop: in the best area of the zone for a loop of about
 --     routes.loopMinutes (areas grown from dense, valuable spots; 0 = the
 --     whole zone), a nearest-neighbour tour straightened with 2-opt, then
---     trimmed of spots that cost more time than they pay, drawn on the
+--     trimmed of spots that cost more time than they pay (and of hotspots a
+--     long empty ride away: routes.emptyRide), drawn on the
 --     zone's own map art (and on the world map); cheap herbs are left out;
 --   * Start: a guide arrow points at the next stop and moves on by itself
 --     when you reach it or pick it (click it to skip a stop); the loop and
@@ -333,6 +334,236 @@ function Routes:Measure(z, route, L)
 	return L, T, copper, gph
 end
 
+-- Empty rides: a stretch of the loop with no spot on it, longer than
+-- routes.emptyRide yards. Every yard past that counts GAP.WEIGHT times more
+-- when loops are built and compared (never in the numbers shown), so a loop
+-- that stays among its spots beats one that rides from hotspot to hotspot
+-- for about the same gold. The richest areas get a loop that does not mind
+-- them as well ("wide"); it comes first only when the best loop without long
+-- rides brings less than GAP.KEEP of its gold.
+local GAP = { WEIGHT = 2, FILL = 60, KEEP = 0.85, WIDE = 2 }
+Routes.GAP = GAP
+
+-- The longest ride to take without minding it here (z.gap): the setting,
+-- or three times the usual way to the next spot where spots are few and
+-- far apart (nothing to gain there). nil with the setting at 0.
+function GAP.set(z, spots)
+	z.gap = nil
+	local want = tonumber(db().emptyRide) or 0
+	if want <= 0 or #spots < 2 then return end
+	local near = {}
+	for i, a in ipairs(spots) do
+		local best = math.huge
+		for j, b in ipairs(spots) do
+			if i ~= j then
+				local dx, dy = a.px - b.px, a.py - b.py
+				local d = dx * dx + dy * dy
+				if d < best then best = d end
+			end
+			tick()
+		end
+		near[i] = best
+	end
+	table.sort(near)
+	z.gap = math.max(want, 3 * math.sqrt(near[math.floor(#near / 2) + 1]))
+end
+
+-- What a ride of d yards from one spot to the next counts as (z.wide: a loop
+-- that does not mind long ones is being worked on).
+function GAP.cost(z, d)
+	local g = not z.wide and z.gap
+	return (g and d > g) and d + (d - g) * GAP.WEIGHT or d
+end
+
+-- Adds that to the costs of a loop's legs. A way round danger is part of the
+-- ride it is on. yards(k): yards of leg k. Returns how much was added.
+function GAP.charge(z, route, costs, yards)
+	if not z.gap then return 0 end
+	local n, first = #route, nil
+	for k = 1, n do if not route[k].via then first = k break end end
+	if not first then return 0 end
+	local added, from, run = 0, first, 0
+	for i = 0, n - 1 do
+		local k = (first - 1 + i) % n + 1
+		run = run + yards(k)
+		if not route[k % n + 1].via then
+			local more = GAP.cost(z, run) - run
+			costs[from] = costs[from] + more
+			added, from, run = added + more, k % n + 1, 0
+		end
+	end
+	return added
+end
+
+-- Loops, best first: by score, but a wide one first when it clearly pays.
+function GAP.order(all)
+	table.sort(all, function(a, b) return a.score > b.score end)
+	local close, wide
+	for _, v in ipairs(all) do
+		if v.wide then
+			if not wide or v.gph > wide.gph then wide = v end
+		elseif not close or v.gph > close.gph then
+			close = v
+		end
+	end
+	-- One wide loop is enough, and only one that brings more.
+	for i = #all, 1, -1 do
+		if all[i].wide and (all[i] ~= wide or (close and wide.gph < close.gph * 1.03)) then table.remove(all, i) end
+	end
+	local first = all[1]
+	for i, v in ipairs(all) do
+		if v == wide then
+			-- Against the loop that would come first without it.
+			local other = first ~= wide and first or all[2]
+			table.remove(all, i)
+			if not other or other.gph < wide.gph * GAP.KEEP then
+				wide.less = other and 1 - other.gph / wide.gph or nil
+				table.insert(all, 1, wide)
+			else
+				table.insert(all, math.min(#all + 1, 2), wide)
+			end
+			break
+		end
+	end
+	return all
+end
+
+-- The longest ride from one spot to the next on a loop, as walked where
+-- the walks are known.
+function GAP.longest(route, legs)
+	local n, first = #route, nil
+	for k = 1, n do if not route[k].via then first = k break end end
+	if not first or n < 2 then return 0 end
+	local top, run = 0, 0
+	for i = 0, n - 1 do
+		local k = (first - 1 + i) % n + 1
+		local leg = legs and legs[k]
+		run = run + (leg and leg.yards or dist(route[k], route[k % n + 1]))
+		if not route[k % n + 1].via then top, run = math.max(top, run), 0 end
+	end
+	return top
+end
+
+-- Moves runs of up to three stops to another part of the loop while that
+-- makes it shorter: stops of a strip run up and back are shared between
+-- both ways instead of leaving one of them empty.
+function GAP.orOpt(z, route)
+	local n, moved = #route, false
+	if n < 5 or n > 250 then return route, false end
+	local function c(a, b) return GAP.cost(z, dist(a, b)) end
+	local edge = {}
+	for i = 1, n do edge[i] = c(route[i], route[i % n + 1]) end
+	for _ = 1, 8 do
+		local better = false
+		for len = 1, math.min(3, n - 3) do
+			for i = 1, n do
+				local pi, ei = (i - 2) % n + 1, (i + len - 2) % n + 1
+				local s1, s2 = route[i], route[ei]
+				local gain = edge[pi] + edge[ei] - c(route[pi], route[ei % n + 1])
+				if gain > 0.01 then
+					local bestAt, bestGain, flip = nil, 0.01, false
+					local x1, y1, x2, y2 = s1.px, s1.py, s2.px, s2.py
+					for k = len, n - 2 do
+						local ai = (i - 1 + k) % n + 1
+						local a, ab = route[ai], edge[ai]
+						-- Worth a look only with an end closer than what it could save.
+						local most = gain + ab
+						most = most * most
+						local dx, dy = a.px - x1, a.py - y1
+						local near1 = dx * dx + dy * dy < most
+						dx, dy = a.px - x2, a.py - y2
+						local near2 = dx * dx + dy * dy < most
+						if near1 or near2 then
+							local b = route[ai % n + 1]
+							local g1, g2 = gain + ab - c(a, s1) - c(s2, b), gain + ab - c(a, s2) - c(s1, b)
+							if g1 > bestGain then bestAt, bestGain, flip = k, g1, false end
+							if g2 > bestGain then bestAt, bestGain, flip = k, g2, true end
+						end
+					end
+					tick(n / 8)
+					if bestAt then
+						local out = {}
+						local function at(k) return route[(i - 1 + k) % n + 1] end
+						for k = len, bestAt do out[#out + 1] = at(k) end
+						for k = 0, len - 1 do out[#out + 1] = at(flip and len - 1 - k or k) end
+						for k = bestAt + 1, n - 1 do out[#out + 1] = at(k) end
+						for k = 1, n do route[k] = out[k] end
+						for k = 1, n do edge[k] = c(route[k], route[k % n + 1]) end
+						better, moved = true, true
+					end
+				end
+			end
+		end
+		if not better then break end
+	end
+	return route, moved
+end
+
+-- Adds spots not on the loop while each makes it better: those beside a long
+-- empty ride first, then any close enough to pay. maxT: the longest the loop
+-- may take (a spot that costs no riding always fits). Returns how many.
+function GAP.fill(z, route, spots, maxT)
+	if #route < MIN_STOPS then return 0 end
+	local function c(a, b) return GAP.cost(z, dist(a, b)) end
+	local function seconds(L, pp) return (Routes:LoopTime(z.map, L, pp)) end
+	local on, cands = {}, {}
+	for _, s in ipairs(route) do on[s] = true end
+	local function place(o)
+		o.cost = math.huge
+		for i = 1, #route do
+			local a, b = route[i], route[i % #route + 1]
+			local d = c(a, o.s) + c(o.s, b) - c(a, b)
+			if d < o.cost then o.cost, o.after = d, a end
+			tick()
+		end
+	end
+	for _, s in ipairs(spots) do
+		if not on[s] then
+			local o = { s = s }
+			place(o)
+			cands[#cands + 1] = o
+		end
+	end
+	local speed, pick = Routes:Speed(), Routes:Active(z.map) * (db().pickSeconds or 4)
+	local L, raw = 0, loopLength(route)
+	for i = 1, #route do L = L + c(route[i], route[i % #route + 1]) end
+	local ev, pp = sums(route)
+	local _, _, g = Routes:Numbers(z.map, L, ev, pp)
+	local added, misses = 0, 0
+	while #cands > 0 and added < GAP.FILL and misses < 5 do
+		local bi, br
+		for i, o in ipairs(cands) do
+			local r = o.s.ev / math.max(0.5, o.cost / speed + pick * o.s.pp)
+			if not br or r > br then bi, br = i, r end
+			tick()
+		end
+		local o = table.remove(cands, bi)
+		local at = 1
+		for i, s in ipairs(route) do if s == o.after then at = i break end end
+		local a, b = route[at], route[at % #route + 1]
+		local rawMore = dist(a, o.s) + dist(o.s, b) - dist(a, b)
+		local _, _, ng = Routes:Numbers(z.map, L + o.cost, ev + o.s.ev, pp + o.s.pp)
+		if ng > g * 1.001 and (o.cost <= 0 or seconds(raw + rawMore, pp + o.s.pp) <= maxT) then
+			table.insert(route, at + 1, o.s)
+			L, raw, ev, pp, g = L + o.cost, raw + rawMore, ev + o.s.ev, pp + o.s.pp, ng
+			added, misses = added + 1, 0
+			for _, q in ipairs(cands) do
+				if q.after == a then place(q)
+				else
+					local d1 = c(a, q.s) + c(q.s, o.s) - c(a, o.s)
+					local d2 = c(o.s, q.s) + c(q.s, b) - c(o.s, b)
+					if d1 < q.cost then q.cost, q.after = d1, a end
+					if d2 < q.cost then q.cost, q.after = d2, o.s end
+					tick(2)
+				end
+			end
+		else
+			misses = misses + 1
+		end
+	end
+	return added
+end
+
 local function nearestNeighbour(spots, startIdx)
 	local left = {}
 	for i, s in ipairs(spots) do left[i] = s end
@@ -349,27 +580,55 @@ local function nearestNeighbour(spots, startIdx)
 	return route
 end
 
--- 2-opt: reverse stretches of the loop while that shortens it.
-local function twoOpt(route)
+-- 2-opt: reverse stretches of the loop while that shortens it (long empty
+-- rides counted as GAP.cost has them).
+local function twoOpt(route, z)
 	local n = #route
 	if n < 4 then return route end
+	local function d2(a, b)
+		local dx, dy = a.px - b.px, a.py - b.py
+		return dx * dx + dy * dy
+	end
+	local function c(sq) return GAP.cost(z, math.sqrt(sq)) end
+	local edge = {} -- squared yards of each leg
+	for i = 1, n do edge[i] = d2(route[i], route[i % n + 1]) end
 	local improved, passes = true, 0
 	while improved and passes < 30 do
 		improved, passes = false, passes + 1
 		for i = 1, n - 2 do
 			local a, b = route[i], route[i + 1]
+			local ax, ay, bx, by, ab = a.px, a.py, b.px, b.py, edge[i]
 			for j = i + 2, (i == 1) and n - 1 or n do
-				local c, d = route[j], route[j % n + 1]
-				local delta = dist(a, c) + dist(b, d) - dist(a, b) - dist(c, d)
-				if delta < -0.01 then
+				local cc, d = route[j], route[j % n + 1]
+				local dx, dy = ax - cc.px, ay - cc.py
+				local ac = dx * dx + dy * dy
+				dx, dy = bx - d.px, by - d.py
+				local bd, cd = dx * dx + dy * dy, edge[j]
+				-- It can only help where one of the new legs is shorter than the
+				-- one it takes the place of.
+				if (ac < ab or bd < cd) and c(ac) + c(bd) - c(ab) - c(cd) < -0.01 then
 					local lo, hi = i + 1, j
 					while lo < hi do route[lo], route[hi] = route[hi], route[lo]; lo, hi = lo + 1, hi - 1 end
-					a, b = route[i], route[i + 1]
+					for k = i, j do edge[k] = d2(route[k], route[k % n + 1]) end
+					b = route[i + 1]
+					bx, by, ab = b.px, b.py, edge[i]
 					improved = true
 				end
-				tick()
 			end
+			tick(n / 8)
 		end
+	end
+	return route
+end
+
+-- 2-opt and moved stops in turn, until neither helps.
+function GAP.smooth(z, route)
+	twoOpt(route, z)
+	if not z.gap then return route end
+	for _ = 1, 3 do
+		local _, moved = GAP.orOpt(z, route)
+		if not moved then break end
+		twoOpt(route, z)
 	end
 	return route
 end
@@ -377,8 +636,13 @@ end
 -- Drops the stop whose detour costs the most against what it pays, while
 -- that raises gold per hour.
 function Routes:Prune(z, route)
+	local function dist(a, b)
+		local dx, dy = a.px - b.px, a.py - b.py
+		return GAP.cost(z, math.sqrt(dx * dx + dy * dy))
+	end
 	while #route > MIN_STOPS do
-		local L = loopLength(route)
+		local L = 0
+		for i = 1, #route do L = L + dist(route[i], route[i % #route + 1]) end
 		local ev, pp = sums(route)
 		local _, _, best = self:Numbers(z.map, L, ev, pp)
 		local n, pickI, pickG = #route, nil, best
@@ -398,7 +662,9 @@ end
 -- Areas worth a loop of about `target` seconds: up to n subsets of the
 -- spots, each grown from a dense, valuable spot (the most value within
 -- AREA_RADIUS, seeds kept apart) by adding the nearest spot until the loop
--- through them would take about `target` seconds.
+-- through them would take about `target` seconds. An area that has to jump a
+-- long empty ride (z.gap) to get that big is given once more without what
+-- lies past the jump.
 function Routes:Areas(z, spots, target, n, nearIdx)
 	local f = self:Active(z.map)
 	local speed = self:Speed()
@@ -424,7 +690,43 @@ function Routes:Areas(z, spots, target, n, nearIdx)
 		if far then seeds[#seeds + 1] = i end
 		if #seeds >= n + (nearIdx and 1 or 0) then break end
 	end
-	local areas = {}
+	-- And the richest groups of spots no long ride apart that have no seed yet
+	-- (a long strip of spots can be worth more than its thickest place shows).
+	if z.gap and n >= AREA_SEEDS then
+		local group, worth, seeded = {}, {}, {}
+		for i = 1, #spots do
+			if not group[i] then
+				local id, queue, at = #worth + 1, { i }, 1
+				group[i], worth[id] = id, { ev = 0, best = i }
+				while queue[at] do
+					local a = spots[queue[at]]
+					local w = worth[id]
+					w.ev = w.ev + a.ev
+					if a.nv > spots[w.best].nv then w.best = queue[at] end
+					for k, b in ipairs(spots) do
+						if not group[k] and dist(a, b) <= z.gap then group[k] = id queue[#queue + 1] = k end
+						tick()
+					end
+					at = at + 1
+				end
+			end
+		end
+		for _, s in ipairs(seeds) do seeded[group[s]] = true end
+		local more = {}
+		for id, w in ipairs(worth) do if not seeded[id] then more[#more + 1] = w end end
+		table.sort(more, function(a, b) return a.ev > b.ev end)
+		for i = 1, math.min(3, #more) do seeds[#seeds + 1] = more[i].best end
+	end
+	local areas, had = {}, {}
+	-- The same spots from another seed: one loop through them is enough.
+	local function add(area)
+		local sx, sy = 0, 0
+		for _, s in ipairs(area) do sx, sy = sx + s.px, sy + s.py end
+		local key = ("%d:%.1f:%.1f"):format(#area, sx, sy)
+		if had[key] then had[key].near = had[key].near or area.near return end
+		had[key] = area
+		areas[#areas + 1] = area
+	end
 	for si, seed in ipairs(seeds) do
 		local inSet, attach = { [seed] = true }, {}
 		local area = { spots[seed] }
@@ -439,6 +741,7 @@ function Routes:Areas(z, spots, target, n, nearIdx)
 			local s = spots[best]
 			local T = (tree + bd) * TOUR_PER_TREE / speed + f * (pp + s.pp) * pick
 			if T > target and #area >= MIN_STOPS then break end
+			if z.gap and bd > z.gap and not area.jump then area.jump = #area end
 			inSet[best] = true
 			area[#area + 1] = s
 			tree, pp = tree + bd, pp + s.pp
@@ -451,7 +754,12 @@ function Routes:Areas(z, spots, target, n, nearIdx)
 			end
 		end
 		area.near = nearIdx ~= nil and si == 1
-		areas[#areas + 1] = area
+		add(area)
+		if area.jump and area.jump >= MIN_STOPS then
+			local close = { near = area.near }
+			for k = 1, area.jump do close[k] = area[k] end
+			add(close)
+		end
 	end
 	return areas
 end
@@ -719,7 +1027,7 @@ local function bestCut(z, route, L, cost, newCost, skip)
 	for k, s in ipairs(route) do if not s.via then H[#H + 1] = k end end
 	local nh, n = #H, #route
 	local maxRun = math.min(CUT_RUN, math.floor(nh * 0.4), nh - MIN_STOPS)
-	if maxRun < 1 then return nil end
+	if nh <= MIN_STOPS then return nil end
 	local ev, pp = sums(route)
 	local _, _, gph = Routes:Numbers(z.map, L, ev, pp)
 	local best = { g = gph * 1.01 }
@@ -743,6 +1051,42 @@ local function bestCut(z, route, L, cost, newCost, skip)
 			tick()
 		end
 	end
+	-- Whole groups of stops with a long empty ride on both sides, however many
+	-- stops they have: another hotspot, not worth riding over to.
+	if z.gap and not z.wide then
+		local upTo, sumEv, sumPp, long = { 0 }, { 0 }, { 0 }, {}
+		for i = 1, nh do
+			local k, nxt, yards = H[i], H[i % nh + 1], 0
+			repeat yards = yards + cost(k) k = k % n + 1 until k == nxt
+			if yards > z.gap then long[#long + 1] = { i = i, yards = yards } end
+			upTo[i + 1], sumEv[i + 1], sumPp[i + 1] = upTo[i] + yards, sumEv[i] + route[H[i]].ev, sumPp[i] + route[H[i]].pp
+		end
+		table.sort(long, function(a, b) return a.yards > b.yards end)
+		-- From entry i to entry j (past the end: round the loop again).
+		local function part(t, i, j)
+			if j < i then return t[nh + 1] - t[i] + t[j] end
+			return t[j] - t[i]
+		end
+		for a = 1, math.min(12, #long) do
+			for b = 1, math.min(12, #long) do
+				local i, j = long[a].i, long[b].i
+				local len = (j - i) % nh
+				if len > 0 and nh - len >= MIN_STOPS then
+					local first, nxt = i % nh + 1, j % nh + 1
+					local key = ("%.4f:%.4f:%d"):format(route[H[first]].x, route[H[first]].y, len)
+					if not (skip and skip[key]) then
+						local add = newCost(route[H[i]], route[H[nxt]])
+						if add then
+							local yards = part(upTo, i, j) + long[b].yards
+							local _, _, g = Routes:Numbers(z.map, math.max(1, L - yards + add), ev - part(sumEv, first, nxt), pp - part(sumPp, first, nxt))
+							if g > best.g then best = { g = g, prev = H[i], nxt = H[nxt], herbs = len, key = key } end
+						end
+					end
+				end
+				tick()
+			end
+		end
+	end
 	return best.prev and best or nil
 end
 Routes.BestCut = bestCut
@@ -757,15 +1101,38 @@ local function cutRun(route, prev, nxt)
 	return out
 end
 
--- Yards of the way from a to b on straight lines, round danger if it can
--- (RISK_YARDS more if not).
+-- Yards of the way from a to b on straight lines, round danger if it can,
+-- and what is added for danger it cannot get round (RISK_YARDS).
 local function aroundYards(z, a, b)
-	if not unsafe(z, threatOn(z.grid, a, b)) then return dist(a, b) end
+	if not unsafe(z, threatOn(z.grid, a, b)) then return dist(a, b), 0 end
 	local around = goAround(z, a, b)
-	if not around then return dist(a, b) + RISK_YARDS end
+	if not around then return dist(a, b), RISK_YARDS end
 	local L, p = 0, a
 	for _, m in ipairs(around) do L, p = L + dist(p, m), m end
-	return L + dist(p, b)
+	return L + dist(p, b), 0
+end
+
+-- Cuts far groups of stops, adds spots close to what is left, and smooths
+-- the loop again, while that helps (straight lines, before danger is looked
+-- at). Returns the loop and how many spots were added.
+function GAP.tidy(z, route, spots, target)
+	local added = 0
+	for _ = 1, 3 do
+		local was = #route
+		for _ = 1, 10 do
+			local costs, L = {}, 0
+			for k = 1, #route do costs[k] = GAP.cost(z, dist(route[k], route[k % #route + 1])) L = L + costs[k] end
+			local c = bestCut(z, route, L, function(k) return costs[k] end, function(a, b) return GAP.cost(z, dist(a, b)) end)
+			if not c then break end
+			route = GAP.smooth(z, cutRun(route, c.prev, c.nxt))
+		end
+		local cut = was - #route
+		local more = GAP.fill(z, route, spots, target > 0 and target * 1.1 or math.huge)
+		added = added + more
+		if more > 0 then route = Routes:Prune(z, GAP.smooth(z, route)) end
+		if cut == 0 and more == 0 then break end
+	end
+	return GAP.smooth(z, route), added
 end
 
 -- After the ways round danger are in: cuts the runs not worth their walk
@@ -777,7 +1144,10 @@ function Routes:CutDetours(z, route, threat, bad)
 	local function newCost(a, b)
 		local m = memo[a]
 		if not m then m = {} memo[a] = m end
-		if not m[b] then m[b] = aroundYards(z, a, b) end
+		if not m[b] then
+			local yards, risk = aroundYards(z, a, b)
+			m[b] = GAP.cost(z, yards) + risk
+		end
 		return m[b]
 	end
 	for _ = 1, 40 do
@@ -787,6 +1157,7 @@ function Routes:CutDetours(z, route, threat, bad)
 			costs[k] = dist(a, b) + (unsafe(z, threatOn(z.grid, a, b)) and RISK_YARDS or 0)
 			L = L + costs[k]
 		end
+		L = L + GAP.charge(z, route, costs, function(k) return dist(route[k], route[k % #route + 1]) end)
 		local c = bestCut(z, route, L, function(k) return costs[k] end, newCost)
 		if not c then break end
 		local herbs = {}
@@ -856,10 +1227,18 @@ local function nearestIndex(z, spots, x, y)
 end
 
 -- The loop through one area: { route, L, T, copper, gph, size, dropped, cx, cy }.
-function Routes:BuildArea(z, area, nearX, nearY)
-	local route = twoOpt(nearestNeighbour(area, nearestIndex(z, area, nearX, nearY) or 1))
+-- score: gold/hour with long empty rides counted extra, to compare loops by.
+-- wide: long empty rides do not matter.
+function Routes:BuildArea(z, area, nearX, nearY, spots, wide)
+	z.wide = wide
+	local route = GAP.smooth(z, nearestNeighbour(area, nearestIndex(z, area, nearX, nearY) or 1))
 	local size = #route
-	route = twoOpt(self:Prune(z, route))
+	route = GAP.smooth(z, self:Prune(z, route))
+	if z.gap then
+		local added
+		route, added = GAP.tidy(z, route, spots or area, (db().loopMinutes or 15) * 60)
+		size = math.max(#route, size + added)
+	end
 	local threat, bad, cut
 	route, threat, bad = self:Detour(z, route)
 	route, threat, bad, cut = self:CutDetours(z, route, threat, bad)
@@ -869,12 +1248,31 @@ function Routes:BuildArea(z, area, nearX, nearY)
 	for _, s in ipairs(route) do cx, cy = cx + s.x, cy + s.y end
 	local n = math.max(1, #route)
 	local v = { route = route, L = L, T = T, copper = copper, gph = gph, size = size, dropped = size - kept, cx = cx / n, cy = cy / n,
-		threat = threat, bad = bad, vias = #route - kept, stops = kept, cutOut = cut }
+		threat = threat, bad = bad, vias = #route - kept, stops = kept, cutOut = cut, score = gph, wide = wide }
+	local extra = GAP.charge(z, route, setmetatable({}, { __index = function() return 0 end }), function(k) return dist(route[k], route[k % #route + 1]) end)
+	if extra > 0 then v.score = select(3, self:Numbers(z.map, L + extra, sums(route))) end
+	z.wide = nil
 	v.safety = self:LoopSafety(z, v)
 	return v
 end
 
 local function loopTarget() return (db().loopMinutes or 15) * 60 end
+
+-- The loops through these areas, best first.
+function Routes:BuildAreas(z, areas, nearX, nearY, spots)
+	local all, wide = {}, 0
+	for _, area in ipairs(areas) do
+		local v = self:BuildArea(z, area, nearX, nearY, spots)
+		v.near = area.near
+		all[#all + 1] = v
+		-- The same area without minding long rides, where it has some.
+		if z.gap and wide < GAP.WIDE and (area.jump or area == spots) then
+			wide = wide + 1
+			all[#all + 1] = self:BuildArea(z, area, nearX, nearY, spots, true)
+		end
+	end
+	return GAP.order(all)
+end
 
 -- Best loop through the spots of these herbs (set: id -> true). With a
 -- loop length set (routes.loopMinutes), the best area of the zone for a loop
@@ -883,13 +1281,10 @@ local function loopTarget() return (db().loopMinutes or 15) * 60 end
 function Routes:Build(z, set, nearX, nearY, seeds)
 	local spots = valued(z, set)
 	if #spots == 0 then return {}, 0, 0, 0, 0 end
+	GAP.set(z, spots)
 	local candidates = { spots }
 	if loopTarget() > 0 and #spots > 12 then candidates = self:Areas(z, spots, loopTarget(), seeds or AREA_SEEDS) end
-	local best
-	for _, area in ipairs(candidates) do
-		local v = self:BuildArea(z, area, nearX, nearY)
-		if not best or v.gph > best.gph then best = v end
-	end
+	local best = self:BuildAreas(z, candidates, nearX, nearY, spots)[1]
 	return best.route, best.L, best.T, best.copper, best.gph, best
 end
 
@@ -910,17 +1305,12 @@ Routes.MAX_VARIANTS = MAX_VARIANTS
 function Routes:Variants(z, set, nearX, nearY)
 	local spots = valued(z, set)
 	if #spots == 0 then return {} end
+	GAP.set(z, spots)
 	local nearIdx = nearestIndex(z, spots, nearX, nearY)
 	local areas = { spots }
 	local zoned = loopTarget() > 0 and #spots > 12
 	if zoned then areas = self:Areas(z, spots, loopTarget(), AREA_SEEDS, nearIdx) end
-	local all = {}
-	for _, area in ipairs(areas) do
-		local v = self:BuildArea(z, area, nearX, nearY)
-		v.near = area.near
-		all[#all + 1] = v
-	end
-	table.sort(all, function(a, b) return a.gph > b.gph end)
+	local all = self:BuildAreas(z, areas, nearX, nearY, spots)
 	local kept = {}
 	for _, v in ipairs(all) do
 		local keys = {}
@@ -930,7 +1320,9 @@ function Routes:Variants(z, set, nearX, nearY)
 		for _, k in ipairs(kept) do
 			local shared = 0
 			for key in pairs(keys) do if k.keys[key] then shared = shared + 1 end end
-			if shared > #v.route * 0.5 then copyOf = k break end
+			-- A loop with long rides and one without are a choice, not copies.
+			local mixed = (k.wide or false) ~= (v.wide or false)
+			if shared > (mixed and math.max(#v.route, #k.route) * 0.9 or #v.route * 0.5) then copyOf = k break end
 		end
 		if copyOf then
 			if v.near then copyOf.near = true end
@@ -943,7 +1335,7 @@ function Routes:Variants(z, set, nearX, nearY)
 	for i, v in ipairs(kept) do
 		v.keys = nil
 		v.place = zoned and compass(v.cx, v.cy) or "Whole zone"
-		v.name = (i == 1 and "Best") or (v.near and "Near you") or v.place
+		v.name = (i == 1 and "Best") or (v.near and "Near you") or (v.wide and "Long rides") or v.place
 	end
 	kept.hasNear = nil
 	return kept
@@ -1279,23 +1671,25 @@ function Routes:Ground(p, v)
 	return true
 end
 
--- Yards of each leg as walked, risk included (see RISK_YARDS); the sum.
-local function legCosts(route, legs)
-	local n, costs, L = #route, {}, 0
+-- Yards of each leg as walked, risk (RISK_YARDS) and long empty rides
+-- (GAP.cost) included; the sum.
+local function legCosts(z, route, legs)
+	local n, costs, yards, L = #route, {}, {}, 0
 	for k = 1, n do
 		local leg = legs[k]
 		local c = leg and leg.yards or dist(route[k], route[k % n + 1])
 		-- Legs you have walked: their real time (PickLog), once timed twice.
 		local real = ME.PickLog and ME.PickLog.LegYards(route[k], route[k % n + 1], c, (Routes:Speed()))
 		if real then c = real end
+		yards[k] = c
 		if leg and leg.risky then c = c + RISK_YARDS end
 		if leg and leg.ok == false then c = c + RISK_YARDS / 2 end
 		costs[k], L = c, L + c
 	end
-	return costs, L
+	return costs, L + GAP.charge(z, route, costs, function(k) return yards[k] end)
 end
 local function groundScore(z, v)
-	local _, L = legCosts(v.route, v.legs)
+	local _, L = legCosts(z, v.route, v.legs)
 	local ev, pp = sums(v.route)
 	local _, _, g = Routes:Numbers(z.map, L, ev, pp)
 	return g
@@ -1319,6 +1713,7 @@ function Routes:Refine(p, v)
 	r.trial = nil
 	-- Started on the route meanwhile: it stays as it is.
 	if follow and follow.route == v.route then return false end
+	z.wide = v.wide
 	local score = groundScore(z, v)
 	if trial then
 		if score < trial.score * 1.003 then
@@ -1339,8 +1734,11 @@ function Routes:Refine(p, v)
 	end
 	table.sort(ratios)
 	local bend = math.max(1, math.min(2, ratios[math.floor(#ratios / 2) + 1] or 1.15))
-	local costs, L = legCosts(v.route, v.legs)
-	local c = bestCut(z, v.route, L, function(k) return costs[k] end, function(a, b) return aroundYards(z, a, b) * bend end, r.tried)
+	local costs, L = legCosts(z, v.route, v.legs)
+	local c = bestCut(z, v.route, L, function(k) return costs[k] end, function(a, b)
+		local yards, risk = aroundYards(z, a, b)
+		return GAP.cost(z, yards * bend) + risk
+	end, r.tried)
 	if not c then return false end
 	r.tries = r.tries + 1
 	r.tried[c.key] = true
@@ -3375,8 +3773,9 @@ function Routes:Refresh()
 			skillLine = "\n" .. (#give > 0 and ("%s that still give skill points here: %s."):format(m == "ore" and "Veins" or (m == "both" and "Herbs and veins" or "Herbs"), table.concat(give, ", ")) or ("No %s here gives skill points at your skill any more."):format(noun(m)))
 				.. (#grey > 0 and (" Grey now: %s."):format(table.concat(grey, ", ")) or "")
 		end
-		win.note:SetText(Routes:SafetyText(z, cur) .. "\n" .. Routes:GroundText(z, cur) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick; %s; stops passed within %d yd."):format(loop, src, f * 100 + 0.5,
-			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4, grow, reach()) .. skillLine)
+		win.note:SetText(Routes:SafetyText(z, cur) .. "\n" .. Routes:GroundText(z, cur) .. "\n" .. ("Loop: %s (options). Estimate: %s; %d%% of spots up (%s); %.0f yd/s %s; %ds a pick; %s; stops passed within %d yd.%s"):format(loop, src, f * 100 + 0.5,
+			ownF and "from your runs" or "assumed until you run it", speed, how, db().pickSeconds or 4, grow, reach(),
+			cur and #cur.route > 1 and (" Longest ride without a spot: %d yd."):format(GAP.longest(cur.route, cur.legs) + 0.5) or "") .. skillLine)
 	else
 		win.note:SetText("")
 	end
@@ -3628,6 +4027,10 @@ function Routes:RefreshDetails()
 		line("kv", "Safety", Routes:SafetyText(z, v))
 		line("kv", "Ground", Routes:GroundText(z, v))
 		line("kv", "Length", ("%.2f km (%d yd) as walked, passing stops within %d yd; %d yd between stops on average"):format(v.L / 1094, v.L + 0.5, reach(), b.gap + 0.5))
+		local ride = GAP.longest(v.route, v.legs)
+		line("kv", "Empty rides", ("the longest way from one spot to the next is %d yd (about %d s)%s"):format(ride + 0.5, ride / b.speed + 0.5,
+			(not z.gap or v.saved) and "" or (v.less and v.wide and ("; the best loop without rides over %d yd brings %d%% less"):format(z.gap + 0.5, v.less * 100 + 0.5))
+				or ("; rides over %d yd are avoided unless they clearly pay (options)"):format(z.gap + 0.5)))
 		line("kv", "Loop time", ("%s: %s moving at %.1f yd/s (%s), %s picking%s"):format(clockText(v.T), clockText(b.travel), b.speed, b.how, clockText(b.picking),
 			b.waiting and (", %s waiting for herbs"):format(clockText(b.waiting)) or ""))
 		line("kv", "Time split", ("%d%% moving, %d%% picking"):format(v.T > 0 and b.travel / v.T * 100 + 0.5 or 0, v.T > 0 and b.picking / v.T * 100 + 0.5 or 0))

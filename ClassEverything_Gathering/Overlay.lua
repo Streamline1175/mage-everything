@@ -644,7 +644,12 @@ function Overlay:Draw(dt)
 						t:SetText(("%s  |cffffffff%d yd|r"):format(R_.StopName(s), (follow.dist or 0) + 0.5))
 						t:SetTextColor(0.55, 1, 0.65)
 						t:ClearAllPoints()
-						t:SetPoint("TOP", canvas, "CENTER", px, py - sz / 2 - 6)
+						-- Inside the map, and above its icon near the bottom (the
+						-- buttons are in the corners there).
+						local room = math.max(0, R - (tonumber(ME.Plain(t:GetStringWidth())) or 0) / 2)
+						local lx = math.max(-room, math.min(room, px))
+						if py - sz / 2 - 20 < 26 - R then t:SetPoint("BOTTOM", canvas, "CENTER", lx, py + sz / 2 + 6)
+						else t:SetPoint("TOP", canvas, "CENTER", lx, py - sz / 2 - 6) end
 					elseif upAgo and d.labels ~= false and not (chasing and chasing.key == stopKey(s)) then
 						local t = text(10)
 						t:SetText("UP")

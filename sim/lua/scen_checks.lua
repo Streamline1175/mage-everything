@@ -571,7 +571,7 @@ add({ key = "routeonespot", name = "Where to farm: one rich spot is no gold mine
 		for _, list in ipairs({ R:FarmPicks() }) do for _, z in ipairs(list) do by[z.map] = z end end
 		local many, few = by[1434], by[1443]
 		e.expect(many and many.gph > 0, "Stranglethorn with 70 spots is rated")
-		e.expect(many and (not few or few.gph < many.gph * 0.6), ("Three spots side by side in Desolace: %s against %s an hour"):format(few and ns.Value.Money(few.gph) or "not offered", ns.Value.Money(many and many.gph or 0)))
+		e.expect(many and (not few or few.gph < many.gph * 0.7), ("Three spots side by side in Desolace: %s against %s an hour"):format(few and ns.Value.Money(few.gph) or "not offered", ns.Value.Money(many and many.gph or 0)))
 		-- Standing on one spot: a herb a regrowth, not one every few seconds.
 		ns.root.routeCalib = { [1443] = { passed = 40, found = 40 } }
 		local T, copper = R:Numbers(1443, 0, 1000, 1)

@@ -3,7 +3,7 @@ local ADDON, ME = ...
 _G.ClassEverything = ME -- the parts (Packs.lua) work on this same table
 
 ME.name = ADDON
-ME.version = "2.3.0"
+ME.version = "2.4.0"
 ME.modules = {}
 
 ---------------------------------------------------------------------------
@@ -118,7 +118,7 @@ ME.defaults = {
 		showQuestXP = true, effects = true, questPrompt = true, restNote = true,
 	},
 	xpfeed = { enabled = true, lines = 18, scale = 1.0 },
-	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, skillUp = false, kind = "herb", loopMinutes = 15, cheapPercent = 25, nearMe = false,
+	routes = { hud = true, worldLine = true, arrow = true, minimap = true, external = false, pickSeconds = 4, respawnMinutes = 5, skillUp = false, kind = "herb", loopMinutes = 15, emptyRide = 350, cheapPercent = 25, nearMe = false,
 		farmAbove = 10, enemyZones = false, goldGoal = 0, avoidDanger = true, miniThickness = 1, miniAlpha = 0.55, terrain = true, cutDetours = true, learnGround = true, passYards = 100, arrowScale = 1, scanHours = 12, ahPanel = true,
 		liveNodes = true, skipRegrowing = true, focus = true, focusAlpha = 0.25, focusHover = true, focusTracker = true, focusExtra = {}, upSound = true, bagWarnRun = true,
 		lapChat = true, statsAuto = true, statsFull = false, perLayer = true, layerChat = true, layerHint = true, hourHint = true },

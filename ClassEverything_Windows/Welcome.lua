@@ -10,6 +10,12 @@ ME.LOGO = MEDIA .. "Logo"
 
 -- Shown on the first page after an update. Newest first.
 local CHANGES = {
+	["2.4.0"] = {
+		"Herb and ore loops avoid long empty rides between hotspots. A hotspot a long ride away is left out and spots close to the loop take its place, unless that would cost more than 15% of the gold an hour. When the longer loop pays a little more it has its own tab (Long rides).",
+		"Strips of spots are shared between the way up and the way back, so neither is ridden empty.",
+		"New setting: Herb routes: avoid rides without a spot longer than (350 yards; 0 turns it off). The routes window names the longest ride on the loop.",
+		"Press Rebuild in /ce routes for a new loop. Loops you saved stay as they are; Forget brings the automatic one back.",
+	},
 	["2.3.0"] = {
 		"Every class and talent tree reviewed at every level from 1 to 60, with the spells, ranks and talents a character has by then. What to press follows your level, what you have learned and the rank you know, and changes by itself when you train or respec.",
 		"Ranks: effects now last as long as the rank you know. Rend, Thunder Clap, Corruption and Moonfire were counted as their top rank, so a low-level one was put back too late.",

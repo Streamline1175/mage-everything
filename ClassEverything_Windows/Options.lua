@@ -388,6 +388,9 @@ local function define()
 	check(db.routes, "worldLine", "Herb routes: draw the loop on the world map", nil)
 	slider(db.routes, "loopMinutes", "Herb routes: loop length in minutes (0 = the whole zone)",
 		"Routes cover the best area of the zone for a loop this long, so busy zones like Stranglethorn get a loop you can run, not one through every spot.", 0, 60, 5, "%d")
+	slider(db.routes, "emptyRide", "Herb routes: avoid rides without a spot longer than (0 = do not mind)",
+		"Herb and ore loops stay among their spots: a hotspot a long empty ride away is left out, and spots close by take its place. Only when that would cost more than 15% of the gold an hour does the loop with the long rides come first. "
+		.. "Lower: tighter loops, maybe a little less gold. Where spots are few and far apart the limit grows by itself. Takes effect on the next plan (Rebuild in /ce routes); loops you saved stay as they are.", 0, 1000, 50, "%d yd")
 	check(db.routes, "skillUp", "Herb routes: skill-up mode (rate by Herbalism skill points an hour)",
 		"Herbs, loops and Where to farm are rated by skill points an hour instead of gold: orange herbs give a point every pick, yellow most picks, green now and then, grey none. The routes window has a button for it too.")
 	slider(db.routes, "respawnMinutes", "Herb routes: minutes a herb takes to grow back (until learned)",
@@ -407,7 +410,7 @@ local function define()
 		"Each leg walks round mountains, cliffs and drops using Polestar's walking maps (loaded out of combat when Polestar is installed; about 26 MB), and round the drops and stuck places you have hit. Off: straight lines.")
 	check(db.routes, "cutDetours", "Herb routes: cut out-of-the-way stretches",
 		"A few stops reached only by a long way round (the walk bends through a town or round a canyon, or goes wide of an elite camp) are left out when their herbs are worth less than the walk. "
-		.. "Checked again on the real walks once they are worked out. Takes effect on the next plan (Replan in /ce routes).")
+		.. "Checked again on the real walks once they are worked out. Takes effect on the next plan (Rebuild in /ce routes).")
 	check(db.routes, "learnGround", "Herb routes: remember where I drop off ledges or get stuck",
 		"While you follow a route: a fall of more than a second, or moving for 10 s without getting closer, is kept for that zone, and routes there go round it from then on.")
 	button("Forget the drops and stuck places", "Clears the ledges and stuck places remembered on herb routes, in every zone.", function() ME:Open("Terrain", "Forget") ME:Print("Drops and stuck places forgotten.") end)

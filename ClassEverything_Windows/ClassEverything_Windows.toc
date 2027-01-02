@@ -2,7 +2,7 @@
 ## Title: |cff69ccf0Class|r Everything: Windows
 ## Notes: Loads by itself when you open the options, the loot window, charts or the guide.
 ## Author: Personal use
-## Version: 2.3.0
+## Version: 2.4.0
 ## IconTexture: Interface\AddOns\ClassEverything\Media\Icon
 ## LoadOnDemand: 1
 ## Dependencies: ClassEverything
